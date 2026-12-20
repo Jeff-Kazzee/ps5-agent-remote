@@ -16,17 +16,32 @@ Start the server with `start.cmd` and open http://127.0.0.1:8765.
   Agent actions have a 🤖.
 - **PlayStation Network:** type a game name, then **My library** or
   **Store**. Store results show the price, or **Owned**.
-- **Controller:** every button. Hold a button to hold it on the console
-  (for example hold **PS** to open Home). Drag inside the round pads to move
-  the sticks.
+- **Controller:** choose **Standard** for all buttons and both sticks.
+  Hold a button to hold it on the console. Drag inside the round pads to
+  move the sticks.
 - **Power on / Rest mode / Connect / Disconnect.**
 
 The Remote Play connection opens on the first button press, screenshot or
 Live view, and closes after 15 minutes without input.
 
+## One-handed controls
+
+Under **Controller layout**, choose **Left** or **Right** to put the
+controls on the side you can reach most easily. On the PS5 Home screen,
+use the D-pad to move, **Cross (✕)** to select and **Circle (○)** to go
+back. **Home** and **Options** are in the same group. Choose **Standard**
+to return to the default layout.
+
+Choose **Edit favorites** and pick a button in any of the four lists.
+Choose **None** to remove a favorite. **Done** closes the editor.
+**Reset layout** clears all four favorites and keeps your chosen side.
+Changes save immediately in this browser if local storage is available.
+
 ## Keyboard shortcuts
 
-Click on the page background first so the shortcuts reach the page.
+Press Tab to move between controls. Enter or Space activates the focused
+button. In a favorites list, use the arrow keys to change the selection.
+Click the page background to use the PS5 shortcuts below.
 
 | Key | Button |
 |---|---|
