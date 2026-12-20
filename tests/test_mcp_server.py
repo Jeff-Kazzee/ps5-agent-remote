@@ -194,6 +194,15 @@ class Ps5PlayTest(ToolTestCase):
 
 
 class Ps5PressTest(ToolTestCase):
+    def test_assist_id_is_scoped_to_one_press_and_never_retried(self):
+        fake = self.remote({("POST", "/api/press"): FakeResponse(409, {"ok": False, "error": "stale"})})
+        result = call("ps5_press", {"buttons": ["RIGHT"], "assist_id": "old-run"})
+        self.assertEqual(texts(result), ["Press failed: stale"])
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(fake.calls[0]["headers"]["X-Assist-Id"], "old-run")
+        call("ps5_press", {"buttons": ["LEFT"], "look": False})
+        self.assertNotIn("X-Assist-Id", fake.calls[1]["headers"])
+
     def test_ps5_press_sends_buttons_and_looks(self):
         fake = self.remote({("POST", "/api/press"): FakeResponse(200, {"ok": True})})
         result = call("ps5_press", {"buttons": ["DOWN", "CROSS"], "gap_ms": 800})

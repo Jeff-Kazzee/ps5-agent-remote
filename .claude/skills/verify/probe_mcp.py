@@ -110,6 +110,9 @@ def main() -> int:
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = {t["name"]: t for t in reply(2).get("result", {}).get("tools", [])}
         check(set(tools) == TOOLS, "tools/list names", f"{len(tools)} tools")
+        press = tools.get("ps5_press", {}).get("inputSchema", {})
+        check("assist_id" in press.get("properties", {}) and "assist_id" not in press.get("required", []),
+              "ps5_press accepts an optional assist ID")
         for name in sorted(tools):
             ann = tools[name].get("annotations") or {}
             vals = [ann.get(k) for k in HINTS]

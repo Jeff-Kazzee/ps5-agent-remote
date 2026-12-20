@@ -198,58 +198,127 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws;
+let ws, inputSeq;
 function connectWs() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onclose = () => setTimeout(connectWs, 1000);
+  inputSeq = 0;
+  const socket = new WebSocket(`ws://${location.host}/ws`);
+  ws = socket;
+  socket.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    // An old reset must not swallow the keyup for a newer press.
+    if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
+  };
+  socket.onclose = () => {
+    if (socket !== ws) return;
+    clearLocalInputs();
+    setTimeout(connectWs, 1000);
+  };
 }
 connectWs();
-const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+const canSend = () => ws.readyState === 1 && !document.hidden;
+const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
 const btn = (b, action) => send({ type: "button", button: b, action });
 
-// On-screen buttons: press on pointer down, release on pointer up, so holds work (hold PS for Home).
-document.querySelectorAll("[data-b]").forEach((el) => {
+// Invalidate old pointer moves and keyups as well as clearing the display.
+const activePointers = new Set();
+const pressedKeys = new Map();
+let tapSinceReset = false;
+function clearLocalInputs() {
+  tapSinceReset = false;
+  activePointers.clear();
+  pressedKeys.clear();
+  document.querySelectorAll("[data-b].down").forEach(el => el.classList.remove("down"));
+  document.querySelectorAll(".stick .knob").forEach(knob => knob.style.transform = "");
+}
+// Also call before a layout change removes or hides any active control.
+function releaseLocalInputs(force = false) {
+  if (!force && !tapSinceReset && !activePointers.size && !pressedKeys.size) return;
+  clearLocalInputs();
+  send({ type: "release_all" });
+}
+// Even when no key is down, a tap may still be waiting on a connection.
+const leavePage = () => releaseLocalInputs(true);
+window.addEventListener("blur", leavePage);
+window.addEventListener("pagehide", leavePage);
+document.addEventListener("visibilitychange", () => { if (document.hidden) leavePage(); });
+
+function bindButton(el) {
   const b = el.dataset.b;
-  let held = false;
-  el.addEventListener("pointerdown", (e) => { e.preventDefault(); held = true; el.classList.add("down"); btn(b, "press"); });
-  const up = () => { if (!held) return; held = false; el.classList.remove("down"); btn(b, "release"); };
+  const up = () => {
+    if (!activePointers.delete(up)) return;
+    el.classList.remove("down");
+    btn(b, "release");
+  };
+  el.addEventListener("pointerdown", (e) => {
+    if (!canSend() || e.button !== 0 || activePointers.has(up)) return;
+    e.preventDefault();
+    activePointers.add(up);
+    el.classList.add("down");
+    btn(b, "press");
+  });
   el.addEventListener("pointerup", up); el.addEventListener("pointerleave", up); el.addEventListener("pointercancel", up);
-});
+  el.addEventListener("click", (e) => {
+    if (e.detail !== 0 || !canSend()) return;
+    tapSinceReset = true; // A tap can still be queued when the layout changes.
+    btn(b, "tap");
+  });
+}
+document.querySelectorAll("[data-b]").forEach(bindButton);
 
 const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
   t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
 document.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT") return;
+  if (!canSend() || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
   e.preventDefault(); if (e.repeat) return;
-  document.querySelector(`[data-b="${b}"]`)?.classList.add("down"); btn(b, "press");
+  pressedKeys.set(e.code || e.key, b);
+  document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.add("down"));
+  btn(b, "press");
 });
-document.addEventListener("keyup", (e) => {
-  if (e.target.tagName === "INPUT") return;
-  const b = keyFor(e); if (!b) return;
-  document.querySelector(`[data-b="${b}"]`)?.classList.remove("down"); btn(b, "release");
-});
+function releaseKey(code) {
+  const b = pressedKeys.get(code);
+  if (!b) return;
+  pressedKeys.delete(code);
+  document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.remove("down"));
+  btn(b, "release");
+}
+document.addEventListener("keyup", (e) => releaseKey(e.code || e.key));
 
 // Virtual sticks.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
   const knob = pad.querySelector(".knob"); const which = pad.dataset.stick;
-  let active = false, last = 0;
+  let last;
   const move = (e) => {
     const r = pad.getBoundingClientRect(); const rad = r.width / 2;
     let x = (e.clientX - r.left - rad) / rad, y = (e.clientY - r.top - rad) / rad;
     const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
     knob.style.transform = `translate(${x * 38}px, ${y * 38}px)`;
-    const now = performance.now(); if (now - last > 40) { last = now; send({ type: "stick", stick: which, x, y }); }
+    const now = performance.now();
+    if (e.type === "pointerdown" || now - last > 40) {
+      last = now;
+      send({ type: "stick", stick: which, phase: e.type === "pointerdown" ? "start" : "move", x, y });
+    }
   };
-  pad.addEventListener("pointerdown", (e) => { active = true; pad.setPointerCapture(e.pointerId); move(e); });
-  pad.addEventListener("pointermove", (e) => active && move(e));
-  const end = () => { if (!active) return; active = false; knob.style.transform = ""; send({ type: "stick", stick: which, x: 0, y: 0 }); };
+  const end = () => {
+    if (!activePointers.delete(end)) return;
+    knob.style.transform = "";
+    send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
+  };
+  pad.addEventListener("pointerdown", (e) => {
+    if (!canSend() || e.button !== 0) return;
+    activePointers.add(end);
+    pad.setPointerCapture(e.pointerId);
+    move(e);
+  });
+  pad.addEventListener("pointermove", (e) => activePointers.has(end) && move(e));
   pad.addEventListener("pointerup", end); pad.addEventListener("pointercancel", end);
+  pad.addEventListener("lostpointercapture", end);
 });
 
 document.querySelectorAll("[data-act]").forEach((el) =>
   el.addEventListener("click", async () => {
+    if (el.dataset.act === "disconnect") releaseLocalInputs(true);
     const j = await (await fetch(`/api/action/${el.dataset.act}`, { method: "POST" })).json();
     if (j.state) render(j.state);
     if (!j.ok && j.error) $("msg").textContent = j.error;
@@ -288,7 +357,12 @@ function render(s) {
     : (s.message || "");
 }
 async function tick() {
-  try { render(await (await fetch("/api/state")).json()); } catch {}
+  const socket = ws, seq = inputSeq;
+  try {
+    const state = await (await fetch("/api/state")).json();
+    if (lastState?.connected && !state.connected && socket === ws && seq === inputSeq) releaseLocalInputs(true);
+    render(state);
+  } catch {}
 }
 tick(); setInterval(tick, 2000);
 

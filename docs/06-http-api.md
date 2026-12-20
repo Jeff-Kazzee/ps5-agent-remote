@@ -27,22 +27,55 @@ isn't open.
 | POST | `/api/action/wake` | | Power on from rest mode |
 | POST | `/api/action/rest` | | Rest mode |
 | POST | `/api/action/connect` | | Open the session now |
+| POST | `/api/action/release` | | Cancel active and queued input, release all buttons and triggers, and center both sticks. Keep Remote Play connected |
 | POST | `/api/action/disconnect` | | Close the session |
 
 Buttons: `UP DOWN LEFT RIGHT CROSS CIRCLE SQUARE TRIANGLE L1 R1 L2 R2 L3 R3
 OPTIONS SHARE PS TOUCHPAD` (`SHARE` is the Create button).
+
+### Stopping and taking over
+
+Send `POST /api/action/release` with no body to stop input. It works even
+when idle or still connecting. The server revokes the current owner before
+resetting the controller. It does not wait for a tap, sequence or timed
+movement to finish. A successful response confirms local handling only.
+It cannot undo a button press already received by the console.
+
+A new manual button press or stick gesture takes over immediately. HTTP
+input can return `ok: false` if the controller is busy or the request was
+canceled. Never replay a canceled action automatically.
+
+The server has an internal hook for a future player-started assist. There
+is no public start route yet. During an assist, send its current
+`X-Assist-Id` on each single-button `/api/press` request (MCP
+`ps5_press(assist_id=...)`). A stopped or replaced ID is invalid.
+Never fall back to an untagged call. Outside an assist, untagged requests
+remain independent commands. `X-Client` only labels activity.
 
 ### WebSocket `/ws`
 
 For held buttons and sticks with low delay:
 
 ```json
-{"type": "button", "button": "CROSS", "action": "press"}
-{"type": "button", "button": "CROSS", "action": "release"}
-{"type": "stick", "stick": "left", "x": 0.0, "y": -1.0}
+{"type": "button", "button": "CROSS", "action": "press", "seq": 1}
+{"type": "button", "button": "CROSS", "action": "release", "seq": 2}
+{"type": "stick", "stick": "left", "phase": "start", "x": 0.0, "y": -1.0, "seq": 3}
+{"type": "release_all", "seq": 4}
 ```
 
 Stick values run from -1.0 to 1.0. Up is negative `y`.
+Send `start` on pointer down, `move` during the drag and `end` at (0, 0)
+on release. Only a fresh start can reclaim a stick after takeover. Legacy
+stick messages without a phase treat each nonzero position as fresh input.
+
+Send `release_all` before changing layouts and when the window loses focus
+or the page hides. It releases only the sending socket's input. The server
+also releases the owner on socket close. A five-second heartbeat helps
+detect silent drops, but detection time varies. Reconnect with no holds.
+
+Increment `seq` per socket. On `{"type":"input_reset","seq":3}`, clear
+local gestures only if this is the current socket and 3 was the last
+sequence sent. Do not echo a reset or replay held input.
 
 ## Setup
 

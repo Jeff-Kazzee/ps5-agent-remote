@@ -86,8 +86,10 @@ class RemoteDown(ToolError):
 
 def _req(method: str, path: str, **kw) -> requests.Response:
     timeout = kw.pop("timeout", 45)
+    assist_id = kw.pop("assist_id", None)
+    headers = HEADERS if assist_id is None else {**HEADERS, "X-Assist-Id": assist_id}
     try:
-        return requests.request(method, BASE + path, headers=HEADERS, timeout=timeout, **kw)
+        return requests.request(method, BASE + path, headers=headers, timeout=timeout, **kw)
     # Timeout first: ConnectTimeout is also a ConnectionError, but it means slow, not stopped.
     except requests.Timeout as err:
         raise RemoteDown(
@@ -202,6 +204,7 @@ def ps5_press(
     hold_ms: int = 100,
     gap_ms: int = 300,
     look: bool = True,
+    assist_id: str | None = None,
 ) -> list:
     """Press controller buttons in order, then return a screenshot of the result.
 
@@ -210,8 +213,10 @@ def ps5_press(
         hold_ms: How long each button is held. Hold PS for 1200 to open Home.
         gap_ms: Pause between presses. Raise it to 800 or more when each press loads a new page.
         look: Return a screenshot after the presses settle.
+        assist_id: Only for one step of an active assist. Never retry without the ID.
     """
-    res = _json("POST", "/api/press", json={"buttons": buttons, "hold_ms": hold_ms, "gap_ms": gap_ms}, timeout=120)
+    res = _json("POST", "/api/press", json={"buttons": buttons, "hold_ms": hold_ms, "gap_ms": gap_ms},
+                timeout=120, assist_id=assist_id)
     if not res.get("ok"):
         return [f"Press failed: {res.get('error')}"]
     if not look:

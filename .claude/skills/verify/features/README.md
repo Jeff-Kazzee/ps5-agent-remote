@@ -1,11 +1,10 @@
 # Feature map
 
-Each MCP tool and server route, and how a verifier proves it. Unit tests are in
-`tests/test_mcp_server.py` and run against a fake remote server. They prove
-what each tool sends and how it reads the reply. They never run a `server.py`
-handler, so every route's server side is manual (steps refer to
-`SKILL.md` part 2). One table, not a file per feature, because Jeff wants this
-skill short.
+`tests/test_mcp_server.py` exercises MCP tools against a fake HTTP server.
+`tests/test_input_release.py` runs the input handlers against a recording
+controller and prints the longest in-process release time. With Playwright
+and Chrome installed, run `node --test tests/browser-release.test.cjs` for
+browser checks with fake transports. Manual steps refer to `SKILL.md` part 2.
 
 ## MCP tools (`mcp_server.py`)
 
@@ -17,7 +16,7 @@ All nine: `test_server_lists_exactly_the_nine_tools`,
 |---|---|---|
 | `ps5_look` | `test_ps5_look_returns_screenshot_and_status`, `test_ps5_look_reports_server_error_without_image`, `test_ps5_look_tells_the_agent_when_remote_server_is_down`, `test_ps5_look_tells_the_agent_when_remote_server_times_out`, probe `ps5_look without server` | 3 |
 | `ps5_play` | `test_ps5_play_sends_steps_and_returns_frames`, `test_ps5_play_reports_failure`, `test_ps5_play_rejects_unknown_button` | 7 |
-| `ps5_press` | `test_ps5_press_sends_buttons_and_looks`, `test_ps5_press_without_look`, `test_ps5_press_reports_failure` | 7 |
+| `ps5_press` | `test_ps5_press_sends_buttons_and_looks`, `test_ps5_press_without_look`, `test_ps5_press_reports_failure`, `test_assist_id_is_scoped_to_one_press_and_never_retried` | 7 |
 | `ps5_type` | `test_ps5_type_sends_text_and_appends_hint`, `test_ps5_type_reports_failure` | 2, 7 |
 | `ps5_home` | `test_ps5_home_goes_home_and_looks`, `test_ps5_home_reports_failure` | 2, 7 |
 | `ps5_power` | `test_ps5_power_on_wakes`, `test_ps5_power_rest_sends_rest`, `test_ps5_power_rejects_unknown_state` | 7 |
@@ -42,9 +41,16 @@ All nine: `test_server_lists_exactly_the_nine_tools`,
 | `POST /api/action/home` | `ps5_home` tests, probe route check | 2, 7 |
 | `POST /api/action/wake`, `rest` | `ps5_power` tests, probe route check | 7 |
 | `POST /api/action/connect`, `disconnect` | none | 7 |
+| `POST /api/action/release` | none | `test_input_release.py` covers press, play, text, stop and takeover |
 | `GET /api/psn/status` | none | 6 |
 | `POST /api/psn/npsso` | none | 6 |
 | `GET /api/psn/presence` | `psn_now_playing` tests | 7 |
 | `GET /api/psn/library` | `psn_library` test | 3 |
 | `GET /api/psn/store` | `psn_store_search` test | 7 |
-| `GET /ws` | none | 2, held buttons and sticks on the page |
+| `GET /ws` | `browser-release.test.cjs` | `test_input_release.py` and manual step 2 |
+
+On a Windows PC linked to a PS5, use a safe menu. Hold a direction, switch
+windows and check that scrolling stops. Repeat with an abrupt browser
+close. Reconnect and check for neutral input. Stop a long directional press
+with `POST /api/action/release` and immediately press the opposite direction.
+Record the visible delay separately from the fake controller measurement.
