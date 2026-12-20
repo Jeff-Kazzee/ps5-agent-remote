@@ -162,6 +162,14 @@ jobs:
       - name: MCP server answers over stdio with the remote stopped
         run: python checker\.claude\skills\verify\probe_mcp.py $env:INSTALL_DIR "$env:INSTALL_DIR\.venv\Scripts\python.exe"
 
+      # Runner only. Edge's first-run welcome would cover the tab start.cmd
+      # opens, so the desktop screenshot could not show the page. A user's PC
+      # shows that welcome the first time Edge starts.
+      - name: Skip Edge's first-run screens on this runner
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
+
       # docs/01-install.md section 1.5 and docs/03-agents.md, checked by
       # tools/check_install.py. start.cmd also opens the default browser here.
       - name: Start it with start.cmd and check the page, state, MCP tools and agent helper
