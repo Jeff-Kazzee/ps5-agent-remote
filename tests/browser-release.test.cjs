@@ -413,3 +413,19 @@ test('an active Standard drag cannot leave a phantom fixed direction', async t =
   assert.deepEqual((await sent(page)).map(c => c.phase), ['start','end']);
   assert.equal(await page.locator('#held').textContent(), 'Held: none');
 });
+
+test('Stop stays reachable beside progress while scrolling to manual controls', async t => {
+  const page = await remote(t);
+  await requestAssist(page);
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({width, height: 640});
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const stop = page.getByRole('button', {name:'Stop and take over'});
+    assert.ok(await stop.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.width >= 44 && r.height >= 44 &&
+        document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el &&
+        document.documentElement.scrollWidth <= innerWidth;
+    }));
+  }
+});

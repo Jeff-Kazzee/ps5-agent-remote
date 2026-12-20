@@ -172,6 +172,13 @@
   #assistStatus { margin: 6px 0; }
   #assistBox button { min-height: 48px; white-space: normal; }
   #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
+  #assistBox:has(.stop) {
+    position: sticky; top: 0; z-index: 5; background: var(--panel);
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
+  }
+  #assistBox:has(.stop) #assistStatus { grid-column: 1; }
+  #assistBox:has(.stop) .stop { grid-column: 2; grid-row: 1 / 3; }
+  html:has(#assistControl.stop) { scroll-padding-top: 152px; }
   #assistControl.stop { background: #ffdc9b; }
 </style>
 </head>
@@ -214,14 +221,14 @@
     </div>
   </div>
   <div id="layoutMessage" role="status"></div>
+  <section id="assistBox" aria-label="Assist Mode" hidden>
+    <strong id="assistTitle"></strong>
+    <div id="assistStatus" role="status" aria-atomic="true"></div>
+    <button id="assistControl">Start Assist</button>
+    <button id="cancelRequest">Cancel request</button>
+  </section>
   <div class="top" id="top">
     <section class="card">
-      <section id="assistBox" aria-label="Assist Mode" hidden>
-        <strong id="assistTitle"></strong>
-        <div id="assistStatus" role="status" aria-atomic="true"></div>
-        <button id="assistControl">Start Assist</button>
-        <button id="cancelRequest">Cancel request</button>
-      </section>
       <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
