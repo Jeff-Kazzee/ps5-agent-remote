@@ -11,12 +11,14 @@ does not depend on the packages it is checking. The folder must already hold
 3. start.cmd, started from another folder, brings the server up on
    127.0.0.1:8765 and prints its address line.
 4. The page and /api/state answer, and /api/state reports no PS5 and no link.
-5. If Microsoft Edge is installed, headless Edge renders the page and its
+5. The browser window start.cmd opened is titled "PS5 Remote", so it shows
+   the page and not a connection error. A desktop screenshot is saved.
+6. If Microsoft Edge is installed, headless Edge renders the page and its
    script fills in the status pills from /api/state.
-6. tools\\connect_agents.py prints a config whose paths exist, and its
+7. tools\\connect_agents.py prints a config whose paths exist, and its
    Claude Code command without --apply. Its DeepSeek bundle is written to a
    scratch copy and checked.
-7. The MCP server, started exactly as that config says from another folder,
+8. The MCP server, started exactly as that config says from another folder,
    answers initialize and tools/list over stdio with the nine tools.
 
 It presses nothing, signs in to nothing, calls no tool, applies no agent config
@@ -129,6 +131,18 @@ def screenshot(path: Path) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return path.exists()
+
+
+def browser_titles() -> list[str]:
+    """Titles of the open browser windows."""
+    ps = ("Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | "
+          "Where-Object MainWindowTitle | ForEach-Object MainWindowTitle")
+    try:
+        res = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+                             capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [line.strip() for line in text(res.stdout).splitlines() if line.strip()]
 
 
 def find_edge() -> str | None:
@@ -288,13 +302,28 @@ def main() -> int:
               and state["signed_in"] is None, "/api/state answers with no PS5, link or sign-in",
               json.dumps({k: state.get(k) for k in sorted(want)}))
         time.sleep(3)  # one discovery round, so the page has a status message to show
-        if WINDOWS and screenshot(logs / "desktop-after-start.png"):
-            print(f"desktop screenshot {ready_s + 3:.0f}s after start: {logs / 'desktop-after-start.png'}", flush=True)
+
+        # 5. The browser start.cmd opened shows the page, not a connection error.
+        if WINDOWS:
+            titles: list[str] = []
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                titles = browser_titles()
+                if any(t.startswith("PS5 Remote") for t in titles):
+                    break
+                time.sleep(1)
+            if titles:
+                check(any(t.startswith("PS5 Remote") for t in titles),
+                      "the browser start.cmd opened shows the page", "; ".join(titles))
+            else:
+                print("SKIP browser opened by start.cmd: no browser window found", flush=True)
+            if screenshot(logs / "desktop-after-start.png"):
+                print(f"desktop screenshot: {logs / 'desktop-after-start.png'}", flush=True)
         status, _, body = get(base + "/api/psn/status")
         check(status == 200 and json.loads(body).get("configured") is False,
               "/api/psn/status answers, not configured", body.decode()[:200])
 
-        # 5. A real browser runs the page's script against the server.
+        # 6. A browser runs the page's script against the server.
         edge = find_edge() if WINDOWS else None
         if edge:
             profile = scratch("ps5-edge-")
@@ -312,7 +341,7 @@ def main() -> int:
         else:
             print("SKIP headless browser: Microsoft Edge not found", flush=True)
 
-        # 6. Agent setup helper, printing only.
+        # 7. Agent setup helper, printing only.
         helper = root / "tools" / "connect_agents.py"
         res = run([str(venv_py), str(helper), "json"], elsewhere)
         try:
@@ -346,7 +375,7 @@ def main() -> int:
               "connect_agents.py dsh writes a bundle with this install's paths",
               body.strip() or text(res.stderr)[-400:])
 
-        # 7. MCP over stdio, launched the way the printed config launches it.
+        # 8. MCP over stdio, launched the way the printed config launches it.
         mcp_tools_list(command, args, elsewhere, logs / "mcp-stderr.log")
         check(server.poll() is None, "server still running after the checks")
     finally:
