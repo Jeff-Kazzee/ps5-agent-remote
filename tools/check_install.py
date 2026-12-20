@@ -106,7 +106,7 @@ def text(raw: bytes) -> str:
 
 
 def scratch(prefix: str) -> Path:
-    path = Path(tempfile.mkdtemp(prefix=prefix))
+    path = Path(tempfile.mkdtemp(prefix=prefix)).resolve()  # long names, not 8.3 ones from %TEMP%
     scratch_dirs.append(path)
     return path
 
@@ -114,6 +114,21 @@ def scratch(prefix: str) -> Path:
 def get(url: str, timeout: float = 5.0) -> tuple[int, str, bytes]:
     with urllib.request.urlopen(url, timeout=timeout) as res:
         return res.status, res.headers.get("Content-Type", ""), res.read()
+
+
+def screenshot(path: Path) -> bool:
+    """Save the desktop as PNG, to show what the browser start.cmd opened is showing."""
+    ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+          "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; "
+          "$i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; "
+          "[System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
+          f"$i.Save('{path}')")
+    try:
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+                       capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return path.exists()
 
 
 def find_edge() -> str | None:
@@ -273,6 +288,8 @@ def main() -> int:
               and state["signed_in"] is None, "/api/state answers with no PS5, link or sign-in",
               json.dumps({k: state.get(k) for k in sorted(want)}))
         time.sleep(3)  # one discovery round, so the page has a status message to show
+        if WINDOWS and screenshot(logs / "desktop-after-start.png"):
+            print(f"desktop screenshot {ready_s + 3:.0f}s after start: {logs / 'desktop-after-start.png'}", flush=True)
         status, _, body = get(base + "/api/psn/status")
         check(status == 200 and json.loads(body).get("configured") is False,
               "/api/psn/status answers, not configured", body.decode()[:200])
@@ -318,10 +335,16 @@ def main() -> int:
         res = run([str(venv_py), str(copy / "tools" / "connect_agents.py"), "dsh"], elsewhere)
         patch = copy / "dsh-bundle" / "cordis.patch.yml"
         body = patch.read_text(encoding="utf-8") if patch.exists() else ""
-        check(res.returncode == 0 and f"command: {venv_py}" in body
-              and f"- {copy / 'mcp_server.py'}" in body,
+        fields = dict(re.findall(r"^\s+(command|cwd): (.+)$", body, re.M))
+        arg = re.search(r"^\s+args:\n\s+- (.+)$", body, re.M)
+
+        def same(value: str | None, want: Path) -> bool:
+            return bool(value) and Path(value).exists() and os.path.samefile(value, want)
+
+        check(res.returncode == 0 and same(fields.get("command"), venv_py)
+              and same(arg and arg.group(1), copy / "mcp_server.py") and same(fields.get("cwd"), copy),
               "connect_agents.py dsh writes a bundle with this install's paths",
-              text(res.stdout).splitlines()[0] if res.stdout else text(res.stderr)[-400:])
+              body.strip() or text(res.stderr)[-400:])
 
         # 7. MCP over stdio, launched the way the printed config launches it.
         mcp_tools_list(command, args, elsewhere, logs / "mcp-stderr.log")
