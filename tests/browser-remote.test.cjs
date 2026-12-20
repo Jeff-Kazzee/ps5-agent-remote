@@ -1,23 +1,25 @@
-// Optional browser checks with Playwright and Chrome: node --test tests/browser-remote.test.cjs
+// See tests/README.md for the pinned Playwright setup and Chrome requirement.
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const { chromium } = require('playwright');
 
 let browser;
 before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
 after(async () => { await browser?.close(); });
 
-async function remote(t) {
-  const page = await browser.newPage();
+async function remote(t, context = browser) {
+  const page = await context.newPage();
   t.after(() => page.close());
   page.setDefaultTimeout(3000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  await page.route('http://remote.test/', route => route.fulfill({
+  await page.route('**/*', route => route.request().url() === 'http://remote.test/' ? route.fulfill({
     path: path.join(__dirname, '../web/index.html'), contentType: 'text/html',
-  }));
+  }) : route.abort());
   await page.addInitScript(() => {
     window.commands = [];
     window.WebSocket = class {
@@ -81,6 +83,7 @@ test('keyboard configuration never sends game input, including Enter on a button
   await layout(page, 'Left').press('Enter');
   await button(page, 'Edit favorites').press('Space');
   const slot = page.getByRole('combobox', { name: 'Favorite 1', exact: true });
+  assert.ok(await slot.evaluate(el => document.activeElement === el));
   await slot.press('Home');
   await slot.press('ArrowDown');
   const key = await slot.inputValue();
@@ -90,10 +93,17 @@ test('keyboard configuration never sends game input, including Enter on a button
   await page.reload();
   await compact(page, key).click();
   assert.deepEqual(await commands(page), pressRelease(key));
+  await button(page, 'Edit favorites').press('Enter');
+  await slot.press('Home');
+  assert.ok(await compact(page, key).isHidden());
+  await slot.press('ArrowDown');
+  await button(page, 'Done').press('Space');
   await button(page, 'Reset layout').press('Enter');
   assert.equal(await layout(page, 'Left').getAttribute('aria-pressed'), 'true');
   assert.ok(await compact(page, key).isHidden());
   assert.deepEqual(await commands(page), []);
+  await page.reload();
+  assert.ok(await compact(page, key).isHidden());
   await button(page.locator('#compact'), 'Home').press('Enter');
   assert.deepEqual(await commands(page), ['/api/action/home']);
 });
@@ -143,4 +153,119 @@ test('corrupt preferences fall back to usable Standard controls', async t => {
   await page.reload();
   await page.locator('.remote [data-b="CIRCLE"]').click();
   assert.deepEqual(await commands(page), pressRelease('CIRCLE'));
+  await page.evaluate(() => localStorage.setItem('ps5-remote-layout',
+    JSON.stringify({ side: 'right', favorites: ['L1', 'L1', 'wake', 'constructor', 'R2'] })));
+  await page.reload();
+  assert.deepEqual(await page.locator('#pins button').allTextContents(), ['L1']);
+  assert.deepEqual(await commands(page), []);
+});
+
+test('both presets expose all primary actions to one mouse and keyboard at desktop and 360px', async t => {
+  const page = await remote(t);
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({width, height: 900});
+    await checkPresets(page, t);
+  }
+});
+
+test('both presets at actual 200% Chrome page zoom', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-zoom-'));
+  fs.mkdirSync(path.join(dir, 'Default'));
+  // Chrome stores page zoom in logarithmic increments of 1.2.
+  fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), JSON.stringify({
+    partition: {default_zoom_level: {x: Math.log(2) / Math.log(1.2)}},
+  }));
+  const context = await chromium.launchPersistentContext(dir, {
+    channel: 'chrome', viewport: null, args: ['--window-size=1440,1000'],
+  });
+  t.after(async () => {
+    await context.close();
+    fs.rmSync(dir, {recursive: true, force: true});
+  });
+  const page = await remote(t, context);
+  const metrics = await page.evaluate(() => [outerWidth, innerWidth, devicePixelRatio, visualViewport.scale]);
+  t.diagnostic('Chrome ' + browser.version() + ' outer/inner width, DPR, pinch ' + metrics);
+  assert.ok(Math.abs(metrics[0] / metrics[1] - 2) < .1);
+  assert.equal(metrics[2], 2);
+  assert.equal(metrics[3], 1);
+  await checkPresets(page, t);
+});
+
+async function checkPresets(page, t) {
+  const keys = ['UP', 'RIGHT', 'DOWN', 'LEFT', 'CROSS', 'CIRCLE', 'OPTIONS'];
+  for (const side of ['Left', 'Right']) {
+    await layout(page, side).click();
+    assert.deepEqual(await commands(page), []);
+    const home = page.locator('#compact [data-act="home"]');
+    const targets = [...keys.map(key => compact(page, key)), home];
+    const sizes = [];
+    for (const target of targets) {
+      const box = await target.boundingBox();
+      sizes.push(Math.min(box.width, box.height));
+      assert.ok(box.width >= 44 && box.height >= 44);
+      assert.ok(await target.evaluate(el => el.getBoundingClientRect().left >= 0 &&
+        el.getBoundingClientRect().right <= document.documentElement.clientWidth &&
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+      await target.click();
+    }
+    assert.deepEqual(await commands(page), [...keys.flatMap(pressRelease), '/api/action/home']);
+    await layout(page, 'Standard').press('Enter');
+    await layout(page, side).press('Space');
+    assert.deepEqual(await commands(page), []);
+    const visited = new Set();
+    for (let n = 0; n < 24 && visited.size < targets.length; n++) {
+      await page.keyboard.press('Tab');
+      const id = await page.evaluate(() => {
+        const el = document.activeElement;
+        return el.closest('#compact') && (el.dataset.b || el.dataset.act);
+      });
+      if (!id) continue;
+      const target = id === 'home' ? home : compact(page, id);
+      assert.ok(await target.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none' &&
+          r.top >= 0 && r.bottom <= innerHeight &&
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), side + ' focus ' + id);
+      visited.add(id);
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      assert.deepEqual(await commands(page), [id === 'home' ? '/api/action/home' :
+        {type: 'button', button: id, action: 'tap'}]);
+    }
+    assert.deepEqual(visited, new Set([...keys, 'home']));
+    const width = await page.evaluate(() => {
+      const root = document.documentElement;
+      return root.scrollWidth <= root.clientWidth && innerWidth;
+    });
+    assert.ok(width);
+    t.diagnostic(side + ' width ' + width + ', 8 actions, smallest dimension ' + Math.min(...sizes));
+  }
+}
+
+test('a Standard stick centers once on layout change, blur or lost capture', async t => {
+  const page = await remote(t);
+  for (const reason of ['layout', 'blur', 'pending', 'capture']) {
+    await layout(page, 'Standard').click();
+    await layout(page, 'Left').focus();
+    const pad = page.locator('[data-stick="left"]');
+    await pad.hover({position: {x: 100, y: 60}});
+    await page.mouse.down();
+    const [first] = await commands(page);
+    assert.ok(first.type === 'stick' && first.x > .5);
+    if (reason === 'layout') await page.keyboard.press('Enter');
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    if (reason === 'capture') {
+      const box = await pad.boundingBox();
+      await page.mouse.move(box.x + 101, box.y + 60);
+      assert.ok(await pad.evaluate(el => el.hasPointerCapture(1)));
+      for (const move of await commands(page)) assert.ok(move.type === 'stick' && move.x > .5);
+    }
+    if (reason === 'pending' || reason === 'capture') await pad.evaluate(el => el.releasePointerCapture(1));
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    assert.equal(await pad.locator('.knob').evaluate(el => el.style.transform), '', reason);
+    assert.deepEqual(await commands(page), [{type: 'stick', stick: 'left', x: 0, y: 0}]);
+  }
 });

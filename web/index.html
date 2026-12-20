@@ -312,14 +312,15 @@ const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 const btn = (b, action) => send({ type: "button", button: b, action });
 
 // A layout change can hide a pressed control before its pointerup arrives.
-const activePointers = new Set();
+const activePointers = new Map();
 function releaseLocalInputs() {
-  activePointers.forEach(release => release());
+  activePointers.forEach((id, release) => release());
   pressedKeys.forEach((_, code) => releaseKey(code));
 }
 function bindButton(el) {
   const b = el.dataset.b;
-  const up = () => {
+  const up = (event) => {
+    if (event && activePointers.get(up) !== event.pointerId) return;
     if (!activePointers.delete(up)) return;
     el.classList.remove("down");
     btn(b, "release");
@@ -327,7 +328,7 @@ function bindButton(el) {
   el.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || activePointers.has(up)) return;
     e.preventDefault();
-    activePointers.add(up);
+    activePointers.set(up, e.pointerId);
     el.classList.add("down");
     btn(b, "press");
   });
@@ -341,6 +342,10 @@ const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: 
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
 const pressedKeys = new Map();
 document.addEventListener("keydown", (e) => {
+  if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
+    e.preventDefault();
+    return;
+  }
   // Leave focused controls, shortcuts such as Ctrl+R and native form keys alone.
   if (e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
@@ -395,6 +400,7 @@ function editPins(open) {
   $("slots").hidden = !open;
   $("editPins").setAttribute("aria-expanded", String(open));
   $("editPins").textContent = open ? "Done" : "Edit favorites";
+  if (open) slots[0].focus();
 }
 function showLayout(side) {
   releaseLocalInputs();
@@ -440,22 +446,38 @@ restoreLayout();
 // Virtual sticks.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
   const knob = pad.querySelector(".knob"); const which = pad.dataset.stick;
-  let last = 0;
+  let last;
   const move = (e) => {
     const r = pad.getBoundingClientRect(); const rad = r.width / 2;
     let x = (e.clientX - r.left - rad) / rad, y = (e.clientY - r.top - rad) / rad;
     const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
     knob.style.transform = `translate(${x * 38}px, ${y * 38}px)`;
-    const now = performance.now(); if (now - last > 40) { last = now; send({ type: "stick", stick: which, x, y }); }
+    const now = performance.now();
+    if (e.type === "pointerdown" || now - last > 40) {
+      last = now;
+      send({ type: "stick", stick: which, x, y });
+    }
   };
-  const end = () => {
+  const end = (event) => {
+    if (event && activePointers.get(end) !== event.pointerId) return;
     if (!activePointers.delete(end)) return;
     knob.style.transform = "";
     send({ type: "stick", stick: which, x: 0, y: 0 });
   };
-  pad.addEventListener("pointerdown", (e) => { activePointers.add(end); pad.setPointerCapture(e.pointerId); move(e); });
-  pad.addEventListener("pointermove", (e) => activePointers.has(end) && move(e));
+  pad.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || activePointers.has(end)) return;
+    e.preventDefault();
+    activePointers.set(end, e.pointerId);
+    pad.setPointerCapture(e.pointerId);
+    move(e);
+  });
+  pad.addEventListener("pointermove", (e) => activePointers.get(end) === e.pointerId && move(e));
   pad.addEventListener("pointerup", end); pad.addEventListener("pointercancel", end);
+  pad.addEventListener("lostpointercapture", end);
+  // Chrome can cancel pending capture before got/lostpointercapture fires.
+  pad.addEventListener("pointerleave", (e) => {
+    if (!pad.hasPointerCapture(e.pointerId)) end(e);
+  });
 });
 
 document.querySelectorAll("[data-act]").forEach((el) =>
