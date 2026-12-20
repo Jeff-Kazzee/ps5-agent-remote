@@ -227,6 +227,8 @@ def main() -> int:
     ap.add_argument("--logs", type=Path, help="folder for the server console and MCP stderr logs")
     ap.add_argument("--ready-timeout", type=float, default=120.0)
     a = ap.parse_args()
+    # Window titles and logs can hold characters the console code page lacks.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     root = a.install.resolve()
     logs = (a.logs or Path(tempfile.mkdtemp(prefix="ps5-check-logs-"))).resolve()
