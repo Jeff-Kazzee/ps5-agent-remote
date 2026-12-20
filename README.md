@@ -58,7 +58,7 @@ the frames.
 
 ## Connect
 
-Requires Windows 10 or 11, 64-bit, Python 3.11 or newer, and a PS5 on the same
+Requires Windows 10 or 11, 64-bit, Python 3.11 to 3.15, and a PS5 on the same
 home network with a PlayStation Network account signed in.
 
 1. **Install** Python, this project and its packages. See [01 Install](docs/01-install.md).
@@ -72,6 +72,10 @@ home network with a PlayStation Network account signed in.
 | Claude Code | `tools\connect_agents.py claude --apply` | Untested |
 | Claude Desktop, Cursor, Windsurf | `tools\connect_agents.py json`, then merge the block ([guide](docs/03-agents.md)) | Untested |
 | DeepSeek Harness | `tools\connect_agents.py dsh` ([guide](docs/03-agents.md)) | Untested |
+
+The clean-install check runs `connect_agents.py json`, `claude` without
+`--apply`, and `dsh`, and starts the MCP server from the printed config. It
+installs into no agent app, so each client above stays untested.
 
 ## How it works
 
@@ -116,7 +120,7 @@ Known limits:
 - It runs one Remote Play session at a time. The official app or chiaki-ng disconnects this one.
 - Consoles with a user login passcode are not supported yet.
 - The PIN linking step with the native library has not been tested end to end on a second PS5.
-- Unit tests cover all nine MCP tools against a fake remote server ([`tests/`](tests)). Nothing tests a real console automatically. CI builds the native library and runs the unit tests. Smoke checks that need a PS5 are in [`tools/`](tools).
+- Unit tests cover all nine MCP tools against a fake remote server ([`tests/`](tests)). Nothing tests a real console automatically. CI builds the native library and runs the unit tests. A clean-install check installs the newest release on fresh Windows Server runners and starts it, without a PS5 ([what it covers](docs/01-install.md#what-the-clean-install-check-covers)). Smoke checks that need a PS5 are in [`tools/`](tools).
 
 Not affiliated with or endorsed by Sony Interactive Entertainment. "PlayStation"
 and "PS5" are trademarks of Sony Interactive Entertainment Inc.
