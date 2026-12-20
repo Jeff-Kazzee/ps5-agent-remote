@@ -71,7 +71,7 @@ while the remote has focus.
 
 The assistant stops at launch. Handle title screens yourself. If it cannot
 verify a picture, read the reason beside the screen and continue manually.
-Ordinary agent input stays off until the server restarts. A new Assist
+Requesting Assist disables ordinary agent input until the server restarts. A new Assist
 always needs a new request and player start. The route still needs hardware
 validation.
 

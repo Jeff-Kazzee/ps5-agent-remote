@@ -55,7 +55,7 @@ After Start, POST the session for a fresh JPEG. Return the session, frame,
 observed_title and observation as described in [Assist Mode](03-agents.md#assist-mode).
 The server chooses each action. No button list or arbitrary command is accepted.
 
-General HTTP input after Start is reserved for the manual browser. The
+General HTTP input after the initial request is reserved for the manual browser. The
 browser receives an ephemeral `manual` key over its socket for the
 `X-Manual-Key` header on manual actions and text. Closing the socket
 retires it. This separates the MCP interface from manual controls on a

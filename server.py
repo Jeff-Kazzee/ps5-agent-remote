@@ -62,6 +62,7 @@ class InputRun:
     """One socket, HTTP operation, or player-authorized assist. Never reused."""
     def __init__(self, owner=None, assist_id: str | None = None):
         self.owner = owner
+        self.http = False
         self.assist_id = assist_id
         self.tasks: set[asyncio.Task] = set()
         self.ready = asyncio.Lock()
@@ -121,7 +122,8 @@ class Remote:
         return ddp.status(self.host) if self.host else None
 
     def from_browser(self, req):
-        return req.headers.get("X-Manual-Key") in self.manual_keys.values()
+        key = req.headers.get("X-Manual-Key")
+        return next((sock for sock, value in self.manual_keys.items() if value == key), None)
 
     def snapshot(self) -> dict:
         st = self.status
@@ -323,11 +325,14 @@ class Remote:
         stale = {"ok": False, "error": "Input canceled or stale. Control returned to the player."}
         if epoch != self.input_epoch:
             return stale
-        if self.manual_only:
-            if token is not None or not self.from_browser(req):
+        browser = self.from_browser(req)
+        if browser is None and (self.manual_only or "X-Manual-Key" in req.headers):
+            return stale
+        if browser is not None:
+            if token is not None:
                 return stale
-            if self.assist.phase == "active":
-                self.release_all()
+            if self.assist.phase in ("waiting", "active"):
+                self.assist.stop("You took manual control.")
         self.retire_lost_session()
         run = self.inputs
         if token is not None:
@@ -340,7 +345,8 @@ class Remote:
         if run and (run.held or run.drags or any(not t.done() for t in run.tasks)):
             return {"ok": False, "error": "Controller busy."}
         if token is None:
-            run = self.inputs = InputRun()
+            run = self.inputs = InputRun(browser)
+            run.http = True
         try:
             return await run.submit(self.execute(run, operation, *args))
         except asyncio.CancelledError:
@@ -680,7 +686,7 @@ async def action(req):
             remote.assist.stop("Canceled by player.")
         remote.release_all()
         return web.json_response({"ok": True})
-    if remote.manual_only and not remote.from_browser(req):
+    if (remote.manual_only or "X-Manual-Key" in req.headers) and remote.from_browser(req) is None:
         return web.json_response({"ok": False, "error": "Player has control."})
     if name == "wake":
         if remote.inputs and remote.inputs.assist_id:
@@ -784,7 +790,7 @@ def manual_input(sock, data):
         if data.get("seq") is not None and (not run or run.owner is not sock):
             asyncio.create_task(notify_reset(sock, data["seq"]))
         return
-    if not run or run.owner is not sock or run.assist_id:
+    if not run or run.owner is not sock or run.assist_id or run.http:
         if releasing:  # A late key-up from a previous browser cannot take over.
             if data.get("seq") is not None:
                 asyncio.create_task(notify_reset(sock, data["seq"]))

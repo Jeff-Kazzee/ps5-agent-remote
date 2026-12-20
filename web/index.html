@@ -334,12 +334,17 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq, manualKey, assistView;
+let ws, inputSeq, manualKey, assistView, assistPointer;
+function forgetConsent() {
+  assistPointer = null;
+  if (pendingSpace === $("assistControl")) pendingSpace = null;
+}
 function manualHeaders() {
   return manualKey ? {"X-Manual-Key": manualKey} : {};
 }
 function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
+  if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
@@ -354,9 +359,16 @@ function stopAssist() {
   send({type: "assist_stop", request_id: assistView.request_id});
 }
 $("cancelRequest").addEventListener("click", stopAssist);
-$("assistControl").addEventListener("click", () => {
+$("assistControl").addEventListener("pointerdown", e => {
+  assistPointer = canSend() && e.button === 0 ? e.pointerId : null;
+});
+$("assistControl").addEventListener("pointercancel", forgetConsent);
+$("assistControl").addEventListener("click", e => {
+  if (!assistView || (e.detail && e.pointerId !== assistPointer)) return;
+  assistPointer = null;
   if (assistView?.phase === "ended") { $("assistBox").hidden = true; return; }
   if (assistView?.phase === "active") { stopAssist(); return; }
+  if (assistView.phase !== "waiting") return;
   if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
     $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
     return;
@@ -396,7 +408,7 @@ function send(o) {
 }
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
-let movement = null, pendingHold = null;
+let movement = null, pendingHold = null, draggingLeft = false;
 function btn(button, action) {
   if (!heldButtons.has(button)) send({ type: "button", button, action });
 }
@@ -420,6 +432,7 @@ function holdControl(group, name, axes) {
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
     if (axes) {
+      if (draggingLeft) return;
       movement = movement === name ? null : name;
       const [x, y] = movement ? axes : [0, 0];
       send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
@@ -449,6 +462,8 @@ const activePointers = new Map();
 const pressedKeys = new Map();
 let pendingSpace = null;
 function clearLocalInputs() {
+  forgetConsent();
+  draggingLeft = false;
   pendingSpace = null;
   sentSinceReset = false;
   pendingHold = null;
@@ -462,6 +477,7 @@ function clearLocalInputs() {
 }
 // Also call before a layout change removes or hides any active control.
 function releaseLocalInputs(force = false) {
+  forgetConsent();
   pendingHold = null;
   pendingSpace = null;
   // Even a completed click can still be queued during connection startup.
@@ -504,7 +520,7 @@ const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
-  '[data-b], [data-hold], #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+  '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
@@ -635,6 +651,7 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
   const end = (e) => {
     if (activePointers.get(end) !== e.pointerId) return;
     activePointers.delete(end);
+    if (which === "left") draggingLeft = false;
     knob.style.transform = "";
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
   };
@@ -645,6 +662,7 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
       movement = null;
       showHolds();
     }
+    if (which === "left") draggingLeft = true;
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
     move(e);

@@ -179,5 +179,5 @@ reported title, required observation, current session, timing and frame
 continuity. Its image comparison detects visual changes, not screen meaning.
 Motion or a slow client may end the attempt. Maximum input is one Right and
 one Cross. The active window lasts at most 60 seconds. Do not use other
-tools during Assist. After Start, general agent controls stay disabled for
+tools during Assist. From the initial request, general agent controls stay disabled for
 the remaining server process. Use the manual remote or request a new Assist.

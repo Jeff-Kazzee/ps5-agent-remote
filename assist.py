@@ -81,6 +81,14 @@ class Assist:
     def request(self, title):
         if title != TITLE or self.phase in ("waiting", "active"):
             return {"ok": False, "message": "Only one Terraria request is supported at a time."}
+        # Fence generic commands as soon as the client requests help, including
+        # a request whose body is still arriving. Never supersede manual input.
+        r = self.remote
+        r.manual_only = True
+        if r.inputs and r.inputs.owner is None:
+            r.release_all()
+        else:
+            r.input_epoch += 1
         self.client = secrets.token_urlsafe(24)
         self.request_id = secrets.token_urlsafe(16)
         self.update("waiting", "Turn on Live view at Games, then choose Start Assist.")
@@ -95,7 +103,6 @@ class Assist:
             self.stop("No fresh Games picture. Check Live view and request again.")
             return
         r.begin_assist(sock)
-        r.manual_only = True
         self.run, self.session = r.inputs, r.native
         self.step = 0
         self.deadline = time.monotonic() + TIME_LIMIT

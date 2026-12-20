@@ -178,3 +178,52 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["ok"])
         self.assertIn("could not be verified", result["message"])
         self.assertEqual(self.actions(), [])
+
+    async def test_request_cancels_running_sequence_and_blocks_input_before_start(self):
+        running = asyncio.create_task(server.press(Request(buttons=["RIGHT", "CROSS"], hold_ms=3000)))
+        await self.pad.wait_for({"RIGHT"})
+        result = await server.assist_step(Request(title="Terraria"))
+        self.assertTrue(result["ok"])
+        self.assertFalse((await asyncio.wait_for(running, 1))["ok"])
+        self.assertEqual(self.pad.state, NEUTRAL)
+        self.assertFalse((await server.press(Request(buttons=["CROSS"])))["ok"])
+        server.manual_input(self.owner, dict(type="assist_stop", request_id=self.assist.request_id))
+        self.assertFalse((await server.press(Request(buttons=["CROSS"])))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+
+    async def test_manual_text_cannot_submit_after_browser_disappears_or_takes_over(self):
+        for reason in ("closed", "takeover"):
+            with self.subTest(reason=reason):
+                await self.start_new()
+                self.remote.manual_keys[self.owner] = "manual"
+                typed, accepted = asyncio.Event(), asyncio.Event()
+                self.pad.keyboard_set_text = lambda text: typed.set()
+                self.pad.keyboard_accept = accepted.set
+                req = Request(headers={"X-Manual-Key": "manual"}, text="example", submit=True)
+                running = asyncio.create_task(server.text(req))
+                await asyncio.wait_for(typed.wait(), 1)
+                if reason == "closed":
+                    self.remote.manual_keys.pop(self.owner)
+                    self.remote.release_all(self.owner)
+                    self.assertFalse((await server.text(req))["ok"])
+                else:
+                    server.manual_input(self.owner, dict(type="button", action="press", button="R1"))
+                    await self.pad.wait_for({"R1"})
+                self.assertFalse((await asyncio.wait_for(running, 1))["ok"])
+                self.assertFalse(accepted.is_set())
+
+    async def test_replaced_picture_before_launch_blocks_cross(self):
+        await self.start()
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, SELECTED, RUNNING])
+        selected = await self.report("games_right", (await self.report())["frame"])
+        self.assertFalse((await self.report("play_game", selected["frame"]))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_frame_replay_cannot_confirm_next_action(self):
+        await self.start()
+        frame = (await self.report())["frame"]
+        self.assertTrue((await self.report("games_right", frame))["ok"])
+        self.assertFalse((await self.report("play_game", frame))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.assist.phase, "ended")

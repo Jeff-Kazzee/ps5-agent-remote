@@ -374,3 +374,42 @@ test('all hold exit paths clear state and never restore live gestures', async t 
     else assert.equal(messages[0].type, 'release_all', reason);
   }
 });
+
+test('late Space or click on Stop cannot consent to a replacement request', async t => {
+  const page = await remote(t);
+  const control = page.locator('#assistControl');
+  await page.evaluate(() => {
+    document.querySelector('#live').checked = true;
+    document.querySelector('#screen').src = 'data:,test';
+  });
+  for (const [i, reason] of ['Space','click','blur'].entries()) {
+    await requestAssist(page, reason === 'blur' ? 'waiting' : 'active', 3*i+1);
+    await control.focus();
+    if (reason === 'click') { await control.hover(); await page.mouse.down(); }
+    else await page.keyboard.down('Space');
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else {
+      await requestAssist(page, 'ended', 3*i+2);
+      await page.evaluate(version => sockets[0].onmessage({data:JSON.stringify({type:'assist',
+        view:{phase:'waiting', request_id:'next', title:'Terraria', version}})}), 3*i+3);
+    }
+    if (reason === 'click') await page.mouse.up();
+    else await page.keyboard.up('Space');
+    const commands = await sent(page);
+    assert.deepEqual(commands.map(c => c.type), reason === 'blur' ? ['release_all'] : [], reason);
+  }
+  await control.click();
+  assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
+});
+
+test('an active Standard drag cannot leave a phantom fixed direction', async t => {
+  const page = await remote(t);
+  await page.locator('#holdMode').check();
+  await page.locator('[data-hold="Right"]').focus();
+  await page.locator('[data-stick="left"]').hover({position:{x:10,y:60}});
+  await page.mouse.down();
+  await page.keyboard.press('Enter');
+  await page.mouse.up();
+  assert.deepEqual((await sent(page)).map(c => c.phase), ['start','end']);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+});

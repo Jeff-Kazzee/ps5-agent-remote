@@ -513,3 +513,18 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         await self.pad.wait_for({"R2"})
         server.manual_input(sock, dict(type="release_all"))
         self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_no_launch_rehearsal_stops_during_gap_then_manual_left(self):
+        sock = await self.socket()
+        running = asyncio.create_task(server.press(
+            Request(buttons=["RIGHT", "RIGHT"], hold_ms=100, gap_ms=3000)))
+        await self.pad.wait_for({"RIGHT"})
+        await self.pad.wait_for()
+        self.assertFalse(running.done())
+        await self.release()
+        server.manual_input(sock, dict(type="button", button="LEFT", action="press"))
+        await self.pad.wait_for({"LEFT"})
+        self.assertFalse((await asyncio.wait_for(running, 1))["ok"])
+        server.manual_input(sock, dict(type="button", button="LEFT", action="release"))
+        await self.pad.wait_for()
+        self.assertEqual([held for held, _, _ in self.pad.writes if held], [{"RIGHT"}, {"LEFT"}])
