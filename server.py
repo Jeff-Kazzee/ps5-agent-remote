@@ -94,6 +94,7 @@ class Remote:
         self.native: NativeSession | None = None
         self.inputs: InputRun | None = None
         self.input_epoch = 0
+        self.browser_seqs = {}
         self._connecting: asyncio.Task | None = None
         self.activity: deque[dict] = deque(maxlen=60)
 
@@ -265,8 +266,12 @@ class Remote:
             for task in run.tasks:
                 if task is not asyncio.current_task():
                     task.cancel()
-            if owner is None and run.seq is not None:
-                asyncio.create_task(notify_reset(run.owner, run.seq))
+        if owner is None:
+            # Even an idle browser may be awaiting Space-up on a focused control.
+            for sock, seq in self.browser_seqs.items():
+                if run and run.owner is sock and run.seq is not None:
+                    seq = run.seq
+                asyncio.create_task(notify_reset(sock, seq))
         if self.connected():
             self.native.set_state(set())
 
@@ -770,15 +775,22 @@ def manual_input(sock, data):
 async def ws(req):
     sock = web.WebSocketResponse(heartbeat=5)
     await sock.prepare(req)
+    remote.browser_seqs[sock] = 0
     try:
         async for msg in sock:
             if msg.type != WSMsgType.TEXT:
                 continue
             try:
-                manual_input(sock, json.loads(msg.data))
+                data = json.loads(msg.data)
+                manual_input(sock, data)
+                # Update after takeover, so a reset issued inside manual_input
+                # cannot discard the fresh gesture which triggered it.
+                if isinstance(data, dict) and isinstance(data.get("seq"), int):
+                    remote.browser_seqs[sock] = data["seq"]
             except (ValueError, KeyError, TypeError, OverflowError) as err:
                 log.warning("bad ws message: %s", err)
     finally:
+        remote.browser_seqs.pop(sock, None)
         remote.release_all(sock)
     return sock
 

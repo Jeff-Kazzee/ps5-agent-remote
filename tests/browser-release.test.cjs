@@ -252,3 +252,48 @@ for (const reason of ['disconnect', 'socket', 'protected', 'unavailable', 'stall
     assert.ok(!(await sent(page)).includes('/api/action/connect'));
   });
 }
+
+test('Space started before a reset or reconnect cannot tap after takeover', async t => {
+  const page = await remote(t);
+  const cross = page.locator('.remote [data-b="CROSS"]');
+  await cross.focus();
+  for (const reason of ['reset', 'blur', 'layout', 'reconnect', 'offline']) {
+    if (reason === 'offline') await page.evaluate(() => sockets.at(-1).close());
+    await page.keyboard.down('Space');
+    if (reason === 'reset') await page.evaluate(() => sockets.at(-1).reset(inputSeq));
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    if (reason === 'layout') await page.evaluate(() => releaseLocalInputs());
+    if (reason === 'reconnect') {
+      await page.evaluate(() => sockets[0].close());
+      await page.waitForFunction(() => sockets.length === 2);
+    }
+    if (reason === 'offline') await page.waitForFunction(() => sockets.length === 3);
+    await page.keyboard.down('Space'); // Auto-repeat must not re-arm an old gesture.
+    await page.keyboard.up('Space');
+    assert.deepEqual(await sent(page), reason === 'blur' ? [release(1)] : [], reason);
+  }
+  await cross.press('Space');
+  await cross.evaluate(el => el.click());
+  assert.deepEqual(await sent(page), [button('CROSS', 'tap', 1), button('CROSS', 'tap', 2)]);
+});
+
+test('layout change cancels a complete click still queued during connection startup', async t => {
+  const page = await remote(t);
+  await page.locator('.remote [data-b="CROSS"]').click();
+  await page.evaluate(() => { releaseLocalInputs(); releaseLocalInputs(); });
+  assert.deepEqual(await sent(page), [button('CROSS', 'press', 1), button('CROSS', 'release', 2), release(3)]);
+});
+
+test('reset cancels pending Space on system controls but leaves Disconnect available', async t => {
+  const page = await remote(t);
+  await page.locator('#typetext').fill('sample');
+  for (const selector of ['#typebtn', ...['home', 'rest', 'wake', 'connect'].map(a => '[data-act="' + a + '"]:visible')]) {
+    await page.locator(selector).focus();
+    await page.keyboard.down('Space');
+    await page.evaluate(() => sockets[0].reset(0));
+    await page.keyboard.up('Space');
+    assert.deepEqual(await sent(page), [], selector);
+  }
+  await page.locator('[data-act="disconnect"]').press('Space');
+  assert.deepEqual(await sent(page), [release(1), '/api/action/disconnect']);
+});

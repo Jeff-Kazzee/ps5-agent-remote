@@ -450,3 +450,40 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await self.remote.screenshot(480, assist_id=token))
             self.assertFalse((await server.state(Request(headers={"X-Assist-Id": token})))["ok"])
             connect.assert_not_called()
+
+    async def test_layout_cancels_click_waiting_for_connection_even_after_mouse_up(self):
+        sock = await self.socket()
+        self.remote.native = None
+        starting, resume = asyncio.Event(), asyncio.Event()
+
+        async def connect():
+            starting.set()
+            await resume.wait()
+            self.remote.native = self.pad
+            return True
+
+        with patch.object(self.remote, "_connect", connect):
+            for action in ("press", "release"):
+                server.manual_input(sock, dict(type="button", button="CROSS", action=action))
+            await asyncio.wait_for(starting.wait(), 2)
+            pending = list(self.remote.inputs.tasks)
+            server.manual_input(sock, dict(type="release_all"))
+            resume.set()
+            await asyncio.gather(*pending, return_exceptions=True)
+            await self.remote._connecting
+        self.assertEqual(self.pad.writes, [])
+
+    async def test_global_stop_resets_idle_browsers_without_resetting_fresh_takeover(self):
+        idle, first, second = await self.socket(), await self.socket(), await self.socket()
+        first.inbox.put_nowait(dict(type="button", button="R1", action="press", seq=1))
+        await self.pad.wait_for({"R1"})
+        second.inbox.put_nowait(dict(type="button", button="R2", action="press", seq=1))
+        await self.pad.wait_for({"R2"})
+        self.assertNotIn({"type": "input_reset", "seq": 1}, second.sent)
+        idle.sent.clear()
+        await self.release()
+        await asyncio.sleep(0)
+        self.assertIn({"type": "input_reset", "seq": 0}, idle.sent)
+        self.assertIn({"type": "input_reset", "seq": 1}, second.sent)
+        await idle.close()
+        self.assertNotIn(idle, self.remote.browser_seqs)

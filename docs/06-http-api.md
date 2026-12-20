@@ -75,7 +75,9 @@ detect silent drops, but detection time varies. Reconnect with no holds.
 
 Increment `seq` per socket. On `{"type":"input_reset","seq":3}`, clear
 local gestures only if this is the current socket and 3 was the last
-sequence sent. Do not echo a reset or replay held input.
+sequence sent. Start at zero before the first message. Global releases also
+notify idle sockets to cancel pending Space activation. Do not echo a reset
+or replay held input.
 
 ## Setup
 

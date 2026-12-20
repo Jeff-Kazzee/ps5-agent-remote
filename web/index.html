@@ -217,15 +217,21 @@ function connectWs() {
 }
 connectWs();
 const canSend = () => ws.readyState === 1 && !document.hidden;
-const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
+let sentSinceReset = false;
+function send(o) {
+  if (ws.readyState !== 1) return;
+  sentSinceReset = o.type !== "release_all";
+  ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
+}
 const btn = (b, action) => send({ type: "button", button: b, action });
 
 // Invalidate old pointer moves and keyups as well as clearing the display.
 const activePointers = new Map();
 const pressedKeys = new Map();
-let tapSinceReset = false;
+let pendingSpace = null;
 function clearLocalInputs() {
-  tapSinceReset = false;
+  pendingSpace = null;
+  sentSinceReset = false;
   activePointers.clear();
   pressedKeys.clear();
   document.querySelectorAll("[data-b].down").forEach(el => el.classList.remove("down"));
@@ -233,7 +239,9 @@ function clearLocalInputs() {
 }
 // Also call before a layout change removes or hides any active control.
 function releaseLocalInputs(force = false) {
-  if (!force && !tapSinceReset && !activePointers.size && !pressedKeys.size) return;
+  pendingSpace = null;
+  // Even a completed click can still be queued during connection startup.
+  if (!force && !sentSinceReset && !activePointers.size && !pressedKeys.size) return;
   clearLocalInputs();
   send({ type: "release_all" });
 }
@@ -261,7 +269,6 @@ function bindButton(el) {
   el.addEventListener("pointerup", up); el.addEventListener("pointerleave", up); el.addEventListener("pointercancel", up);
   el.addEventListener("click", (e) => {
     if (e.detail !== 0 || !canSend()) return;
-    tapSinceReset = true; // A tap can still be queued when the layout changes.
     btn(b, "tap");
   });
 }
@@ -270,7 +277,13 @@ document.querySelectorAll("[data-b]").forEach(bindButton);
 const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
   t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
+// Chrome activates a focused button on Space *release*. Invalidate that
+// pending activation on takeover without blocking assistive clicks or Stop.
+const controllerSpace = (e) => e.key === " " && e.target.matches(
+  '[data-b], #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+);
 document.addEventListener("keydown", (e) => {
+  if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
     return;
@@ -289,7 +302,11 @@ function releaseKey(code) {
   document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.remove("down"));
   btn(b, "release");
 }
-document.addEventListener("keyup", (e) => releaseKey(e.code || e.key));
+document.addEventListener("keyup", (e) => {
+  if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
+  if (e.key === " ") pendingSpace = null;
+  releaseKey(e.code || e.key);
+});
 
 // Virtual sticks.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
