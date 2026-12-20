@@ -19,7 +19,7 @@ isn't open.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/screen.jpg?w=1280&enhance=1&crop=0.75,0,0.25,0.2` | | JPEG of the newest frame. `w` from 320 to 1920. `enhance=1` brightens dark scenes. `crop` is x,y,w,h as fractions |
+| GET | `/api/screen.jpg?w=1280&enhance=1&crop=0.75,0,0.25,0.2` | | Wait up to two seconds for a frame decoded after the request. Reject stale, protected or disconnected pictures with HTTP 503. Add `live=1` to prevent auto-connect. `w` from 320 to 1920. `enhance=1` brightens dark scenes. `crop` is x,y,w,h as fractions |
 | POST | `/api/play` | `{"steps": [{"left": [1,0], "hold": ["CROSS"], "ms": 400}], "frame_every_ms": 500, "width": 960, "enhance": false}` | Timed controller states, up to 30 s total. Returns `{"frames": [{"t", "jpeg_b64"}]}` (max 12 plus a final frame) |
 | POST | `/api/press` | `{"buttons": ["DOWN","CROSS"], "hold_ms": 100, "gap_ms": 250}` | Taps in order |
 | POST | `/api/text` | `{"text": "lofi", "submit": true}` | PS5 keyboard must be open |
@@ -48,7 +48,7 @@ canceled. Never replay a canceled action automatically.
 The server has an internal hook for a future player-started assist. There
 is no public start route yet. During an assist, send its current
 `X-Assist-Id` on each single-button `/api/press` request (MCP
-`ps5_press(assist_id=...)`). A stopped or replaced ID is invalid.
+`ps5_press(assist_id=...)`). The follow-up screen and state reads must carry the same ID. A stopped or replaced ID is invalid.
 Never fall back to an untagged call. Outside an assist, untagged requests
 remain independent commands. `X-Client` only labels activity.
 

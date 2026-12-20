@@ -47,6 +47,7 @@ RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
 MAX_PLAY_MS = 30000
+MAX_FRAME_AGE_S = 2.0
 VALID_BUTTONS = {
     "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
     "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
@@ -362,17 +363,42 @@ class Remote:
         else:
             run.held.discard(which)
 
-    async def screenshot(self, width: int, wait_s: float = 6.0, enhance: bool = False,
-                         crop: tuple | None = None) -> bytes | None:
-        self.touch()
-        if not await self.ensure_session():
+    def current_view(self, assist_id):
+        return assist_id is None or bool(assist_id and self.inputs and
+                                         self.inputs.assist_id == assist_id and self.connected())
+
+    async def capture(self, session, width, quality, enhance, crop=None):
+        """Check the same session and the original frame age across encoding."""
+        stamp = session.frame_time
+        if (not stamp or session is not self.native or not self.connected() or
+                session.cant_display or not 0 <= time.time() - stamp <= MAX_FRAME_AGE_S):
             return None
-        start = time.time()
-        while time.time() - start < wait_s:
-            s = self.native
-            if s and s.frame_time:
-                return await asyncio.to_thread(s.jpeg, width, 80, enhance, crop)
-            await asyncio.sleep(0.2)
+        jpg = await asyncio.to_thread(session.jpeg, width, quality, enhance, crop)
+        if (session is self.native and self.connected() and not session.cant_display
+                and 0 <= time.time() - stamp <= MAX_FRAME_AGE_S):
+            return jpg
+        return None
+
+    async def screenshot(self, width: int, wait_s: float = 2.0, enhance: bool = False,
+                         crop: tuple | None = None, *, assist_id=None, live=False) -> bytes | None:
+        # Only an independent look can open a connection. Browser polling and
+        # a delayed assist follow-up cannot undo a player's disconnect.
+        if not self.current_view(assist_id):
+            return None
+        if not self.connected() and (live or assist_id is not None or not await self.ensure_session()):
+            return None
+        self.touch()
+        session = self.native
+        requested = time.time()
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            if (session is not self.native or not self.connected() or session.cant_display
+                    or not self.current_view(assist_id)):
+                return None
+            if session.frame_time > requested:
+                jpg = await self.capture(session, width, 80, enhance, crop)
+                return jpg if self.current_view(assist_id) else None
+            await asyncio.sleep(0.04)
         return None
 
     async def play(self, run, steps: list[dict], frame_every_ms: int, width: int, enhance: bool,
@@ -392,7 +418,8 @@ class Remote:
             nonlocal next_shot
             now = time.monotonic() - t0
             if now >= next_shot and len(frames) < MAX_PLAY_FRAMES:
-                jpg = await asyncio.to_thread(s.jpeg, width, 75, enhance, None)
+                jpg = await self.capture(s, width, 75, enhance)
+                self.controller(run)
                 if jpg:
                     frames.append((round(now, 2), jpg))
                 next_shot = now + frame_every_ms / 1000
@@ -419,7 +446,9 @@ class Remote:
                 self.controller(run).set_state(set())
         await asyncio.sleep(0.15)
         if frame_every_ms or not frames:
-            jpg = await asyncio.to_thread(s.jpeg, width, 80, enhance, None)
+            self.controller(run)
+            jpg = await self.capture(s, width, 80, enhance)
+            self.controller(run)
             if jpg:
                 frames.append((round(time.monotonic() - t0, 2), jpg))
         self.note(source, "play " + " | ".join(summary)[:180])
@@ -516,7 +545,9 @@ async def index(_req):
     return web.FileResponse(ROOT / "web" / "index.html")
 
 
-async def state(_req):
+async def state(req):
+    if not remote.current_view(req.headers.get("X-Assist-Id")):
+        return web.json_response({"ok": False, "error": "Assist ended."}, status=409)
     return web.json_response(remote.snapshot())
 
 
@@ -554,9 +585,10 @@ def _crop_of(value: str | None) -> tuple | None:
 async def screen(req):
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
     jpg = await remote.screenshot(width, enhance=req.query.get("enhance") == "1",
-                                  crop=_crop_of(req.query.get("crop")))
+                                  crop=_crop_of(req.query.get("crop")),
+                                  assist_id=req.headers.get("X-Assist-Id"), live=req.query.get("live") == "1")
     if jpg is None:
-        return web.json_response({"ok": False, "error": remote.message or "No video frame yet."}, status=503)
+        return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
     return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
@@ -711,6 +743,8 @@ def manual_input(sock, data):
         return
     if not run or run.owner is not sock or run.assist_id:
         if releasing:  # A late key-up from a previous browser cannot take over.
+            if data.get("seq") is not None:
+                asyncio.create_task(notify_reset(sock, data["seq"]))
             return
         if run:
             remote.release_all()

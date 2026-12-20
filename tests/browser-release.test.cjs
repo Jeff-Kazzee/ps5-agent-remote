@@ -1,4 +1,4 @@
-// Optional. With Playwright and Chrome installed, run node --test tests/browser-release.test.cjs
+// See tests/README.md for the pinned Playwright setup and Chrome requirement.
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -182,3 +182,73 @@ test('socket loss drops old holds and offline gestures, then accepts new input',
     button('L1', 'press', 1), button('R2', 'press', 1), button('R2', 'release', 2),
   ]);
 });
+
+test('old pointer events do not cancel a fresh hold or drag', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => {
+    const stick = document.querySelector('[data-stick="left"]');
+    const key = document.querySelector('[data-b="R1"]');
+    stick.setPointerCapture = () => {};
+    const fire = (el, name, pointerId) => el.dispatchEvent(new PointerEvent(name, { pointerId }));
+    for (const id of [7, 9]) {
+      fire(stick, 'pointerdown', id);
+      fire(key, 'pointerdown', id);
+      if (id === 7) releaseLocalInputs();
+    }
+    fire(stick, 'lostpointercapture', 7);
+    fire(key, 'pointercancel', 7);
+    fire(stick, 'pointerup', 9);
+    fire(key, 'pointerup', 9);
+  });
+  assert.deepEqual((await sent(page)).map(c => c.phase || c.action || c.type),
+    ['start', 'press', 'release_all', 'start', 'press', 'end', 'release']);
+  await isNeutral(page);
+});
+
+async function livePage(t) {
+  const page = await remote(t);
+  await page.evaluate(async () => {
+    const original = window.fetch;
+    const blob = await new Promise(resolve => document.createElement('canvas').toBlob(resolve, 'image/jpeg'));
+    window.pictures = [];
+    window.fetch = async (url, options) => {
+      if (!url.startsWith('/api/screen.jpg')) return original(url, options);
+      pictures.push(url);
+      if (pictures.length > 1) {
+        // Deliberately ignore abort, like a late response from a previous session.
+        await new Promise(resolve => { window.resumePicture = resolve; });
+        if (window.failPicture) return Response.json({ok: false}, {status: 503});
+      }
+      return new Response(blob);
+    };
+  });
+  await page.locator('#live').check();
+  await page.locator('#screen').waitFor({state: 'visible', timeout: 4000});
+  await page.waitForFunction(() => !!window.resumePicture, null, {timeout: 4000});
+  return page;
+}
+
+for (const reason of ['disconnect', 'socket', 'protected', 'unavailable', 'stalled']) {
+  test('Live view removes a stale picture on ' + reason, async t => {
+    const page = await livePage(t);
+    if (reason === 'disconnect') await page.locator('[data-act="disconnect"]').click();
+    if (reason === 'socket') await page.evaluate(() => sockets[0].close());
+    if (reason === 'protected') await page.evaluate(async () => {
+      window.fetch = async () => Response.json({ connected: true, protected_content: true });
+      await tick();
+    });
+    if (reason === 'unavailable') await page.evaluate(() => { window.failPicture = true; resumePicture(); });
+    const status = page.locator('#screenmsg[role="status"]');
+    await status.waitFor({state: 'visible', timeout: 4000});
+    assert.match(await status.textContent(), /disconnected|protected|fresh picture/i);
+    if (reason === 'stalled') await page.locator('#live').uncheck();
+    assert.equal(await page.locator('#live').isChecked(), false);
+    await page.evaluate(() => resumePicture());
+    await page.waitForTimeout(800);
+    assert.equal(await page.locator('#screen').getAttribute('src'), null);
+    const requests = await page.evaluate(() => pictures);
+    assert.equal(requests.length, 2);
+    assert.ok(requests.every(url => url.includes('live=1')));
+    assert.ok(!(await sent(page)).includes('/api/action/connect'));
+  });
+}

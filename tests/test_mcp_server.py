@@ -22,7 +22,7 @@ import mcp_server  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError  # noqa: E402
 
 JPEG = b"\xff\xd8\xff\xe0fake-jpeg"
-STATE = {"power": "on", "app": "Terraria", "linked": True}
+STATE = {"power": "on", "app": "Terraria", "linked": True, "connected": True}
 
 # Expected hints per tool: readOnly, destructive, idempotent, openWorld.
 EXPECTED_HINTS = {
@@ -170,6 +170,13 @@ class Ps5LookTest(ToolTestCase):
 
 
 class Ps5PlayTest(ToolTestCase):
+    def test_disconnected_state_discards_play_and_look_images(self):
+        frame = {"t": 0.5, "jpeg_b64": base64.b64encode(JPEG).decode()}
+        self.remote({("POST", "/api/play"): FakeResponse(200, {"ok": True, "frames": [frame]}),
+                     ("GET", "/api/state"): FakeResponse(200, {"connected": False})})
+        self.assertEqual(kinds(call("ps5_play", {"steps": [{"ms": 10}]})), ["text"])
+        self.assertEqual(kinds(call("ps5_look")), ["text"])
+
     def test_ps5_play_sends_steps_and_returns_frames(self):
         frame = {"t": 0.5, "jpeg_b64": base64.b64encode(JPEG).decode()}
         fake = self.remote({("POST", "/api/play"): FakeResponse(200, {"ok": True, "frames": [frame, frame]})})
@@ -194,6 +201,15 @@ class Ps5PlayTest(ToolTestCase):
 
 
 class Ps5PressTest(ToolTestCase):
+    def test_assist_followup_keeps_id_and_discards_frame_if_stopped(self):
+        fake = self.remote({("POST", "/api/press"): FakeResponse(200, {"ok": True}),
+                            ("GET", "/api/state"): FakeResponse(409, {"ok": False})})
+        result = call("ps5_press", {"buttons": ["RIGHT"], "assist_id": "old-run"})
+        self.assertEqual(kinds(result), ["text"])
+        self.assertIn("No screenshot", texts(result)[0])
+        self.assertEqual([r["headers"].get("X-Assist-Id") for r in fake.calls], ["old-run"] * 3)
+        self.assertEqual(fake.sent("GET", "/api/screen.jpg")[0]["params"]["live"], "1")
+
     def test_assist_id_is_scoped_to_one_press_and_never_retried(self):
         fake = self.remote({("POST", "/api/press"): FakeResponse(409, {"ok": False, "error": "stale"})})
         result = call("ps5_press", {"buttons": ["RIGHT"], "assist_id": "old-run"})

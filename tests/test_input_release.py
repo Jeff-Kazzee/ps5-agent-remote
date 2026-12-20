@@ -76,9 +76,9 @@ class Controller:
     connected = True
     stopped = keyboard_open = cant_display = False
     keyboard_text = ""
-    frame_time = 0
 
     def __init__(self):
+        self.frame_time = time.time()
         self.state = NEUTRAL
         self.writes = []
         self.changed = asyncio.Event()
@@ -370,3 +370,83 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         count = len(self.pad.writes)
         self.assertFalse(await press(second))
         self.assertEqual(self.pad.writes[count:], [])
+
+    async def test_neutral_reaches_native_bridge_with_both_triggers_and_all_axes(self):
+        import threading
+        import ps5native
+
+        native = object.__new__(ps5native.NativeSession)
+        native._input_lock = threading.Lock()
+        native.handle, native.stopped, native.connected = 1, False, True
+        self.remote.native = native
+        with patch.object(ps5native, "dll") as dll:
+            native.set_state({"CIRCLE", "L2", "R2"}, (1, -1), (-1, 1))
+            for _ in range(2):
+                self.assertTrue((await server.action(Request("release")))["ok"])
+            calls = dll.return_value.ps5_set_controller.call_args_list
+        self.assertEqual(calls[0].args, (1, ps5native.BUTTONS["CIRCLE"], 255, 255, 32767, -32767, -32767, 32767))
+        self.assertEqual([c.args for c in calls[1:]], [(1,) + (0,) * 7] * 2)
+
+    async def test_late_keyup_gets_current_reset_without_clearing_new_owner(self):
+        old, fresh = await self.socket(), await self.socket()
+        server.manual_input(old, dict(type="button", button="R1", action="press", seq=1))
+        await self.pad.wait_for({"R1"})
+        server.manual_input(fresh, dict(type="button", button="L1", action="press", seq=1))
+        await self.pad.wait_for({"L1"})
+        server.manual_input(old, dict(type="button", button="R1", action="release", seq=2))
+        await asyncio.sleep(0)
+        self.assertIn({"type": "input_reset", "seq": 2}, old.sent)
+        self.assertEqual(self.pad.state[0], {"L1"})
+
+    async def test_only_new_unprotected_frame_is_current(self):
+        self.pad.frame_time -= 10
+        self.assertIsNone(await self.remote.capture(self.pad, 480, 80, False))
+        self.assertIsNone(await self.remote.screenshot(480, wait_s=.01, live=True))
+        def decoded():
+            self.pad.frame_time = time.time()
+        asyncio.get_running_loop().call_later(.01, decoded)
+        self.assertEqual(await self.remote.screenshot(480, live=True), b"frame")
+        self.pad.cant_display = True
+        self.assertIsNone(await self.remote.screenshot(480, live=True))
+
+    async def test_disconnect_during_final_play_encoding_returns_no_frame(self):
+        async def drop(fn, *args):
+            self.pad.connected = False
+            return fn(*args)
+        with patch.object(asyncio, "to_thread", drop):
+            result = await server.play(Request(steps=[dict(ms=10)]))
+        self.assertFalse(result["ok"])
+        self.assertNotIn("frames", result)
+
+    async def test_assist_screenshot_cannot_outlive_stop_or_session_change(self):
+        sock = await self.socket()
+        for change in ("stop", "disconnect", "replace", "protect"):
+            with self.subTest(change=change):
+                self.remote.native = self.pad = Controller()
+                token = self.remote.begin_assist(sock)
+
+                async def interrupt(fn, *args):
+                    if change == "stop":
+                        self.remote.release_all()
+                    elif change == "disconnect":
+                        self.remote.disconnect()
+                    elif change == "replace":
+                        self.remote.native = Controller()
+                    else:
+                        self.pad.cant_display = True
+                    return fn(*args)
+
+                def decoded():
+                    self.pad.frame_time = time.time()
+                with patch.object(asyncio, "to_thread", interrupt):
+                    asyncio.get_running_loop().call_later(.01, decoded)
+                    self.assertIsNone(await self.remote.screenshot(480, assist_id=token))
+
+    async def test_live_poll_and_canceled_assist_never_reconnect(self):
+        token = self.remote.begin_assist(await self.socket())
+        self.remote.disconnect()
+        with patch.object(self.remote, "ensure_session") as connect:
+            self.assertIsNone(await self.remote.screenshot(480, live=True))
+            self.assertIsNone(await self.remote.screenshot(480, assist_id=token))
+            self.assertFalse((await server.state(Request(headers={"X-Assist-Id": token})))["ok"])
+            connect.assert_not_called()
