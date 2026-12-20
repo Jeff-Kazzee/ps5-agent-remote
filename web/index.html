@@ -168,6 +168,11 @@
   #held { overflow-wrap: anywhere; }
   #releaseHolds { border-color: var(--warn); }
   #standard #holds { max-width: 360px; margin: auto; }
+  #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+  #assistStatus { margin: 6px 0; }
+  #assistBox button { min-height: 48px; white-space: normal; }
+  #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
+  #assistControl.stop { background: #ffdc9b; }
 </style>
 </head>
 <body>
@@ -211,6 +216,12 @@
   <div id="layoutMessage" role="status"></div>
   <div class="top" id="top">
     <section class="card">
+      <section id="assistBox" aria-label="Assist Mode" hidden>
+        <strong id="assistTitle"></strong>
+        <div id="assistStatus" role="status" aria-atomic="true"></div>
+        <button id="assistControl">Start Assist</button>
+        <button id="cancelRequest">Cancel request</button>
+      </section>
       <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
@@ -323,13 +334,47 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq;
+let ws, inputSeq, manualKey, assistView;
+function manualHeaders() {
+  return manualKey ? {"X-Manual-Key": manualKey} : {};
+}
+function renderAssist(view) {
+  if (!view || (assistView && view.version <= assistView.version)) return;
+  assistView = view;
+  $("assistBox").hidden = view.phase === "idle";
+  $("assistTitle").textContent = "Assist Mode · " + view.title;
+  $("assistStatus").textContent = view.message;
+  $("cancelRequest").hidden = view.phase !== "waiting";
+  $("assistControl").textContent = view.phase === "waiting" ? "Start Assist" :
+    view.phase === "active" ? "Stop and take over" : "Dismiss";
+  $("assistControl").classList.toggle("stop", view.phase === "active");
+}
+function stopAssist() {
+  if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
+  send({type: "assist_stop", request_id: assistView.request_id});
+}
+$("cancelRequest").addEventListener("click", stopAssist);
+$("assistControl").addEventListener("click", () => {
+  if (assistView?.phase === "ended") { $("assistBox").hidden = true; return; }
+  if (assistView?.phase === "active") { stopAssist(); return; }
+  if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
+    $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
+    return;
+  }
+  releaseLocalInputs();
+  send({type: "assist_start", request_id: assistView.request_id});
+});
 function connectWs() {
   inputSeq = 0;
+  manualKey = null;
+  assistView = null;
   const socket = new WebSocket(`ws://${location.host}/ws`);
   ws = socket;
   socket.onmessage = (e) => {
     const msg = JSON.parse(e.data);
+    if (socket !== ws) return;
+    if (msg.type === "manual") manualKey = msg.key;
+    if (msg.type === "assist") renderAssist(msg.view);
     // An old reset must not swallow the keyup for a newer press.
     if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
   };
@@ -337,6 +382,7 @@ function connectWs() {
     if (socket !== ws) return;
     clearLocalInputs();
     stopLive("Remote disconnected. Live view is off.");
+    if (assistView) $("assistStatus").textContent = "Disconnected. Check the remote before continuing.";
     setTimeout(connectWs, 1000);
   };
 }
@@ -619,7 +665,7 @@ document.querySelectorAll("[data-act]").forEach((el) =>
       stopLive("Disconnected. Live view is off.");
     }
     const version = ++stateVersion;
-    const j = await (await fetch(`/api/action/${el.dataset.act}`, { method: "POST" })).json();
+    const j = await (await fetch(`/api/action/${el.dataset.act}`, { method: "POST", headers: manualHeaders() })).json();
     if (j.state && version === stateVersion) render(j.state);
     if (!j.ok && j.error) $("msg").textContent = j.error;
   }));
@@ -643,6 +689,7 @@ $("linkbtn").addEventListener("click", async () => {
 let lastState = null, stateVersion = 0;
 function render(s) {
   lastState = s;
+  renderAssist(s.assist);
   $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");
@@ -691,6 +738,7 @@ function hidePicture(message) {
   $("screenmsg").classList.remove("hidden");
 }
 function stopLive(message) {
+  if (assistView?.phase === "active") stopAssist();
   clearTimeout(liveTimer);
   clearTimeout(expiry);
   liveRequest?.abort();
@@ -726,7 +774,7 @@ $("live").addEventListener("change", async () => {
   const { signal } = liveRequest;
   if (!lastState?.connected) {
     try {
-      const r = await fetch("/api/action/connect", { method: "POST", signal });
+      const r = await fetch("/api/action/connect", { method: "POST", signal, headers: manualHeaders() });
       const result = await r.json();
       if (signal.aborted) return;
       if (!result.ok) throw Error();
@@ -743,7 +791,7 @@ tick(); setInterval(tick, 2000);
 
 async function sendText() {
   const text = $("typetext").value; if (!text) return;
-  const r = await (await fetch("/api/text", { method: "POST", headers: { "Content-Type": "application/json" },
+  const r = await (await fetch("/api/text", { method: "POST", headers: { ...manualHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text, submit: true }) })).json();
   $("msg").textContent = r.ok ? (r.hint || "Sent.") : r.error; if (r.ok) $("typetext").value = "";
 }

@@ -8,7 +8,7 @@ browser checks with fake transports. Manual steps refer to `SKILL.md` part 2.
 
 ## MCP tools (`mcp_server.py`)
 
-All nine: `test_server_lists_exactly_the_nine_tools`,
+All ten: `test_server_lists_exactly_the_ten_tools`,
 `test_every_tool_sets_all_four_hints_as_booleans`,
 `test_hints_match_what_each_handler_does`, and the probe's `tools/list` checks.
 
@@ -16,6 +16,7 @@ All nine: `test_server_lists_exactly_the_nine_tools`,
 |---|---|---|
 | `ps5_look` | `test_ps5_look_returns_screenshot_and_status`, `test_ps5_look_reports_server_error_without_image`, `test_ps5_look_tells_the_agent_when_remote_server_is_down`, `test_ps5_look_tells_the_agent_when_remote_server_times_out`, probe `ps5_look without server` | 3 |
 | `ps5_play` | `test_ps5_play_sends_steps_and_returns_frames`, `test_ps5_play_reports_failure`, `test_ps5_play_rejects_unknown_button` | 7 |
+| `ps5_assist` | `AssistToolTest`, `test_assist.py`, probe | Player-approved Games route only |
 | `ps5_press` | `test_ps5_press_sends_buttons_and_looks`, `test_ps5_press_without_look`, `test_ps5_press_reports_failure`, `test_assist_id_is_scoped_to_one_press_and_never_retried` | 7 |
 | `ps5_type` | `test_ps5_type_sends_text_and_appends_hint`, `test_ps5_type_reports_failure` | 2, 7 |
 | `ps5_home` | `test_ps5_home_goes_home_and_looks`, `test_ps5_home_reports_failure` | 2, 7 |
@@ -35,6 +36,7 @@ All nine: `test_server_lists_exactly_the_nine_tools`,
 | `POST /api/sign-in` | none | 6 |
 | `POST /api/link` | none | 6 |
 | `GET /api/screen.jpg` | `ps5_look` tests | 2, 3 |
+| `POST /api/assist` | `test_assist_observations_and_single_use_picture` | `AssistTests`, browser Stop regression |
 | `POST /api/press` | `ps5_press` tests, probe route check | 7. The page sends presses over `/ws`, not this route |
 | `POST /api/text` | `ps5_type` tests, probe route check | 2, 7 |
 | `POST /api/play` | `ps5_play` tests | 7 |

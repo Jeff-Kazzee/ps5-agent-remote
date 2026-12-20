@@ -16,7 +16,7 @@ import sys
 import threading
 from pathlib import Path
 
-TOOLS = {"ps5_look", "ps5_play", "ps5_press", "ps5_type", "ps5_home", "ps5_power",
+TOOLS = {"ps5_assist", "ps5_look", "ps5_play", "ps5_press", "ps5_type", "ps5_home", "ps5_power",
          "psn_now_playing", "psn_library", "psn_store_search"}
 HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
 TIMEOUT_S = 30
@@ -110,6 +110,9 @@ def main() -> int:
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = {t["name"]: t for t in reply(2).get("result", {}).get("tools", [])}
         check(set(tools) == TOOLS, "tools/list names", f"{len(tools)} tools")
+        assist = tools.get("ps5_assist", {}).get("inputSchema", {}).get("properties", {})
+        check(set(assist) == {"title", "session", "frame", "observation", "observed_title"},
+              "ps5_assist accepts observations without arbitrary input")
         press = tools.get("ps5_press", {}).get("inputSchema", {})
         check("assist_id" in press.get("properties", {}) and "assist_id" not in press.get("required", []),
               "ps5_press accepts an optional assist ID")

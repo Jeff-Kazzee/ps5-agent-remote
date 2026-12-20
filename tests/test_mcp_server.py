@@ -27,6 +27,7 @@ STATE = {"power": "on", "app": "Terraria", "linked": True, "connected": True}
 # Expected hints per tool: readOnly, destructive, idempotent, openWorld.
 EXPECTED_HINTS = {
     "ps5_look": (True, False, True, True),
+    "ps5_assist": (False, True, False, True),
     "ps5_play": (False, True, False, True),
     "ps5_press": (False, True, False, True),
     "ps5_type": (False, True, False, True),
@@ -106,7 +107,7 @@ class ToolListTest(unittest.TestCase):
     def tools(self):
         return {t.name: t for t in asyncio.run(mcp_server.mcp.list_tools())}
 
-    def test_server_lists_exactly_the_nine_tools(self):
+    def test_server_lists_exactly_the_ten_tools(self):
         self.assertEqual(set(self.tools()), set(EXPECTED_HINTS))
 
     def test_every_tool_sets_all_four_hints_as_booleans(self):
@@ -122,6 +123,24 @@ class ToolListTest(unittest.TestCase):
             with self.subTest(tool=name):
                 hints = tool.model_dump(by_alias=True)["annotations"]
                 self.assertEqual(tuple(hints[k] for k in HINT_KEYS), EXPECTED_HINTS[name])
+
+
+class AssistToolTest(ToolTestCase):
+    def test_assist_observations_and_single_use_picture(self):
+        fake = self.remote({("POST", "/api/assist"): FakeResponse(200, {
+            "ok": True, "frame": "next", "jpeg_b64": base64.b64encode(JPEG).decode()})})
+        args = dict(session="test", frame="old", observation="games_right", observed_title="Terraria")
+        result = call("ps5_assist", args)
+        self.assertEqual(kinds(result), ["text", "image"])
+        self.assertEqual(fake.calls[0]["json"], {"title": "", **args})
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_denied_assist_never_retries_or_returns_image(self):
+        fake = self.remote({("POST", "/api/assist"): FakeResponse(200, {
+            "ok": False, "message": "expired", "jpeg_b64": base64.b64encode(JPEG).decode()})})
+        result = call("ps5_assist", {"session": "expired"})
+        self.assertEqual(kinds(result), ["text"])
+        self.assertEqual(len(fake.calls), 1)
 
 
 class Ps5LookTest(ToolTestCase):

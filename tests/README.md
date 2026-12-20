@@ -24,7 +24,7 @@ or `node --test tests/browser-remote.test.cjs`.
 The tests serve the local HTML with fake HTTP and WebSocket responses.
 Leave the remote server stopped. No PS5, account or saved browser profile
 is needed. The release tests check simulated disconnects, held inputs
-and delayed pictures. The Stop button is a fixture until Assist Mode ships.
+and delayed pictures. The Assist checks exercise the actual Stop button with click, Enter and Space.
 
 The zoom test sets Chrome's default page zoom in a temporary
 profile and checks its effect on both viewport width and pixel ratio.

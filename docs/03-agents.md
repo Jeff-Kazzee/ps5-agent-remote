@@ -67,6 +67,7 @@ up as `mcp__ps5__*`.
 |---|---|---|---|---|---|
 | `ps5_look` | Screenshot plus a status line (power, running app, keyboard, blocked picture). Options: `enhance` for dark scenes, `zoom` to crop into a HUD | yes | no | yes | yes |
 | `ps5_play` | Play games: timed controller states (sticks, held buttons, triggers) run on the server clock, with frames captured during the run | no | yes | no | yes |
+| `ps5_assist` | Request Terraria and report each verified picture after the player starts | no | yes | no | yes |
 | `ps5_press` | Press buttons in order, then return a screenshot | no | yes | no | yes |
 | `ps5_type` | Type into the PS5 keyboard (a text field must be selected first) | no | yes | no | yes |
 | `ps5_home` | Go to the Home screen | no | no | yes | no |
@@ -150,3 +151,33 @@ seconds, not milliseconds.
 
 They all share the one Remote Play session through the server, and every
 action shows in the **Activity** feed on the page, marked with a robot.
+
+## Assist Mode
+
+Use an existing client with image understanding. A voice-capable client can
+take the same request. No speech service is installed. This experimental
+route has synthetic test coverage only. It requires an installed Terraria
+tile in the Games row immediately to the right of focus.
+
+1. Call `ps5_assist(title="Terraria")` and retain the returned session.
+   Tell the player to check the picture and choose **Start Assist**.
+2. Call with just that session after Start. If waiting, wait for the player.
+   Each active response contains a new picture and a single-use frame ID.
+3. Read the picture. Report the session, frame, exact observed_title and
+   observation within eight seconds. Use `games_right` only if Games is
+   recognized and a single installed Terraria tile is one step right of
+   focus. Use `play_game` only on the next picture, with Terraria selected
+   and its Play Game action confirmed. Use `running` only if the third
+   picture clearly shows Terraria opened. The server also checks fresh
+   console running-title metadata before reporting success.
+4. Report `unknown` for any uncertainty, dialog, missing or duplicate tile,
+   installation, account or purchase prompt. Never infer installation from
+   ownership. End on errors or terminal responses. No fallback input.
+
+The client is responsible for visual recognition. The server checks the
+reported title, required observation, current session, timing and frame
+continuity. Its image comparison detects visual changes, not screen meaning.
+Motion or a slow client may end the attempt. Maximum input is one Right and
+one Cross. The active window lasts at most 60 seconds. Do not use other
+tools during Assist. After Start, general agent controls stay disabled for
+the remaining server process. Use the manual remote or request a new Assist.

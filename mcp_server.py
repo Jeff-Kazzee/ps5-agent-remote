@@ -7,6 +7,7 @@ session, so the agent and the browser remote share one connection.
 from __future__ import annotations
 
 import base64
+import json
 import os
 import time
 from typing import Literal
@@ -23,6 +24,9 @@ SETTLE_S = 0.9
 
 INSTRUCTIONS = """\
 These tools see and drive the user's PS5 over Remote Play, and query their PlayStation Network account.
+
+For an Assist Mode request use only ps5_assist. The player must start it. Never send fallback actions \
+or use the general tools for this task. Stop on any uncertainty or after launch.
 
 Work in small steps: look, act with one to four presses, look at the returned screenshot, repeat. The \
 screen is the only ground truth for what is selected. Report what you see rather than assuming a press worked.
@@ -173,6 +177,32 @@ def ps5_look(width: int = 1280, enhance: bool = False, zoom: list[float] | None 
 
 
 @mcp.tool(annotations=INPUT)
+def ps5_assist(title: str = "", session: str = "", frame: str = "",
+               observation: str = "", observed_title: str = "") -> list:
+    """Open Terraria via the browser player's Start Assist. Never use another tool for this task.
+
+    First pass title="Terraria" only. Tell the player to start in the browser. Keep the
+    returned session for every later call. Call with session alone after Start to get
+    the first picture. Read each returned image before sending session, its single-use
+    frame, exact observed_title and one observation within 8 seconds:
+    games_right ONLY on Games with the unique requested installed tile one to the
+    right of focus, play_game ONLY for that selected game with Play Game available,
+    running ONLY on unmistakable launch of that title. Otherwise send unknown.
+    Never confirm store, account, terms, downloads, dialogs or uncertain images.
+    Stop at ended or error. Do not retry, navigate manually or send gameplay.
+    """
+    result = _json("POST", "/api/assist", json={
+        "title": title, "session": session, "frame": frame, "observation": observation,
+        "observed_title": observed_title,
+    })
+    picture = result.pop("jpeg_b64", None)
+    out = [json.dumps(result)]
+    if result.get("ok") and picture:
+        out.append(Image(data=base64.b64decode(picture), format="jpeg"))
+    return out
+
+
+@mcp.tool(annotations=INPUT)
 def ps5_play(steps: list[Step], frames: int = 4, enhance: bool = False, width: int = 960) -> list:
     """Run timed controller input for games, and return frames captured while it runs.
 
@@ -221,7 +251,7 @@ def ps5_press(
         hold_ms: How long each button is held. Hold PS for 1200 to open Home.
         gap_ms: Pause between presses. Raise it to 800 or more when each press loads a new page.
         look: Return a screenshot after the presses settle.
-        assist_id: Only for one step of an active assist. Never retry without the ID.
+        assist_id: Legacy press hook only. Use ps5_assist for Assist Mode. Never retry without the ID.
     """
     res = _json("POST", "/api/press", json={"buttons": buttons, "hold_ms": hold_ms, "gap_ms": gap_ms},
                 timeout=120, assist_id=assist_id)

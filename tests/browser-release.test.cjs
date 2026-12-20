@@ -105,19 +105,37 @@ test('disconnect releases before the HTTP request', async t => {
   assert.deepEqual(await sent(page), [button('L1', 'press', 1), release(2), '/api/action/disconnect']);
 });
 
-test('Enter and Space on a focused Stop action never send Cross', async t => {
+async function requestAssist(page, phase = 'active', version = 1) {
+  await page.evaluate(({phase,version}) => {
+    sockets[0].onmessage({data: JSON.stringify({type:'assist', view:{
+      phase, version, title:'Terraria', message:'Checking Games', request_id:'visible-id',
+    }})});
+  }, {phase,version});
+}
+
+test('actual Stop by click, Enter and Space sends only cancellation and never Cross', async t => {
   const page = await remote(t);
-  // Exercise the real action binding with a fixture until #18 adds the Stop UI.
-  await page.locator('[data-act="home"]:visible').evaluate(el => {
-    el.dataset.act = 'release';
-    el.textContent = 'Stop and take over';
-  });
-  const stop = page.getByRole('button', { name: 'Stop and take over' });
-  await stop.focus();
-  assert.ok(await stop.evaluate(el => document.activeElement === el));
-  await page.keyboard.press('Enter');
+  const stop = page.getByRole('button', {name:'Stop and take over'});
+  for (const [i, action] of ['click','Enter','Space'].entries()) {
+    await requestAssist(page, 'active', i + 1);
+    if (action === 'click') await stop.click();
+    else await stop.press(action);
+    assert.deepEqual(await sent(page), [{type:'assist_stop', request_id:'visible-id', seq:i+1}]);
+  }
+});
+
+test('player starts beside a live picture and progress preserves focus', async t => {
+  const page = await livePage(t);
+  await requestAssist(page, 'waiting');
+  const start = page.getByRole('button', {name:'Start Assist'});
+  await start.press('Enter');
+  assert.deepEqual(await sent(page), [{type:'assist_start', request_id:'visible-id', seq:1}]);
+  await requestAssist(page, 'active', 2);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'assistControl');
+  assert.equal(await page.locator('#assistStatus').getAttribute('role'), 'status');
+  assert.match(await page.locator('#assistTitle').textContent(), /Terraria/);
   await page.keyboard.press('Space');
-  assert.deepEqual(await sent(page), ['/api/action/release', '/api/action/release']);
+  assert.deepEqual(await sent(page), [{type:'assist_stop', request_id:'visible-id', seq:2}]);
 });
 
 test('page lifecycle events cancel pending taps even after keyup', async t => {

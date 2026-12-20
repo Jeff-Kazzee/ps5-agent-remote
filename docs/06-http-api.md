@@ -45,12 +45,23 @@ A new manual button press or stick gesture takes over immediately. HTTP
 input can return `ok: false` if the controller is busy or the request was
 canceled. Never replay a canceled action automatically.
 
-The server has an internal hook for a future player-started assist. There
-is no public start route yet. During an assist, send its current
-`X-Assist-Id` on each single-button `/api/press` request (MCP
-`ps5_press(assist_id=...)`). The follow-up screen and state reads must carry the same ID. A stopped or replaced ID is invalid.
-Never fall back to an untagged call. Outside an assist, untagged requests
-remain independent commands. `X-Client` only labels activity.
+### Assist Mode
+
+`POST /api/assist` accepts a title request for Terraria. Retain the returned
+session privately. A request does not authorize input. Only a browser
+WebSocket can send `assist_start` or `assist_stop` with the current
+`request_id` from state. The server pushes `assist` progress messages.
+After Start, POST the session for a fresh JPEG. Return the session, frame,
+observed_title and observation as described in [Assist Mode](03-agents.md#assist-mode).
+The server chooses each action. No button list or arbitrary command is accepted.
+
+General HTTP input after Start is reserved for the manual browser. The
+browser receives an ephemeral `manual` key over its socket for the
+`X-Manual-Key` header on manual actions and text. Closing the socket
+retires it. This separates the MCP interface from manual controls on a
+trusted local computer. It is not authentication against local software.
+`X-Client` only labels activity. The legacy `X-Assist-Id` press hook does
+not operate this route. Never retry a rejected call without its ID.
 
 ### WebSocket `/ws`
 

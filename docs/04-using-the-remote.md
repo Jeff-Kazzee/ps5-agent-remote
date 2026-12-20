@@ -58,6 +58,23 @@ Try simple movement and individual actions. This does not provide precision
 aim, simultaneous stick control or timed combinations. Game compatibility
 has not been verified on hardware.
 
+## Assist Mode
+
+On **Games**, start one tile to the left of an installed Terraria tile.
+Turn on **Live view** and ask a connected assistant that can read images
+to open Terraria with Assist Mode. Check the requested title beside the
+picture and choose **Start Assist**. The same button becomes **Stop and
+take over**. Click it, activate it with Enter or Space, or press a manual
+controller button to take control. Keep this tab visible. Losing focus
+cancels assistance. Use a second device or a client that can keep working
+while the remote has focus.
+
+The assistant stops at launch. Handle title screens yourself. If it cannot
+verify a picture, read the reason beside the screen and continue manually.
+Ordinary agent input stays off until the server restarts. A new Assist
+always needs a new request and player start. The route still needs hardware
+validation.
+
 ## Keyboard shortcuts
 
 Press Tab to move between controls. Enter or Space activates the focused

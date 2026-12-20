@@ -18,6 +18,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
+from assist import Assist
 import ddp
 import store
 from ps5native import NativeSession, register
@@ -95,6 +96,9 @@ class Remote:
         self.inputs: InputRun | None = None
         self.input_epoch = 0
         self.browser_seqs = {}
+        self.assist = Assist(self)
+        self.manual_only = False
+        self.manual_keys = {}
         self._connecting: asyncio.Task | None = None
         self.activity: deque[dict] = deque(maxlen=60)
 
@@ -113,12 +117,19 @@ class Remote:
         s = self.native
         return bool(s and s.connected and not s.stopped)
 
+    def running_status(self):
+        return ddp.status(self.host) if self.host else None
+
+    def from_browser(self, req):
+        return req.headers.get("X-Manual-Key") in self.manual_keys.values()
+
     def snapshot(self) -> dict:
         st = self.status
         data = store.load()
         s = self.native
         on = st.get("status_code") == 200
         return {
+            "assist": self.assist.view(),
             "reachable": bool(st),
             "host": self.host,
             "name": st.get("host-name"),
@@ -245,6 +256,8 @@ class Remote:
             return True
 
     def disconnect(self) -> None:
+        if self.assist.phase in ("active", "waiting"):
+            self.assist.ended("Disconnected. Assistance stopped.")
         self.release_all()
         self._connecting = None
         s, self.native = self.native, None
@@ -260,6 +273,8 @@ class Remote:
         run = self.inputs
         if owner is not None and (run is None or run.owner is not owner):
             return
+        if self.assist.phase == "active":
+            self.assist.ended()
         self.inputs = None
         self.input_epoch += 1
         if run:
@@ -308,6 +323,11 @@ class Remote:
         stale = {"ok": False, "error": "Input canceled or stale. Control returned to the player."}
         if epoch != self.input_epoch:
             return stale
+        if self.manual_only:
+            if token is not None or not self.from_browser(req):
+                return stale
+            if self.assist.phase == "active":
+                self.release_all()
         self.retire_lost_session()
         run = self.inputs
         if token is not None:
@@ -550,6 +570,11 @@ async def index(_req):
     return web.FileResponse(ROOT / "web" / "index.html")
 
 
+async def assist_step(req):
+    result = await remote.assist.handle(await body_of(req))
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+
 async def state(req):
     if not remote.current_view(req.headers.get("X-Assist-Id")):
         return web.json_response({"ok": False, "error": "Assist ended."}, status=409)
@@ -591,7 +616,7 @@ async def screen(req):
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
     jpg = await remote.screenshot(width, enhance=req.query.get("enhance") == "1",
                                   crop=_crop_of(req.query.get("crop")),
-                                  assist_id=req.headers.get("X-Assist-Id"), live=req.query.get("live") == "1")
+                                  assist_id=req.headers.get("X-Assist-Id"), live=remote.manual_only or req.query.get("live") == "1")
     if jpg is None:
         return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
     return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -651,8 +676,12 @@ async def action(req):
     if "X-Assist-Id" in req.headers:
         return web.json_response({"ok": False, "error": "Assist cannot call system actions."})
     if name == "release":
+        if remote.assist.phase == "waiting":
+            remote.assist.stop("Canceled by player.")
         remote.release_all()
         return web.json_response({"ok": True})
+    if remote.manual_only and not remote.from_browser(req):
+        return web.json_response({"ok": False, "error": "Player has control."})
     if name == "wake":
         if remote.inputs and remote.inputs.assist_id:
             return web.json_response({"ok": False, "error": "Stop assistance first."})
@@ -717,6 +746,13 @@ def manual_input(sock, data):
         return
     kind = data.get("type")
     phase = None
+    if kind == "assist_start":
+        remote.assist.start(sock, data.get("request_id"))
+        return
+    if kind == "assist_stop":
+        if data.get("request_id") == remote.assist.request_id:
+            remote.assist.stop("Stopped. You have control.")
+        return
     if kind == "release_all":
         remote.release_all(sock)
         return
@@ -739,6 +775,8 @@ def manual_input(sock, data):
         releasing = phase == "end" or (phase is None and not x and not y)
     else:
         return
+    if remote.assist.phase == "waiting" and not releasing:
+        remote.assist.stop("You took manual control.")
     remote.retire_lost_session()
     run = remote.inputs
     # Frames already in flight from a previous drag cannot retake control.
@@ -776,7 +814,9 @@ async def ws(req):
     sock = web.WebSocketResponse(heartbeat=5)
     await sock.prepare(req)
     remote.browser_seqs[sock] = 0
+    remote.manual_keys[sock] = secrets.token_urlsafe(24)
     try:
+        await sock.send_json({"type": "manual", "key": remote.manual_keys[sock]})
         async for msg in sock:
             if msg.type != WSMsgType.TEXT:
                 continue
@@ -790,6 +830,7 @@ async def ws(req):
             except (ValueError, KeyError, TypeError, OverflowError) as err:
                 log.warning("bad ws message: %s", err)
     finally:
+        remote.manual_keys.pop(sock, None)
         remote.browser_seqs.pop(sock, None)
         remote.release_all(sock)
     return sock
@@ -818,6 +859,7 @@ def main() -> None:
         web.post("/api/sign-in", sign_in),
         web.post("/api/link", link),
         web.get("/api/screen.jpg", screen),
+        web.post("/api/assist", assist_step),
         web.post("/api/press", press),
         web.post("/api/text", text),
         web.post("/api/play", play),
