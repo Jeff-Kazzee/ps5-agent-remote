@@ -297,3 +297,62 @@ test('reset cancels pending Space on system controls but leaves Disconnect avail
   await page.locator('[data-act="disconnect"]').press('Space');
   assert.deepEqual(await sent(page), [release(1), '/api/action/disconnect']);
 });
+
+test('one pointer can move, press Cross, reverse and hold a trigger', async t => {
+  const page = await remote(t);
+  await page.setViewportSize({width: 360, height: 840});
+  await page.locator('[data-layout="right"]').click();
+  assert.equal(await page.locator('#holdPanel').isVisible(), false);
+  await page.locator('#holdMode').check();
+  const hold = name => page.locator('[data-hold="' + name + '"]');
+  assert.deepEqual(await page.locator('[data-hold]').evaluateAll(els => els.map(e => e.dataset.hold)),
+    ['Up','Down','Left','Right','L1','R1','L2','R2']);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await hold('Right').click();
+  await page.locator('#compact [data-b="CROSS"]').click();
+  assert.equal(await hold('Right').getAttribute('aria-pressed'), 'true');
+  await hold('R2').press('Space');
+  await page.locator('#compact [data-b="CIRCLE"]').click();
+  assert.equal(await page.locator('#held').textContent(), 'Held: Move Right, R2');
+  await hold('Left').press('Enter');
+  assert.equal(await hold('Right').getAttribute('aria-pressed'), 'false');
+  await hold('Left').click();
+  await hold('R2').click();
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  const stick = (x, seq) => ({type:'stick', stick:'left', phase:x ? 'start' : 'end', x, y:0, seq});
+  assert.deepEqual(await sent(page), [stick(1,1), button('CROSS','press',2), button('CROSS','release',3),
+    button('R2','press',4), button('CIRCLE','press',5), button('CIRCLE','release',6),
+    stick(-1,7), stick(0,8), button('R2','release',9)]);
+});
+
+test('all hold exit paths clear state and never restore live gestures', async t => {
+  const page = await remote(t);
+  for (const reason of ['reload','release','blur','tab','disconnect','layout','reset','socket']) {
+    await page.locator('[data-layout="left"]').click();
+    await page.locator('#holdMode').check();
+    await page.locator('[data-hold="Up"]').click();
+    await page.locator('[data-hold="L2"]').click();
+    assert.equal(await page.locator('#held').textContent(), 'Held: Move Up, L2');
+    await sent(page);
+    if (reason === 'reload') {
+      await page.reload();
+      assert.ok(await page.locator('#holdMode').isChecked());
+    }
+    if (reason === 'release') await page.locator('#releaseHolds').press('Enter');
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    if (reason === 'tab') await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {value:true, configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    });
+    if (reason === 'disconnect') await page.locator('[data-act="disconnect"]').click();
+    if (reason === 'layout') await page.locator('[data-layout="standard"]').click();
+    if (reason === 'reset') await page.locator('#resetLayout').click();
+    if (reason === 'socket') await page.evaluate(() => sockets[0].close());
+    assert.equal(await page.locator('#held').textContent(), 'Held: none', reason);
+    assert.equal(await page.locator('[data-hold][aria-pressed="true"]').count(), 0);
+    const messages = await sent(page);
+    if (['reload','socket'].includes(reason)) assert.deepEqual(messages, []);
+    else assert.equal(messages[0].type, 'release_all', reason);
+  }
+});

@@ -487,3 +487,29 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn({"type": "input_reset", "seq": 1}, second.sent)
         await idle.close()
         self.assertNotIn(idle, self.remote.browser_seqs)
+
+    async def test_click_to_hold_controller_states(self):
+        sock = await self.socket()
+        def move(x):
+            server.manual_input(sock, dict(type="stick", stick="left", x=x, y=0, phase="start" if x else "end"))
+
+        def button(name, down):
+            server.manual_input(sock, dict(type="button", button=name, action="press" if down else "release"))
+
+        move(1)
+        await self.pad.wait_for(left=(1, 0))
+        button("CROSS", True)
+        await self.pad.wait_for({"CROSS"}, (1, 0))
+        button("CROSS", False)
+        await self.pad.wait_for(left=(1, 0))
+        button("R2", True)
+        button("CIRCLE", True)
+        await self.pad.wait_for({"R2", "CIRCLE"}, (1, 0))
+        button("CIRCLE", False)
+        await self.pad.wait_for({"R2"}, (1, 0))
+        move(-1)
+        await self.pad.wait_for({"R2"}, (-1, 0))
+        move(0)
+        await self.pad.wait_for({"R2"})
+        server.manual_input(sock, dict(type="release_all"))
+        self.assertEqual(self.pad.state, NEUTRAL)

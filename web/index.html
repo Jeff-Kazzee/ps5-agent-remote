@@ -157,6 +157,17 @@
     .inline input { flex-basis: 100%; }
     .sticks { gap: 12px; }
   }
+  #holds { display: grid; gap: 8px; min-width: 0; }
+  #holds label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+  #holds input { width: 22px; height: 22px; }
+  #holdPanel { display: grid; gap: 8px; }
+  #holdPanel .choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  #holdPanel button { min-height: 48px; padding: 6px; }
+  #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
+  #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
+  #held { overflow-wrap: anywhere; }
+  #releaseHolds { border-color: var(--warn); }
+  #standard #holds { max-width: 360px; margin: auto; }
 </style>
 </head>
 <body>
@@ -254,6 +265,16 @@
   </div>
 
   <section class="card" id="standard">
+    <div id="holds">
+      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel"> Click to hold</label>
+      <div id="holdPanel" hidden>
+        <strong id="held" role="status" aria-atomic="true">Held: none</strong>
+        <button id="releaseHolds">Release all</button>
+        <span>Left stick · click again to stop</span>
+        <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
+        <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
+      </div>
+    </div>
     <div class="remote">
       <div class="center">
         <div class="shoulders" style="width:210px">
@@ -327,7 +348,55 @@ function send(o) {
   sentSinceReset = o.type !== "release_all";
   ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
 }
-const btn = (b, action) => send({ type: "button", button: b, action });
+// Keep ordinary presses independent of the separate persistent controls.
+const heldButtons = new Set();
+let movement = null, pendingHold = null;
+function btn(button, action) {
+  if (!heldButtons.has(button)) send({ type: "button", button, action });
+}
+function showHolds() {
+  const names = movement ? ["Move " + movement] : [];
+  $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
+  for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
+    el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
+  }
+}
+function holdControl(group, name, axes) {
+  const el = document.createElement("button");
+  el.dataset.hold = name;
+  el.textContent = (axes ? "Move " : "Hold ") + name;
+  el.addEventListener("pointerdown", e => {
+    pendingHold = canSend() && e.button === 0 ? el : null;
+  });
+  el.addEventListener("pointercancel", () => { pendingHold = null; });
+  el.addEventListener("click", e => {
+    if (e.detail && pendingHold !== el) return;
+    pendingHold = null;
+    if (!canSend() || !$("holdMode").checked) return;
+    if (axes) {
+      movement = movement === name ? null : name;
+      const [x, y] = movement ? axes : [0, 0];
+      send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
+    } else {
+      const down = !heldButtons.delete(name);
+      if (down) heldButtons.add(name);
+      send({type: "button", button: name, action: down ? "press" : "release"});
+    }
+    showHolds();
+  });
+  $(group).append(el);
+}
+for (const [name, axes] of Object.entries({Up: [0,-1], Down: [0,1], Left: [-1,0], Right: [1,0]})) {
+  holdControl("moves", name, axes);
+}
+for (const name of ["L1", "R1", "L2", "R2"]) holdControl("shoulders", name);
+showHolds();
+$("holdMode").addEventListener("change", () => {
+  releaseLocalInputs();
+  $("holdPanel").hidden = !$("holdMode").checked;
+  saveLayout();
+});
+$("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
 
 // Invalidate old pointer moves and keyups as well as clearing the display.
 const activePointers = new Map();
@@ -336,6 +405,10 @@ let pendingSpace = null;
 function clearLocalInputs() {
   pendingSpace = null;
   sentSinceReset = false;
+  pendingHold = null;
+  heldButtons.clear();
+  movement = null;
+  showHolds();
   activePointers.clear();
   pressedKeys.clear();
   document.querySelectorAll("[data-b].down").forEach(el => el.classList.remove("down"));
@@ -343,6 +416,7 @@ function clearLocalInputs() {
 }
 // Also call before a layout change removes or hides any active control.
 function releaseLocalInputs(force = false) {
+  pendingHold = null;
   pendingSpace = null;
   // Even a completed click can still be queued during connection startup.
   if (!force && !sentSinceReset && !activePointers.size && !pressedKeys.size) return;
@@ -384,7 +458,7 @@ const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
-  '[data-b], #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+  '[data-b], [data-hold], #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
@@ -456,6 +530,8 @@ function showLayout(side) {
   if (standard) delete $("top").dataset.side;
   else $("top").dataset.side = side;
   $("compact").hidden = standard;
+  if (standard) $("standard").prepend($("holds"));
+  else $("pins").after($("holds"));
   $("standard").hidden = $("standardHome").hidden = !standard;
   for (const el of layouts) el.setAttribute("aria-pressed", String(el.dataset.layout === side));
   editPins(false);
@@ -463,7 +539,7 @@ function showLayout(side) {
 function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
-      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value)
+      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -474,6 +550,8 @@ function restoreLayout() {
   let prefs;
   try { prefs = JSON.parse(localStorage.getItem(layoutKey)); } catch { return; }
   if (!prefs || !["standard", "left", "right"].includes(prefs.side) || !Array.isArray(prefs.favorites)) return;
+  $("holdMode").checked = prefs.holdMode === true;
+  $("holdPanel").hidden = !$("holdMode").checked;
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -484,6 +562,8 @@ function restoreLayout() {
 for (const el of layouts) el.addEventListener("click", () => { showLayout(el.dataset.layout); saveLayout(); });
 $("editPins").addEventListener("click", () => editPins($("slots").hidden));
 $("resetLayout").addEventListener("click", () => {
+  $("holdMode").checked = false;
+  $("holdPanel").hidden = true;
   for (const slot of slots) slot.value = "";
   renderPins();
   editPins(false);
@@ -515,6 +595,10 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
   pad.addEventListener("pointerdown", (e) => {
     if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
+    if (which === "left" && movement) {
+      movement = null;
+      showHolds();
+    }
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
     move(e);

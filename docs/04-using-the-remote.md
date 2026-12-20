@@ -39,6 +39,25 @@ Choose **None** to remove a favorite. **Done** closes the editor.
 **Reset layout** clears all four favorites and keeps your chosen side.
 Changes save immediately in this browser if local storage is available.
 
+## Click to hold
+
+Ordinary controls work as before. Enable **Click to hold** in the active
+controller. Choose **Move Right**, then click Cross. Releasing Cross leaves
+the left stick pointing right. Choose **Move Right** again to center it,
+choose another direction to replace it, or press **Release all**. These
+directions are full-strength left-stick movements, separate from the D-pad.
+Dragging the Standard left stick takes over from fixed movement.
+
+Use **Hold L1**, **Hold R1**, **Hold L2** or **Hold R2** to toggle a shoulder
+button or trigger. Read the Held line or check marks to see active choices.
+Use Tab and Enter or Space for the same actions. System actions cannot latch.
+Leaving the page, switching tabs or layouts, losing focus or connection,
+and resetting clear holds. Only the preference is saved.
+
+Try simple movement and individual actions. This does not provide precision
+aim, simultaneous stick control or timed combinations. Game compatibility
+has not been verified on hardware.
+
 ## Keyboard shortcuts
 
 Press Tab to move between controls. Enter or Space activates the focused
