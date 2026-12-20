@@ -1,0 +1,171 @@
+name: clean-install
+
+# Installs PS5 Agent Remote on a fresh GitHub-hosted Windows runner the way
+# docs/01-install.md tells a user to: a new folder whose path has spaces, a new
+# venv, requirements.txt, and ps5bridge.dll from the newest public release,
+# checked against the SHA-256 in its release notes. tools/check_install.py then
+# starts it with start.cmd and checks the page, /api/state, the MCP server over
+# stdio and the agent setup helper. No PS5, PSN account, console input, agent
+# config or firewall change is involved, and nothing is published.
+#
+# Pull requests and pushes test their own commit. The weekly and manual runs
+# test prod, the branch a user clones, so a new release of a dependency that
+# breaks a fresh install shows up even when no code changed. The DLL always
+# comes from the newest release, so a change to native/ is proved by
+# build-native, not here.
+
+on:
+  pull_request:
+  push:
+    branches: [prod, dev, "task/**"]
+  schedule:
+    - cron: "23 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.source }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        source: [git clone]
+        include:
+          - { os: windows-2022, python: "3.12", source: git clone }
+          - { os: windows-2025, python: "3.12", source: zip }
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      REPO: ${{ github.repository }}
+      SOURCE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'prod' || github.sha) }}
+    steps:
+      # The checker scripts come from this commit. The install under test is a
+      # separate copy in a fresh folder, fetched the way a user fetches it.
+      - uses: actions/checkout@v4
+        with:
+          path: checker
+
+      - name: Record the runner image
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          "Image: $env:ImageOS $env:ImageVersion"
+          "Windows: $($os.Caption) $($os.Version) build $($os.BuildNumber)"
+          "Source: $env:REPO at $env:SOURCE_REF ($env:GITHUB_EVENT_NAME)"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\logs" | Out-Null
+          "LOGS=$env:RUNNER_TEMP\logs" >> $env:GITHUB_ENV
+          "| Image | $env:ImageOS $env:ImageVersion, $($os.Caption) build $($os.BuildNumber) |" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+
+      - name: Get the source into a new folder with spaces (${{ matrix.source }})
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $parent = Join-Path $HOME "PS5 Agent Remote test"
+          New-Item -ItemType Directory $parent | Out-Null
+          if ("${{ matrix.source }}" -eq "zip") {
+            # GitHub's Code > Download ZIP, then Extract All.
+            $zip = Join-Path $env:RUNNER_TEMP "ps5-agent-remote.zip"
+            Invoke-WebRequest "https://github.com/$env:REPO/archive/$env:SOURCE_REF.zip" -OutFile $zip
+            Expand-Archive $zip -DestinationPath $parent
+            $dir = (Get-ChildItem $parent -Directory | Select-Object -First 1).FullName
+          } else {
+            $dir = Join-Path $parent "ps5-agent-remote"
+            git clone "https://github.com/$env:REPO.git" $dir
+            git -C $dir fetch -q origin $env:SOURCE_REF
+            git -C $dir checkout -q --detach FETCH_HEAD
+            "commit: $(git -C $dir rev-parse HEAD)"
+            "core.autocrlf: $(git config --get core.autocrlf)"
+          }
+          $cmd = [IO.File]::ReadAllBytes((Join-Path $dir "start.cmd"))
+          "start.cmd line endings: $(if ($cmd -contains 13) { 'CRLF' } else { 'LF' })"
+          "INSTALL_DIR=$dir" >> $env:GITHUB_ENV
+          "Install folder: $dir"
+
+      # docs/01-install.md section 1.3, run from inside the folder.
+      - name: Install the Python packages (docs 1.3)
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (Get-Command py -ErrorAction SilentlyContinue) {
+            py -0p
+            py -${{ matrix.python }} -m venv .venv
+          } else {
+            "::warning::No py launcher on this runner. Using setup-python's python for the venv."
+            python -m venv .venv
+          }
+          .venv\Scripts\python.exe -VV
+          .venv\Scripts\python.exe -c "import sys; assert '%d.%d' % sys.version_info[:2] == '${{ matrix.python }}', sys.version"
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          .venv\Scripts\python.exe -m pip install -r requirements.txt 2>&1 | Tee-Object "$env:LOGS\pip-install.log"
+          .venv\Scripts\python.exe -m pip freeze | Tee-Object "$env:LOGS\pip-freeze.txt"
+          "| Python | $(.venv\Scripts\python.exe -c 'import sys; print(sys.version.split()[0])') |" >> $env:GITHUB_STEP_SUMMARY
+
+      # This runner has Visual Studio Build Tools. A typical Windows PC has none,
+      # so a package pip had to compile here would fail to install there.
+      - name: Every package came as a prebuilt wheel
+        run: |
+          $built = Select-String -Path "$env:LOGS\pip-install.log" -Pattern "Building wheel for (\S+)" |
+            ForEach-Object { $_.Matches[0].Groups[1].Value }
+          if ($built) {
+            "::error::pip compiled $($built -join ', ') from source on Python ${{ matrix.python }}. A Windows PC without C++ build tools cannot install this."
+            exit 1
+          }
+          "No package was compiled."
+
+      # docs/01-install.md section 1.4.
+      - name: Download ps5bridge.dll from the newest release and check its SHA-256 (docs 1.4)
+        working-directory: ${{ env.INSTALL_DIR }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $rel = Invoke-RestMethod "https://api.github.com/repos/$env:REPO/releases/latest" -Headers $headers
+          $asset = $rel.assets | Where-Object name -eq "ps5bridge.dll"
+          if (-not $asset) { throw "Release $($rel.tag_name) has no ps5bridge.dll" }
+          Invoke-WebRequest $asset.browser_download_url -OutFile native\ps5bridge.dll
+          $hash = (Get-FileHash native\ps5bridge.dll -Algorithm SHA256).Hash.ToLower()
+          if ($rel.body -notmatch "SHA-256:\s*([0-9a-fA-F]{64})") { throw "The release notes list no SHA-256" }
+          $listed = $Matches[1].ToLower()
+          $sidecar = $rel.assets | Where-Object name -eq "ps5bridge.dll.sha256"
+          $file = if ($sidecar) { ((Invoke-WebRequest $sidecar.browser_download_url).Content -split "\s+")[0].ToLower() } else { "" }
+          "Release $($rel.tag_name), published $($rel.published_at), $($asset.size) bytes"
+          "Get-FileHash:  $hash"
+          "Release notes: $listed"
+          "Sidecar file:  $file"
+          if ($hash -ne $listed) { throw "ps5bridge.dll does not match the SHA-256 in the release notes" }
+          if ($sidecar -and $hash -ne $file) { throw "ps5bridge.dll does not match ps5bridge.dll.sha256" }
+          "| DLL | $($rel.tag_name) ps5bridge.dll, SHA-256 $hash, matches the release notes |" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Unit tests in the new venv
+        working-directory: ${{ env.INSTALL_DIR }}
+        run: .venv\Scripts\python.exe -m unittest discover -s tests -v
+
+      - name: MCP server answers over stdio with the remote stopped
+        run: python checker\.claude\skills\verify\probe_mcp.py $env:INSTALL_DIR "$env:INSTALL_DIR\.venv\Scripts\python.exe"
+
+      # docs/01-install.md section 1.5 and docs/03-agents.md, checked by
+      # tools/check_install.py. start.cmd also opens the default browser here.
+      - name: Start it with start.cmd and check the page, state, MCP tools and agent helper
+        run: |
+          python checker\tools\check_install.py $env:INSTALL_DIR --logs $env:LOGS
+          if ($LASTEXITCODE -eq 0) { "| Result | start.cmd, page, /api/state, MCP tools/list and agent helper pass |" >> $env:GITHUB_STEP_SUMMARY }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-install-${{ matrix.os }}-py${{ matrix.python }}-${{ matrix.source == 'zip' && 'zip' || 'clone' }}
+          path: ${{ env.LOGS }}
