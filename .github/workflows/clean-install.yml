@@ -141,7 +141,12 @@ jobs:
           if ($rel.body -notmatch "SHA-256:\s*([0-9a-fA-F]{64})") { throw "The release notes list no SHA-256" }
           $listed = $Matches[1].ToLower()
           $sidecar = $rel.assets | Where-Object name -eq "ps5bridge.dll.sha256"
-          $file = if ($sidecar) { ((Invoke-WebRequest $sidecar.browser_download_url).Content -split "\s+")[0].ToLower() } else { "" }
+          $file = ""
+          if ($sidecar) {
+            $sidecarPath = Join-Path $env:RUNNER_TEMP "ps5bridge.dll.sha256"
+            Invoke-WebRequest $sidecar.browser_download_url -OutFile $sidecarPath
+            $file = ((Get-Content $sidecarPath -Raw).Trim() -split "\s+")[0].ToLower()
+          }
           "Release $($rel.tag_name), published $($rel.published_at), $($asset.size) bytes"
           "Get-FileHash:  $hash"
           "Release notes: $listed"
