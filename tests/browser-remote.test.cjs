@@ -40,7 +40,16 @@ async function remote(t, context = browser) {
 const button = (root, name) => root.getByRole('button', { name, exact: true });
 const layout = (page, name) => button(page.getByRole('group', { name: 'Controller layout' }), name);
 const compact = (page, key) => page.locator(`#compact [data-b="${key}"]`);
-const commands = page => page.evaluate(() => window.commands.splice(0));
+const commands = async page => {
+  const messages = await page.evaluate(() => window.commands.splice(0));
+  return messages.map(item => {
+    if (typeof item === 'string') return item;
+    const {seq, phase, ...command} = item;
+    assert.ok(Number.isInteger(seq) && seq > 0);
+    if (item.type === 'stick') assert.ok(['start', 'move', 'end'].includes(phase));
+    return command;
+  });
+};
 const pressRelease = button => ['press', 'release'].map(action => ({ type: 'button', button, action }));
 
 test('both presets send the selected buttons once and keep direction meanings', async t => {
@@ -48,6 +57,7 @@ test('both presets send the selected buttons once and keep direction meanings', 
   const positions = [];
   for (const side of ['Left', 'Right']) {
     await layout(page, side).click();
+    assert.deepEqual(await commands(page), side === 'Right' ? [{type: 'release_all'}] : []);
     const left = await compact(page, 'LEFT').boundingBox();
     const right = await compact(page, 'RIGHT').boundingBox();
     const cross = await compact(page, 'CROSS').boundingBox();
@@ -61,6 +71,7 @@ test('both presets send the selected buttons once and keep direction meanings', 
   }
   assert.ok(positions[0] < positions[1], 'navigation moves to the chosen side');
   await layout(page, 'Standard').click();
+  assert.deepEqual(await commands(page), [{type: 'release_all'}]);
   await page.locator('.remote [data-b="CROSS"]').click();
   assert.deepEqual(await commands(page), pressRelease('CROSS'));
 });
@@ -72,6 +83,7 @@ test('shortcuts release across a focus change and focused buttons send one tap',
   await page.keyboard.up('ArrowLeft');
   assert.deepEqual(await commands(page), pressRelease('LEFT'));
   await layout(page, 'Right').press('Enter');
+  assert.deepEqual(await commands(page), [{type: 'release_all'}]);
   for (const key of ['Enter', 'Space']) {
     await compact(page, 'CIRCLE').press(key);
     assert.deepEqual(await commands(page), [{ type: 'button', button: 'CIRCLE', action: 'tap' }]);
@@ -96,6 +108,7 @@ test('keyboard configuration never sends game input, including Enter on a button
   await button(page, 'Edit favorites').press('Enter');
   await slot.press('Home');
   assert.ok(await compact(page, key).isHidden());
+  assert.deepEqual(await commands(page), [{type: 'release_all'}]);
   await slot.press('ArrowDown');
   await button(page, 'Done').press('Space');
   await button(page, 'Reset layout').press('Enter');
@@ -129,7 +142,7 @@ test('favorites can be pinned and removed, and the controls fit narrow screens',
   await slot.selectOption('');
   await button(page, 'Done').click();
   assert.ok(await compact(page, 'R1').isHidden());
-  assert.deepEqual(await commands(page), []);
+  assert.deepEqual(await commands(page), [{type: 'release_all'}]);
 });
 
 test('reset releases a pressed favorite before removing its button', async t => {
@@ -144,7 +157,7 @@ test('reset releases a pressed favorite before removing its button', async t => 
   await page.keyboard.press('Enter');
   await page.mouse.up();
   assert.ok(await compact(page, 'L1').isHidden());
-  assert.deepEqual(await commands(page), pressRelease('L1'));
+  assert.deepEqual(await commands(page), [pressRelease('L1')[0], {type: 'release_all'}]);
 });
 
 test('corrupt preferences fall back to usable Standard controls', async t => {
@@ -210,6 +223,7 @@ async function checkPresets(page, t) {
     }
     assert.deepEqual(await commands(page), [...keys.flatMap(pressRelease), '/api/action/home']);
     await layout(page, 'Standard').press('Enter');
+    assert.deepEqual(await commands(page), [{type: 'release_all'}]);
     await layout(page, side).press('Space');
     assert.deepEqual(await commands(page), []);
     const visited = new Set();
@@ -235,6 +249,10 @@ async function checkPresets(page, t) {
         {type: 'button', button: id, action: 'tap'}]);
     }
     assert.deepEqual(visited, new Set([...keys, 'home']));
+    await layout(page, 'Standard').press('Space');
+    assert.deepEqual(await commands(page), [{type: 'release_all'}]);
+    await layout(page, side).press('Space');
+    assert.deepEqual(await commands(page), []);
     const width = await page.evaluate(() => {
       const root = document.documentElement;
       return root.scrollWidth <= root.clientWidth && innerWidth;
@@ -248,6 +266,7 @@ test('a Standard stick centers once on layout change, blur or lost capture', asy
   const page = await remote(t);
   for (const reason of ['layout', 'blur', 'pending', 'capture']) {
     await layout(page, 'Standard').click();
+    assert.deepEqual(await commands(page), reason === 'capture' ? [{type: 'release_all'}] : []);
     await layout(page, 'Left').focus();
     const pad = page.locator('[data-stick="left"]');
     await pad.hover({position: {x: 100, y: 60}});
@@ -266,6 +285,7 @@ test('a Standard stick centers once on layout change, blur or lost capture', asy
     await page.mouse.move(5, 5);
     await page.mouse.up();
     assert.equal(await pad.locator('.knob').evaluate(el => el.style.transform), '', reason);
-    assert.deepEqual(await commands(page), [{type: 'stick', stick: 'left', x: 0, y: 0}]);
+    assert.deepEqual(await commands(page), reason === 'layout' || reason === 'blur'
+      ? [{type: 'release_all'}] : [{type: 'stick', stick: 'left', x: 0, y: 0}]);
   }
 });

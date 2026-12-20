@@ -18,10 +18,13 @@ npm test --prefix tests
 
 Use `npm.cmd` if PowerShell blocks the npm script. The lockfile pins Playwright.
 The tests use the installed Chrome channel, so you can skip the Playwright
-browser download. To run one suite use `node --test tests/browser-remote.test.cjs`
-or substitute the browser test filename from this checkout.
+browser download. To run one suite use `node --test tests/browser-release.test.cjs`
+or `node --test tests/browser-remote.test.cjs`.
 
 The tests serve the local HTML with fake HTTP and WebSocket responses.
 Leave the remote server stopped. No PS5, account or saved browser profile
-is needed. The zoom test sets Chrome's default page zoom in a temporary
+is needed. The release tests check simulated disconnects, held inputs
+and delayed pictures. The Stop button is a fixture until Assist Mode ships.
+
+The zoom test sets Chrome's default page zoom in a temporary
 profile and checks its effect on both viewport width and pixel ratio.

@@ -9,7 +9,9 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
+import secrets
 import time
 from collections import deque
 from pathlib import Path
@@ -45,6 +47,7 @@ RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
 MAX_PLAY_MS = 30000
+MAX_FRAME_AGE_S = 2.0
 VALID_BUTTONS = {
     "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
     "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
@@ -52,6 +55,32 @@ VALID_BUTTONS = {
 
 log = logging.getLogger("ps5remote")
 psn = PSN()
+
+
+class InputRun:
+    """One socket, HTTP operation, or player-authorized assist. Never reused."""
+    def __init__(self, owner=None, assist_id: str | None = None):
+        self.owner = owner
+        self.assist_id = assist_id
+        self.tasks: set[asyncio.Task] = set()
+        self.ready = asyncio.Lock()
+        self.seq = None
+        self.held: set[str] = set()
+        self.drags: set[str] = set()
+        self.taps: dict[str, asyncio.Task] = {}
+
+    def submit(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+        return task
+
+
+async def notify_reset(sock, seq):
+    try:
+        await sock.send_json({"type": "input_reset", "seq": seq})
+    except (ConnectionError, RuntimeError):
+        pass  # A closing socket cannot acknowledge a reset.
 
 
 class Remote:
@@ -63,6 +92,10 @@ class Remote:
         self.retry_after = 0.0
         self.message = ""
         self.native: NativeSession | None = None
+        self.inputs: InputRun | None = None
+        self.input_epoch = 0
+        self.browser_seqs = {}
+        self._connecting: asyncio.Task | None = None
         self.activity: deque[dict] = deque(maxlen=60)
 
     def note(self, source: str, text: str) -> None:
@@ -124,6 +157,7 @@ class Remote:
 
     async def poll(self) -> None:
         while True:
+            self.retire_lost_session()
             try:
                 await self.refresh_status()
             except OSError as err:
@@ -136,12 +170,25 @@ class Remote:
             await asyncio.sleep(3)
 
     # ---------- session ----------
+    def retire_lost_session(self):
+        """Retire the old owner before accepting the first new input."""
+        if self.native and not self.connected() and (not self._connecting or self._connecting.done()):
+            self.disconnect()
+
     async def ensure_session(self) -> bool:
         if self.connected():
             return True
         if time.monotonic() < self.retry_after:
             return False
-        ok = await self._connect()
+        # Canceling an input must not abandon a native constructor in a thread.
+        # A new manual command can use the same connection attempt.
+        self.retire_lost_session()
+        if self._connecting is None or self._connecting.done():
+            self._connecting = asyncio.create_task(self._connect())
+        job = self._connecting
+        ok = await asyncio.shield(job)
+        if self._connecting is not job:
+            return False
         if not ok:
             # The PS5 keeps a dropped session for a few seconds. Do not hammer it.
             self.retry_after = time.monotonic() + 8
@@ -149,9 +196,14 @@ class Remote:
 
     async def _connect(self) -> bool:
         async with self.lock:
+            job = asyncio.current_task()
+            if self._connecting is not job:
+                return False
             if self.connected():
                 return True
             await self.refresh_status()
+            if self._connecting is not job:
+                return False
             if not self.status:
                 self.message = self.message or "PS5 not reachable."
                 return False
@@ -164,7 +216,6 @@ class Remote:
             if self.status.get("status_code") != 200:
                 self.message = "PS5 is in rest mode. Power it on first."
                 return False
-            self.disconnect()
             regist_key, rp_key = store.keys(entry)
             self.message = "Connecting to PS5..."
             try:
@@ -175,17 +226,27 @@ class Remote:
                 self.message = f"Connect failed: {err}"
                 self.note("server", self.message)
                 return False
+            if self._connecting is not job:
+                session.stop()
+                return False
             self.native = session
             if not await asyncio.to_thread(session.wait_connected, 20):
+                if self.native is not session:
+                    return False
                 self.message = f"Connect failed: {session.quit_reason or 'timed out'}"
                 self.note("server", self.message)
-                self.disconnect()
+                self.native = None
+                session.stop()
+                return False
+            if self.native is not session:
                 return False
             self.message = "Connected."
             self.note("server", "Remote Play session connected")
             return True
 
     def disconnect(self) -> None:
+        self.release_all()
+        self._connecting = None
         s, self.native = self.native, None
         if s:
             s.stop()
@@ -193,53 +254,159 @@ class Remote:
     def touch(self) -> None:
         self.last_input = time.monotonic()
 
-    async def button(self, name: str, action: str = "tap", hold_ms: int = 100) -> bool:
-        self.touch()
-        if not await self.ensure_session():
-            return False
-        s = self.native
-        if action == "press":
-            s.button(name, True)
-        elif action == "release":
-            s.button(name, False)
-        else:
-            s.button(name, True)
-            await asyncio.sleep(hold_ms / 1000)
-            s.button(name, False)
-        return True
+    # All ownership changes and controller writes run on the event loop.
+    # Invalidate synchronously, before any work from a new owner can run.
+    def release_all(self, owner=None) -> None:
+        run = self.inputs
+        if owner is not None and (run is None or run.owner is not owner):
+            return
+        self.inputs = None
+        self.input_epoch += 1
+        if run:
+            for task in run.tasks:
+                if task is not asyncio.current_task():
+                    task.cancel()
+        if owner is None:
+            # Even an idle browser may be awaiting Space-up on a focused control.
+            for sock, seq in self.browser_seqs.items():
+                if run and run.owner is sock and run.seq is not None:
+                    seq = run.seq
+                asyncio.create_task(notify_reset(sock, seq))
+        if self.connected():
+            self.native.set_state(set())
 
-    async def press_sequence(self, buttons: list[str], hold_ms: int, gap_ms: int, source: str) -> dict:
+    def begin_assist(self, owner) -> str:
+        """Internal hook for the player start action. No client can mint an ID."""
+        self.retire_lost_session()
+        self.release_all()
+        token = secrets.token_urlsafe(24)
+        self.inputs = InputRun(owner, token)
+        return token
+
+    def controller(self, run: InputRun) -> NativeSession:
+        if run is not self.inputs or not self.connected():
+            raise asyncio.CancelledError
+        return self.native
+
+    async def execute(self, run, operation, *args):
+        # Preserve WebSocket order during startup. Never lock out a release
+        # or hold the lock during a tap, delayed keyboard submit or play step.
+        async with run.ready:
+            if run is not self.inputs:
+                raise asyncio.CancelledError
+            self.touch()
+            if not await self.ensure_session():
+                if run is self.inputs:
+                    self.release_all()
+                return {"ok": False, "error": self.message}
+            self.controller(run)
+        return await operation(run, *args)
+
+    async def http_input(self, req, epoch, operation, *args):
+        # Check after parsing the request body. A stop may have raced the read.
+        token = req.headers.get("X-Assist-Id")
+        stale = {"ok": False, "error": "Input canceled or stale. Control returned to the player."}
+        if epoch != self.input_epoch:
+            return stale
+        self.retire_lost_session()
+        run = self.inputs
+        if token is not None:
+            if not run or not token or token != run.assist_id or operation != self.press_sequence:
+                return stale
+            if len(args[0]) != 1:
+                return {"ok": False, "error": "Assist requires one button at a time."}
+        elif run and run.assist_id:
+            return stale
+        if run and (run.held or run.drags or any(not t.done() for t in run.tasks)):
+            return {"ok": False, "error": "Controller busy."}
+        if token is None:
+            run = self.inputs = InputRun()
+        try:
+            return await run.submit(self.execute(run, operation, *args))
+        except asyncio.CancelledError:
+            if run is self.inputs:
+                self.release_all()
+            if asyncio.current_task().cancelling():
+                raise
+            return stale
+        finally:
+            if self.inputs is run and not run.assist_id:
+                self.inputs = None
+
+    async def button(self, run, name: str, action: str = "tap", hold_ms: int = 100):
+        down = action != "release"
+        self.controller(run).button(name, down)
+        run.taps.pop(name, None)
+        if down:
+            run.held.add(name)
+        else:
+            run.held.discard(name)
+        if action == "tap":
+            run.taps[name] = asyncio.current_task()
+            try:
+                await asyncio.sleep(hold_ms / 1000)
+            finally:
+                if run is self.inputs and run.taps.get(name) is asyncio.current_task():
+                    del run.taps[name]
+                    self.controller(run).button(name, False)
+                    run.held.discard(name)
+
+    async def press_sequence(self, run, buttons: list[str], hold_ms: int, gap_ms: int, source: str) -> dict:
         bad = [b for b in buttons if b.upper() not in VALID_BUTTONS]
         if bad:
             return {"ok": False, "error": f"Unknown buttons: {bad}. Valid: {sorted(VALID_BUTTONS)}"}
-        if not await self.ensure_session():
-            return {"ok": False, "error": self.message}
         self.note(source, "press " + " ".join(b.upper() for b in buttons))
         for b in buttons:
-            await self.button(b.upper(), "tap", hold_ms)
+            await self.button(run, b.upper(), "tap", hold_ms)
             await asyncio.sleep(gap_ms / 1000)
         return {"ok": True}
 
-    async def stick(self, which: str, x: float, y: float) -> None:
-        self.touch()
-        if not await self.ensure_session():
-            return
-        self.native.stick(which, x, y)
+    async def stick(self, run, which: str, x: float, y: float) -> None:
+        self.controller(run).stick(which, x, y)
+        if x or y:
+            run.held.add(which)
+        else:
+            run.held.discard(which)
 
-    async def screenshot(self, width: int, wait_s: float = 6.0, enhance: bool = False,
-                         crop: tuple | None = None) -> bytes | None:
-        self.touch()
-        if not await self.ensure_session():
+    def current_view(self, assist_id):
+        return assist_id is None or bool(assist_id and self.inputs and
+                                         self.inputs.assist_id == assist_id and self.connected())
+
+    async def capture(self, session, width, quality, enhance, crop=None):
+        """Check the same session and the original frame age across encoding."""
+        stamp = session.frame_time
+        if (not stamp or session is not self.native or not self.connected() or
+                session.cant_display or not 0 <= time.time() - stamp <= MAX_FRAME_AGE_S):
             return None
-        start = time.time()
-        while time.time() - start < wait_s:
-            s = self.native
-            if s and s.frame_time:
-                return await asyncio.to_thread(s.jpeg, width, 80, enhance, crop)
-            await asyncio.sleep(0.2)
+        jpg = await asyncio.to_thread(session.jpeg, width, quality, enhance, crop)
+        if (session is self.native and self.connected() and not session.cant_display
+                and 0 <= time.time() - stamp <= MAX_FRAME_AGE_S):
+            return jpg
         return None
 
-    async def play(self, steps: list[dict], frame_every_ms: int, width: int, enhance: bool,
+    async def screenshot(self, width: int, wait_s: float = 2.0, enhance: bool = False,
+                         crop: tuple | None = None, *, assist_id=None, live=False) -> bytes | None:
+        # Only an independent look can open a connection. Browser polling and
+        # a delayed assist follow-up cannot undo a player's disconnect.
+        if not self.current_view(assist_id):
+            return None
+        if not self.connected() and (live or assist_id is not None or not await self.ensure_session()):
+            return None
+        self.touch()
+        session = self.native
+        requested = time.time()
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            if (session is not self.native or not self.connected() or session.cant_display
+                    or not self.current_view(assist_id)):
+                return None
+            if session.frame_time > requested:
+                jpg = await self.capture(session, width, 80, enhance, crop)
+                return jpg if self.current_view(assist_id) else None
+            await asyncio.sleep(0.04)
+        return None
+
+    async def play(self, run, steps: list[dict], frame_every_ms: int, width: int, enhance: bool,
                    source: str) -> dict:
         """Run timed controller steps on the server clock, grabbing frames as it goes.
 
@@ -247,10 +414,7 @@ class Remote:
         the buttons down, `left` and `right` are stick positions [x, y] from -1
         to 1 (up is negative y). Everything is released at the end.
         """
-        self.touch()
-        if not await self.ensure_session():
-            return {"ok": False, "error": self.message}
-        s = self.native
+        s = self.controller(run)
         frames: list[tuple[float, bytes]] = []
         t0 = time.monotonic()
         next_shot = 0.0 if frame_every_ms else float("inf")
@@ -259,7 +423,8 @@ class Remote:
             nonlocal next_shot
             now = time.monotonic() - t0
             if now >= next_shot and len(frames) < MAX_PLAY_FRAMES:
-                jpg = await asyncio.to_thread(s.jpeg, width, 75, enhance, None)
+                jpg = await self.capture(s, width, 75, enhance)
+                self.controller(run)
                 if jpg:
                     frames.append((round(now, 2), jpg))
                 next_shot = now + frame_every_ms / 1000
@@ -271,7 +436,7 @@ class Remote:
                 left = tuple(step.get("left") or (0, 0))[:2]
                 right = tuple(step.get("right") or (0, 0))[:2]
                 ms = max(0, min(10000, int(step.get("ms", 100))))
-                s.set_state(held, left, right)
+                self.controller(run).set_state(held, left, right)
                 summary.append("+".join(sorted(held)) + (f" L{list(left)}" if any(left) else "")
                                + (f" R{list(right)}" if any(right) else "") + f" {ms}ms")
                 end = time.monotonic() + ms / 1000
@@ -282,25 +447,25 @@ class Remote:
                         break
                     await asyncio.sleep(min(0.03, left_s))
         finally:
-            s.set_state(set())
+            if run is self.inputs:
+                self.controller(run).set_state(set())
         await asyncio.sleep(0.15)
         if frame_every_ms or not frames:
-            jpg = await asyncio.to_thread(s.jpeg, width, 80, enhance, None)
+            self.controller(run)
+            jpg = await self.capture(s, width, 80, enhance)
+            self.controller(run)
             if jpg:
                 frames.append((round(time.monotonic() - t0, 2), jpg))
         self.note(source, "play " + " | ".join(summary)[:180])
         return {"ok": True, "frames": frames}
 
-    async def type_text(self, text: str, submit: bool, source: str) -> dict:
-        self.touch()
-        if not await self.ensure_session():
-            return {"ok": False, "error": self.message}
-        s = self.native
+    async def type_text(self, run, text: str, submit: bool, source: str) -> dict:
+        s = self.controller(run)
         was_open = s.keyboard_open
         s.keyboard_set_text(text)
         await asyncio.sleep(0.4)
         if submit:
-            s.keyboard_accept()
+            self.controller(run).keyboard_accept()
         self.note(source, f"type {text!r}" + (" and submit" if submit else ""))
         return {
             "ok": True,
@@ -309,17 +474,17 @@ class Remote:
             "hint": "" if was_open else "The PS5 had not reported an open keyboard. Select a text field first, then check a screenshot.",
         }
 
-    async def go_home(self, source: str) -> dict:
-        self.touch()
-        if not await self.ensure_session():
-            return {"ok": False, "error": self.message}
-        self.native.go_home()
+    async def go_home(self, run, source: str) -> dict:
+        self.controller(run).go_home()
         self.note(source, "go to Home screen")
         return {"ok": True}
 
     # ---------- power ----------
     async def wake(self, source: str) -> dict:
+        epoch = self.input_epoch
         await self.refresh_status()
+        if epoch != self.input_epoch:
+            return {"ok": False, "error": "Wake canceled."}
         entry = self.linked_console()
         if not self.host or not entry:
             return {"ok": False, "error": "Link this computer to the PS5 first."}
@@ -329,11 +494,11 @@ class Remote:
         self.message = "Wake signal sent. The PS5 takes about 20 seconds."
         return {"ok": True}
 
-    async def rest(self, source: str) -> dict:
-        if not await self.ensure_session():
-            return {"ok": False, "error": self.message}
-        self.native.goto_bed()
+    async def rest(self, run, source: str) -> dict:
+        self.controller(run).goto_bed()
         await asyncio.sleep(1.0)
+        if self.inputs is not run:
+            raise asyncio.CancelledError
         self.disconnect()
         self.note(source, "rest mode")
         self.message = "Rest mode signal sent."
@@ -385,7 +550,9 @@ async def index(_req):
     return web.FileResponse(ROOT / "web" / "index.html")
 
 
-async def state(_req):
+async def state(req):
+    if not remote.current_view(req.headers.get("X-Assist-Id")):
+        return web.json_response({"ok": False, "error": "Assist ended."}, status=409)
     return web.json_response(remote.snapshot())
 
 
@@ -423,20 +590,23 @@ def _crop_of(value: str | None) -> tuple | None:
 async def screen(req):
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
     jpg = await remote.screenshot(width, enhance=req.query.get("enhance") == "1",
-                                  crop=_crop_of(req.query.get("crop")))
+                                  crop=_crop_of(req.query.get("crop")),
+                                  assist_id=req.headers.get("X-Assist-Id"), live=req.query.get("live") == "1")
     if jpg is None:
-        return web.json_response({"ok": False, "error": remote.message or "No video frame yet."}, status=503)
+        return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
     return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 async def press(req):
+    epoch = remote.input_epoch
     b = await body_of(req)
     buttons = b.get("buttons") or []
     if isinstance(buttons, str):
         buttons = buttons.replace(",", " ").split()
     hold = max(30, min(3000, int(b.get("hold_ms", 100))))
     gap = max(0, min(5000, int(b.get("gap_ms", 250))))
-    return web.json_response(await remote.press_sequence(buttons, hold, gap, source_of(req)))
+    return web.json_response(await remote.http_input(req, epoch, remote.press_sequence,
+                                                      buttons, hold, gap, source_of(req)))
 
 
 async def play(req):
@@ -444,6 +614,7 @@ async def play(req):
 
     Returns {"ok", "frames": [{"t": seconds, "jpeg_b64": ...}]}.
     """
+    epoch = remote.input_epoch
     b = await body_of(req)
     steps = b.get("steps") or []
     if not isinstance(steps, list) or not steps:
@@ -458,7 +629,8 @@ async def play(req):
     if every:
         every = max(150, every)
     width = max(320, min(1920, int(b.get("width", 960))))
-    res = await remote.play(steps, every, width, bool(b.get("enhance")), source_of(req))
+    res = await remote.http_input(req, epoch, remote.play, steps, every, width,
+                                  bool(b.get("enhance")), source_of(req))
     if not res.get("ok"):
         return web.json_response(res, status=503)
     return web.json_response({"ok": True, "frames": [
@@ -466,20 +638,29 @@ async def play(req):
 
 
 async def text(req):
+    epoch = remote.input_epoch
     b = await body_of(req)
     t = str(b.get("text", ""))[:500]
-    return web.json_response(await remote.type_text(t, bool(b.get("submit", True)), source_of(req)))
+    return web.json_response(await remote.http_input(req, epoch, remote.type_text, t,
+                                                      bool(b.get("submit", True)), source_of(req)))
 
 
 async def action(req):
     name = req.match_info["name"]
     src = source_of(req)
+    if "X-Assist-Id" in req.headers:
+        return web.json_response({"ok": False, "error": "Assist cannot call system actions."})
+    if name == "release":
+        remote.release_all()
+        return web.json_response({"ok": True})
     if name == "wake":
+        if remote.inputs and remote.inputs.assist_id:
+            return web.json_response({"ok": False, "error": "Stop assistance first."})
         result = await remote.wake(src)
     elif name == "rest":
-        result = await remote.rest(src)
+        result = await remote.http_input(req, remote.input_epoch, remote.rest, src)
     elif name == "home":
-        result = await remote.go_home(src)
+        result = await remote.http_input(req, remote.input_epoch, remote.go_home, src)
     elif name == "connect":
         remote.touch()
         result = {"ok": await remote.ensure_session(), "error": remote.message}
@@ -530,25 +711,87 @@ async def psn_store(req):
     return await psn_call(psn.store_search, q, limit)
 
 
-async def ws(req):
-    sock = web.WebSocketResponse(heartbeat=20)
-    await sock.prepare(req)
-    async for msg in sock:
-        if msg.type != WSMsgType.TEXT:
-            continue
+def manual_input(sock, data):
+    """Claim before scheduling. Even a task that hasn't started can be revoked."""
+    if not isinstance(data, dict):
+        return
+    kind = data.get("type")
+    phase = None
+    if kind == "release_all":
+        remote.release_all(sock)
+        return
+    if kind == "button":
+        btn = str(data["button"]).upper()
+        act = data.get("action", "tap")
+        if btn not in VALID_BUTTONS or act not in ("tap", "press", "release"):
+            return
+        operation, args = remote.button, (btn, act)
+        releasing = act == "release"
+    elif kind == "stick":
+        which = data.get("stick")
+        x, y = float(data["x"]), float(data["y"])
+        if which not in ("left", "right") or not math.isfinite(x) or not math.isfinite(y):
+            return
+        phase = data.get("phase")
+        if phase not in (None, "start", "move", "end") or (phase == "end" and (x or y)):
+            return
+        operation, args = remote.stick, (which, x, y)
+        releasing = phase == "end" or (phase is None and not x and not y)
+    else:
+        return
+    remote.retire_lost_session()
+    run = remote.inputs
+    # Frames already in flight from a previous drag cannot retake control.
+    if phase in ("move", "end") and (not run or run.owner is not sock or which not in run.drags):
+        if data.get("seq") is not None and (not run or run.owner is not sock):
+            asyncio.create_task(notify_reset(sock, data["seq"]))
+        return
+    if not run or run.owner is not sock or run.assist_id:
+        if releasing:  # A late key-up from a previous browser cannot take over.
+            if data.get("seq") is not None:
+                asyncio.create_task(notify_reset(sock, data["seq"]))
+            return
+        if run:
+            remote.release_all()
+        run = remote.inputs = InputRun(sock)
+    if phase == "start":
+        run.drags.add(which)
+    elif phase == "end":
+        run.drags.discard(which)
+    remote.input_epoch += 1
+    run.seq = data.get("seq")
+
+    async def apply_input():
         try:
-            data = json.loads(msg.data)
-            if data.get("type") == "button":
-                btn = str(data["button"]).upper()
-                act = data.get("action", "tap")
-                if btn in VALID_BUTTONS and act in ("tap", "press", "release"):
-                    asyncio.create_task(remote.button(btn, act))
-            elif data.get("type") == "stick":
-                which = data.get("stick")
-                if which in ("left", "right"):
-                    asyncio.create_task(remote.stick(which, float(data["x"]), float(data["y"])))
-        except (ValueError, KeyError, TypeError) as err:
-            log.warning("bad ws message: %s", err)
+            await remote.execute(run, operation, *args)
+        except Exception:
+            log.exception("Manual input failed")
+            if remote.inputs is run:
+                remote.release_all()
+
+    run.submit(apply_input())
+
+
+async def ws(req):
+    sock = web.WebSocketResponse(heartbeat=5)
+    await sock.prepare(req)
+    remote.browser_seqs[sock] = 0
+    try:
+        async for msg in sock:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            try:
+                data = json.loads(msg.data)
+                manual_input(sock, data)
+                # Update after takeover, so a reset issued inside manual_input
+                # cannot discard the fresh gesture which triggered it.
+                if isinstance(data, dict) and isinstance(data.get("seq"), int):
+                    remote.browser_seqs[sock] = data["seq"]
+            except (ValueError, KeyError, TypeError, OverflowError) as err:
+                log.warning("bad ws message: %s", err)
+    finally:
+        remote.browser_seqs.pop(sock, None)
+        remote.release_all(sock)
     return sock
 
 

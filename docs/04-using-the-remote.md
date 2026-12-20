@@ -6,8 +6,10 @@ Start the server with `start.cmd` and open http://127.0.0.1:8765.
 
 - **Top bar:** what the PS5 is running, its power state, and whether the
   remote is connected.
-- **Screen:** tick **Live view** to see the PS5 screen, updated a few times
-  a second. Untick it when you don't need it to save CPU.
+- **Screen:** tick **Live view** to see the PS5 screen. Turning it off or
+  disconnecting clears the picture. If no fresh frame arrives or the video
+  is protected, the picture disappears. Check the connection and enable
+  **Live view** again to retry.
 - **Type box:** select a search box on the PS5 first (press ✕ on it so the
   PS5 keyboard opens), then type here and press Enter. Your text replaces
   the keyboard's contents and submits.

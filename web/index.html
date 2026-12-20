@@ -200,7 +200,7 @@
   <div id="layoutMessage" role="status"></div>
   <div class="top" id="top">
     <section class="card">
-      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg">Turn on Live view to see the PS5 screen</span></div>
+      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
@@ -302,52 +302,97 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws;
+let ws, inputSeq;
 function connectWs() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onclose = () => setTimeout(connectWs, 1000);
+  inputSeq = 0;
+  const socket = new WebSocket(`ws://${location.host}/ws`);
+  ws = socket;
+  socket.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    // An old reset must not swallow the keyup for a newer press.
+    if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
+  };
+  socket.onclose = () => {
+    if (socket !== ws) return;
+    clearLocalInputs();
+    stopLive("Remote disconnected. Live view is off.");
+    setTimeout(connectWs, 1000);
+  };
 }
 connectWs();
-const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+const canSend = () => ws.readyState === 1 && !document.hidden;
+let sentSinceReset = false;
+function send(o) {
+  if (ws.readyState !== 1) return;
+  sentSinceReset = o.type !== "release_all";
+  ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
+}
 const btn = (b, action) => send({ type: "button", button: b, action });
 
-// A layout change can hide a pressed control before its pointerup arrives.
+// Invalidate old pointer moves and keyups as well as clearing the display.
 const activePointers = new Map();
-function releaseLocalInputs() {
-  activePointers.forEach((id, release) => release());
-  pressedKeys.forEach((_, code) => releaseKey(code));
+const pressedKeys = new Map();
+let pendingSpace = null;
+function clearLocalInputs() {
+  pendingSpace = null;
+  sentSinceReset = false;
+  activePointers.clear();
+  pressedKeys.clear();
+  document.querySelectorAll("[data-b].down").forEach(el => el.classList.remove("down"));
+  document.querySelectorAll(".stick .knob").forEach(knob => knob.style.transform = "");
 }
+// Also call before a layout change removes or hides any active control.
+function releaseLocalInputs(force = false) {
+  pendingSpace = null;
+  // Even a completed click can still be queued during connection startup.
+  if (!force && !sentSinceReset && !activePointers.size && !pressedKeys.size) return;
+  clearLocalInputs();
+  send({ type: "release_all" });
+}
+// Even when no key is down, a tap may still be waiting on a connection.
+const leavePage = () => releaseLocalInputs(true);
+window.addEventListener("blur", leavePage);
+window.addEventListener("pagehide", leavePage);
+document.addEventListener("visibilitychange", () => { if (document.hidden) leavePage(); });
+
 function bindButton(el) {
   const b = el.dataset.b;
-  const up = (event) => {
-    if (event && activePointers.get(up) !== event.pointerId) return;
-    if (!activePointers.delete(up)) return;
+  const up = (e) => {
+    if (activePointers.get(up) !== e.pointerId) return;
+    activePointers.delete(up);
     el.classList.remove("down");
     btn(b, "release");
   };
   el.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || activePointers.has(up)) return;
+    if (!canSend() || e.button !== 0 || activePointers.has(up)) return;
     e.preventDefault();
     activePointers.set(up, e.pointerId);
     el.classList.add("down");
     btn(b, "press");
   });
   el.addEventListener("pointerup", up); el.addEventListener("pointerleave", up); el.addEventListener("pointercancel", up);
-  el.addEventListener("click", (e) => { if (e.detail === 0) btn(b, "tap"); });
+  el.addEventListener("click", (e) => {
+    if (e.detail !== 0 || !canSend()) return;
+    btn(b, "tap");
+  });
 }
 document.querySelectorAll("[data-b]").forEach(bindButton);
 
 const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
   t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
-const pressedKeys = new Map();
+// Chrome activates a focused button on Space *release*. Invalidate that
+// pending activation on takeover without blocking assistive clicks or Stop.
+const controllerSpace = (e) => e.key === " " && e.target.matches(
+  '[data-b], #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+);
 document.addEventListener("keydown", (e) => {
+  if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
     return;
   }
-  // Leave focused controls, shortcuts such as Ctrl+R and native form keys alone.
-  if (e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (!canSend() || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
   e.preventDefault(); if (e.repeat) return;
   pressedKeys.set(e.code || e.key, b);
@@ -361,8 +406,11 @@ function releaseKey(code) {
   document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.remove("down"));
   btn(b, "release");
 }
-document.addEventListener("keyup", (e) => releaseKey(e.code || e.key));
-window.addEventListener("blur", releaseLocalInputs);
+document.addEventListener("keyup", (e) => {
+  if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
+  if (e.key === " ") pendingSpace = null;
+  releaseKey(e.code || e.key);
+});
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
 const layoutKey = "ps5-remote-layout";
@@ -455,17 +503,17 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     const now = performance.now();
     if (e.type === "pointerdown" || now - last > 40) {
       last = now;
-      send({ type: "stick", stick: which, x, y });
+      send({ type: "stick", stick: which, phase: e.type === "pointerdown" ? "start" : "move", x, y });
     }
   };
-  const end = (event) => {
-    if (event && activePointers.get(end) !== event.pointerId) return;
-    if (!activePointers.delete(end)) return;
+  const end = (e) => {
+    if (activePointers.get(end) !== e.pointerId) return;
+    activePointers.delete(end);
     knob.style.transform = "";
-    send({ type: "stick", stick: which, x: 0, y: 0 });
+    send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
   };
   pad.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || activePointers.has(end)) return;
+    if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
@@ -482,8 +530,13 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
 
 document.querySelectorAll("[data-act]").forEach((el) =>
   el.addEventListener("click", async () => {
+    if (el.dataset.act === "disconnect") {
+      releaseLocalInputs(true);
+      stopLive("Disconnected. Live view is off.");
+    }
+    const version = ++stateVersion;
     const j = await (await fetch(`/api/action/${el.dataset.act}`, { method: "POST" })).json();
-    if (j.state) render(j.state);
+    if (j.state && version === stateVersion) render(j.state);
     if (!j.ok && j.error) $("msg").textContent = j.error;
   }));
 
@@ -503,10 +556,10 @@ $("linkbtn").addEventListener("click", async () => {
   $("setupmsg").textContent = r.ok ? "Linked. The remote is ready." : r.error;
 });
 
-let lastState = null;
+let lastState = null, stateVersion = 0;
 function render(s) {
   lastState = s;
-  $("app").textContent = s.power === "on" ? (s.app || "Home screen") : s.power === "standby" ? "Rest mode" : "Not found";
+  $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");
   p.textContent = s.power === "on" ? "PS5 on" : s.power === "standby" ? "PS5 resting" : "PS5 offline";
@@ -516,31 +569,93 @@ function render(s) {
   l.className = "pill " + (!s.linked ? "bad" : s.connected ? "ok" : "warn");
   $("setup").classList.toggle("hidden", !!s.linked || !s.reachable);
   $("msg").textContent = s.protected_content
-    ? "The PS5 is hiding protected video content from Remote Play, so the picture is black. Press Home to bring it back."
+    ? "Protected content. No picture is available."
     : (s.message || "");
 }
 async function tick() {
-  try { render(await (await fetch("/api/state")).json()); } catch {}
-}
-tick(); setInterval(tick, 2000);
-
-// Live screen. Polls a JPEG while the box is checked.
-let liveTimer = null;
-async function frame() {
+  const socket = ws, seq = inputSeq, version = ++stateVersion;
   try {
-    const r = await fetch(`/api/screen.jpg?w=960&t=${Date.now()}`);
-    if (r.ok && r.headers.get("content-type") === "image/jpeg") {
-      const url = URL.createObjectURL(await r.blob());
-      const img = $("screen"); const old = img.src; img.src = url; img.classList.remove("hidden");
-      $("screenmsg").classList.add("hidden"); if (old.startsWith("blob:")) URL.revokeObjectURL(old);
-    } else {
-      const j = await r.json().catch(() => ({})); $("screenmsg").textContent = j.error || "No picture yet.";
-      $("screenmsg").classList.remove("hidden");
+    const response = await fetch("/api/state", { signal: AbortSignal.timeout(1800) });
+    if (!response.ok) throw Error();
+    const state = await response.json();
+    if (version !== stateVersion || socket !== ws) return;
+    if (lastState?.connected && !state.connected) {
+      if (seq === inputSeq) releaseLocalInputs(true);
+      stopLive("Remote disconnected. Live view is off.");
+    } else if (state.protected_content && $("live").checked) {
+      stopLive("Protected content. Live view is off.");
     }
-  } catch {}
-  if ($("live").checked) liveTimer = setTimeout(frame, 700);
+    render(state);
+  } catch {
+    if (version === stateVersion && socket === ws) {
+      stopLive("Connection unknown. Live view is off.");
+      $("link").textContent = "Connection unknown";
+      $("link").className = "pill warn";
+    }
+  }
 }
-$("live").addEventListener("change", () => { clearTimeout(liveTimer); if ($("live").checked) { $("screenmsg").textContent = "Connecting..."; frame(); } });
+
+// Each activation owns its requests. A late response cannot restore a
+// picture after Disconnect, socket loss or a new Live view activation.
+let liveTimer, expiry, liveRequest;
+function hidePicture(message) {
+  const img = $("screen");
+  if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  img.removeAttribute("src");
+  img.classList.add("hidden");
+  $("screenmsg").textContent = message;
+  $("screenmsg").classList.remove("hidden");
+}
+function stopLive(message) {
+  clearTimeout(liveTimer);
+  clearTimeout(expiry);
+  liveRequest?.abort();
+  liveRequest = null;
+  $("live").checked = false;
+  hidePicture(message);
+}
+async function frame(signal) {
+  if (signal.aborted) return;
+  try {
+    const r = await fetch(`/api/screen.jpg?live=1&w=960&t=${Date.now()}`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+    });
+    if (!r.ok || r.headers.get("content-type") !== "image/jpeg") throw Error();
+    const blob = await r.blob();
+    if (signal.aborted) return;
+    const img = $("screen");
+    if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(blob);
+    img.classList.remove("hidden");
+    $("screenmsg").classList.add("hidden");
+    clearTimeout(expiry);
+    expiry = setTimeout(() => hidePicture("Waiting for a fresh picture…"), 2000);
+    liveTimer = setTimeout(() => frame(signal), 700);
+  } catch {
+    if (!signal.aborted) stopLive("No fresh picture. Check the connection and turn Live view on again.");
+  }
+}
+$("live").addEventListener("change", async () => {
+  if (!$("live").checked) return stopLive("Live view is off.");
+  hidePicture("Connecting…");
+  liveRequest = new AbortController();
+  const { signal } = liveRequest;
+  if (!lastState?.connected) {
+    try {
+      const r = await fetch("/api/action/connect", { method: "POST", signal });
+      const result = await r.json();
+      if (signal.aborted) return;
+      if (!result.ok) throw Error();
+      if (result.state) render(result.state);
+    } catch {
+      if (!signal.aborted) stopLive("Could not connect. Live view is off.");
+      return;
+    }
+  }
+  frame(signal);
+});
+window.addEventListener("pagehide", () => stopLive("Live view is off."));
+tick(); setInterval(tick, 2000);
 
 async function sendText() {
   const text = $("typetext").value; if (!text) return;
