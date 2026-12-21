@@ -397,6 +397,8 @@ class Assist:
                 confirmed = tiles(check, (FOCUSED_TILE, RIGHT_TILE))
                 if not same_pair(self.expected_tiles, confirmed):
                     return self.stop("Cannot verify the same two Games tiles. No Right sent.")
+                if self.controls is None or changed(self.controls, action_area(check)):
+                    return self.stop("Controls changed during confirmation. No Right sent.")
             elif self.step == 1:
                 if not moved_right(self.expected_tiles, check):
                     return self.stop("Games row changed before launch. No Cross sent.")
@@ -465,9 +467,10 @@ class Assist:
             self.expected_tiles = tiles(image, (FOCUSED_TILE, RIGHT_TILE))
             if not self.expected_tiles:
                 return self.stop("Cannot distinguish the two Games tiles. No Right sent.")
+            self.controls = action_area(image)
             if self.review_upper:
                 pair = tiles(sample, (FOCUSED_TILE, RIGHT_TILE))
-                if not same_pair(self.expected_tiles, pair) or changed(action_area(sample), action_area(image)):
+                if not same_pair(self.expected_tiles, pair) or changed(action_area(sample), self.controls):
                     return self.stop("Games changed before preview. No Right sent.")
                 self.update("active", "Upper screen changed before preview. Check the whole picture. "
                             "Stop for any banner or prompt.")

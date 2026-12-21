@@ -303,6 +303,24 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.actions(), [])
                 self.assertEqual(self.pad.state, NEUTRAL)
 
+    async def test_thin_control_change_after_preview_blocks_right(self):
+        # This line disappears in the 96x54 comparison but changes focus below the row.
+        shifted = games_screen(overlay=(100, 430, 250, 433))
+        self.assertTrue(matches_preview(None, thumbnail(GAMES), thumbnail(shifted)))
+        alert = games_screen(overlay=(680, 90, 830, 108))
+        for prior, answer in ((GAMES, "games_right"), (alert, "games_right_clear")):
+            with self.subTest(answer=answer):
+                await self.start_new()
+                self.remote.screenshot = AsyncMock(side_effect=[prior, GAMES, shifted, SELECTED, SELECTED])
+                first = await self.report()
+                result = await self.report(answer, first["frame"])
+                self.assertEqual(self.actions(), [])
+                self.assertFalse(result["ok"])
+                self.assertIn("Controls changed", result["message"])
+                self.assertEqual(self.assist.phase, "ended")
+                self.assertIsNone(self.assist.controls)
+                self.assertEqual(self.pad.state, NEUTRAL)
+
     async def test_no_review_exception_for_dialog_title_focus_or_cross(self):
         for box in ((395, 240, 605, 315), (92, 168, 305, 185), (100, 70, 145, 120),
                     (98, 431, 138, 454), (800, 12, 860, 30), (500, 60, 940, 140),
