@@ -1,0 +1,38 @@
+name: Verify Linux PR head
+
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Verify the exact commit, unit tests and cold MCP startup
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          PS5_REMOTE_HOME: ${{ runner.temp }}/ps5-remote
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git show -s --format='Commit %H%nTree %T' HEAD
+          python -m venv "$RUNNER_TEMP/verify"
+          py="$RUNNER_TEMP/verify/bin/python"
+          "$py" -m pip install -r requirements.txt
+          "$py" -m unittest discover -s tests -v
+          "$py" .claude/skills/verify/probe_mcp.py "$PWD" "$py"
+          test -z "$(git status --porcelain)"
