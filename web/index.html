@@ -166,7 +166,21 @@
   #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
   #held { overflow-wrap: anywhere; }
-  #releaseHolds { border-color: var(--warn); }
+  #holdBar { display: none; }
+  main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar {
+    display: flex; align-items: center; gap: 12px; justify-content: space-between;
+    position: sticky; top: 0; z-index: 4; padding: 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    width: min(100%, 364px); justify-self: center; min-width: 0;
+  }
+  main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
+  main:has([data-side="right"]) #holdBar { justify-self: end; }
+  html:has(#holdMode:checked) { scroll-padding-top: 106px; }
+  #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
+  #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
+  #voiceHelp { margin-top: 8px; line-height: 1.45; }
+  #voiceHelp summary { padding: 11px 4px; cursor: pointer; color: #a6caff; min-height: 46px; }
+  #voiceHelp p { margin: 4px 0 10px; }
   #standard #holds { max-width: 360px; margin: auto; }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
@@ -184,6 +198,10 @@
 </head>
 <body>
 <main>
+  <div id="holdBar">
+    <strong id="held" role="status" aria-atomic="true">Held: none</strong>
+    <button id="releaseHolds">Release all</button>
+  </div>
   <header class="card">
     <div class="cover" id="cover">▶</div>
     <div class="np">
@@ -236,6 +254,15 @@
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
       </div>
+      <details id="voiceHelp">
+        <summary>How to ask for Assist by voice</summary>
+        <p>Use a voice assistant connected to this remote through MCP that can read pictures.
+          This page does not listen to your microphone.</p>
+        <p id="voiceExample">Connect the remote to see which game this version supports.</p>
+        <p>Keep this tab in focus. A second device can take your voice request.
+          Check the title beside the picture, then choose <b>Start Assist</b>.
+          Choose <b>Stop and take over</b> or use a manual control to stop.</p>
+      </details>
     </section>
     <section class="card" id="compact" aria-label="One-handed controls" hidden>
       <div class="cluster">
@@ -284,10 +311,8 @@
 
   <section class="card" id="standard">
     <div id="holds">
-      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel"> Click to hold</label>
+      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel holdBar"> Click to hold</label>
       <div id="holdPanel" hidden>
-        <strong id="held" role="status" aria-atomic="true">Held: none</strong>
-        <button id="releaseHolds">Release all</button>
         <span>Left stick · click again to stop</span>
         <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
         <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
@@ -353,6 +378,8 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
   assistView = view;
+  if (view.title) $("voiceExample").textContent =
+    `On Games, select the tile just left of the installed ${view.title} game. Turn on Live view. Say “Open ${view.title} with Assist Mode.”`;
   $("assistBox").hidden = view.phase === "idle";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
   $("assistStatus").textContent = view.message;
@@ -421,6 +448,7 @@ function btn(button, action) {
 }
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
+  $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));

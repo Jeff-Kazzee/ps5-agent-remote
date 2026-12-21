@@ -115,13 +115,18 @@ async function requestAssist(page, phase = 'active', version = 1) {
 
 test('actual Stop by click, Enter and Space sends only cancellation and never Cross', async t => {
   const page = await remote(t);
+  await page.locator('#holdMode').check();
+  assert.equal(await page.locator('#holdBar').isVisible(), true);
   const stop = page.getByRole('button', {name:'Stop and take over'});
   for (const [i, action] of ['click','Enter','Space'].entries()) {
     await requestAssist(page, 'active', i + 1);
+    assert.equal(await page.locator('#holdBar').isVisible(), false);
     if (action === 'click') await stop.click();
     else await stop.press(action);
     assert.deepEqual(await sent(page), [{type:'assist_stop', request_id:'visible-id', seq:i+1}]);
   }
+  await requestAssist(page, 'ended', 4);
+  assert.equal(await page.locator('#holdBar').isVisible(), true);
 });
 
 test('player starts beside a live picture and progress preserves focus', async t => {

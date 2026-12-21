@@ -204,6 +204,16 @@ test('both presets at actual 200% Chrome page zoom', async t => {
   await checkPresets(page, t);
 });
 
+test('voice guidance uses the server title without starting Assist or sending Cross', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => renderAssist({version:1, phase:'idle', title:'Example Game'}));
+  await page.locator('#voiceHelp summary').press('Enter');
+  assert.ok(await page.locator('#voiceExample').isVisible());
+  assert.match(await page.locator('#voiceExample').textContent(), /Open Example Game with Assist Mode/);
+  assert.equal(await page.locator('#assistControl').isVisible(), false);
+  assert.deepEqual(await commands(page), []);
+});
+
 async function checkPresets(page, t) {
   const keys = ['UP', 'RIGHT', 'DOWN', 'LEFT', 'CROSS', 'CIRCLE', 'OPTIONS'];
   for (const side of ['Left', 'Right']) {
@@ -258,6 +268,28 @@ async function checkPresets(page, t) {
       return root.scrollWidth <= root.clientWidth && innerWidth;
     });
     assert.ok(width);
+    await page.locator('#holdMode').check();
+    await page.locator('[data-hold="Right"]').click();
+    await compact(page, 'CROSS').click();
+    assert.deepEqual(await commands(page), [
+      {type:'stick', stick:'left', x:1, y:0}, ...pressRelease('CROSS'),
+    ]);
+    const release = page.locator('#releaseHolds');
+    for (const edge of ['bottom', 'top']) {
+      await page.evaluate(edge => window.scrollTo(0, edge === 'top' ? 0 : document.body.scrollHeight), edge);
+      assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+      assert.ok(await release.evaluate((el, side) => {
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2;
+        return r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight &&
+          (side === 'Left' ? x < innerWidth / 2 : x > innerWidth / 2) &&
+          document.elementFromPoint(x, r.y + r.height / 2) === el;
+      }, side), side + ' Release all at ' + edge);
+    }
+    await release.click();
+    assert.deepEqual(await commands(page), [{type:'release_all'}]);
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    await page.locator('#holdMode').uncheck();
     t.diagnostic(side + ' width ' + width + ', 8 actions, smallest dimension ' + Math.min(...sizes));
   }
 }
