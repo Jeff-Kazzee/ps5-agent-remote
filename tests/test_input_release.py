@@ -144,6 +144,52 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pad.state, NEUTRAL)
         self.stop_ms.append(elapsed * 1000)
 
+    async def test_release_during_body_read_is_scoped_to_the_sending_tab(self):
+        owner, other = await self.socket(), await self.socket()
+        writes = []
+        self.pad.keyboard_set_text = writes.append
+        self.pad.keyboard_accept = lambda: writes.append("submit")
+        headers = {"X-Manual-Key": self.remote.manual_keys[owner]}
+        for releasing in (owner, other):
+            reading, resume = asyncio.Event(), asyncio.Event()
+
+            class SlowText(Request):
+                async def json(self):
+                    reading.set()
+                    await resume.wait()
+                    return self.body
+
+            request = SlowText(headers=headers, text="example", submit=True)
+            task = asyncio.create_task(server.text(request))
+            await asyncio.wait_for(reading.wait(), 1)
+            server.manual_input(releasing, dict(type="release_all"))
+            resume.set()
+            reply = await asyncio.wait_for(task, 2)
+            self.assertEqual(reply["ok"], releasing is other)
+            self.assertEqual(writes, [] if releasing is owner else ["example", "submit"])
+        await owner.close()
+        await other.close()
+        self.assertFalse(self.remote.browser_releases)
+
+    async def test_home_and_rest_release_own_holds_before_system_action(self):
+        owner, observer = await self.socket(), await self.socket()
+        actions = []
+        self.pad.go_home = lambda: actions.append(("home", self.pad.state))
+        self.pad.goto_bed = lambda: actions.append(("rest", self.pad.state))
+        for name in ("home", "rest"):
+            server.manual_input(owner, dict(type="button", button="L1", action="press"))
+            server.manual_input(owner, dict(type="stick", stick="left", x=1, y=0))
+            await self.pad.wait_for({"L1"}, left=(1, 0))
+            for headers in ({}, {"X-Manual-Key": self.remote.manual_keys[observer]}):
+                self.assertFalse((await server.action(Request(name, headers)))["ok"])
+                self.assertEqual(self.pad.state, ({"L1"}, (1, 0), ZERO))
+            owner.sent.clear()
+            req = Request(name, {"X-Manual-Key": self.remote.manual_keys[owner]})
+            self.assertTrue((await server.action(req))["ok"])
+            self.assertEqual(actions[-1], (name, NEUTRAL))
+            self.assertTrue(any(msg["type"] == "input_reset" for msg in owner.sent))
+        self.assertEqual([name for name, _ in actions], ["home", "rest"])
+
     async def test_release_all_and_repeat_while_idle(self):
         sock = await self.socket()
         for button in ("L2", "R2", "SQUARE"):

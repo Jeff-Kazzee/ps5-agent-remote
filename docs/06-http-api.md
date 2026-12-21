@@ -47,6 +47,12 @@ canceled. Never replay a canceled action automatically.
 
 ### Assist Mode
 
+Use the remote's own page on `127.0.0.1` or `localhost` at the configured
+port. The server checks the Host and requires any browser Origin to match
+it for HTTP and WebSocket connections. Local MCP requests omit Origin.
+Leaving a tab cancels its pending input even during a slow request body.
+Home and Rest from the same tab release its held controls before acting.
+
 `POST /api/assist` accepts a title request for Terraria. Retain the returned
 session privately. A request does not authorize input. Only a browser
 WebSocket can send `assist_start` or `assist_stop` with the current

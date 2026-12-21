@@ -100,6 +100,7 @@ class Remote:
         self.assist = Assist(self)
         self.manual_only = False
         self.manual_keys = {}
+        self.browser_releases = {}
         self._connecting: asyncio.Task | None = None
         self.activity: deque[dict] = deque(maxlen=60)
 
@@ -124,6 +125,10 @@ class Remote:
     def from_browser(self, req):
         key = req.headers.get("X-Manual-Key")
         return next((sock for sock, value in self.manual_keys.items() if value == key), None)
+
+    def request_epoch(self, req):
+        # Snapshot before awaiting the HTTP body. A tab may release while idle.
+        return self.input_epoch, self.browser_releases.get(self.from_browser(req), 0)
 
     def snapshot(self) -> dict:
         st = self.status
@@ -273,6 +278,8 @@ class Remote:
     # Invalidate synchronously, before any work from a new owner can run.
     def release_all(self, owner=None) -> None:
         run = self.inputs
+        if owner is not None and owner in self.manual_keys:
+            self.browser_releases[owner] = self.browser_releases.get(owner, 0) + 1
         if owner is not None and (run is None or run.owner is not owner):
             return
         if self.assist.phase == "active":
@@ -323,7 +330,7 @@ class Remote:
         # Check after parsing the request body. A stop may have raced the read.
         token = req.headers.get("X-Assist-Id")
         stale = {"ok": False, "error": "Input canceled or stale. Control returned to the player."}
-        if epoch != self.input_epoch:
+        if epoch != self.request_epoch(req):
             return stale
         browser = self.from_browser(req)
         if browser is None and (self.manual_only or "X-Manual-Key" in req.headers):
@@ -335,6 +342,13 @@ class Remote:
                 self.assist.stop("You took manual control.")
         self.retire_lost_session()
         run = self.inputs
+        # A manual Home or Rest from the tab holding the controls is also a
+        # release. Reset the indicators through the normal sequenced reset.
+        if (browser is not None and run and run.owner is browser
+                and not run.http and not run.assist_id
+                and operation in (self.go_home, self.rest)):
+            self.release_all()
+            run = None
         if token is not None:
             if not run or not token or token != run.assist_id or operation != self.press_sequence:
                 return stale
@@ -629,7 +643,7 @@ async def screen(req):
 
 
 async def press(req):
-    epoch = remote.input_epoch
+    epoch = remote.request_epoch(req)
     b = await body_of(req)
     buttons = b.get("buttons") or []
     if isinstance(buttons, str):
@@ -645,7 +659,7 @@ async def play(req):
 
     Returns {"ok", "frames": [{"t": seconds, "jpeg_b64": ...}]}.
     """
-    epoch = remote.input_epoch
+    epoch = remote.request_epoch(req)
     b = await body_of(req)
     steps = b.get("steps") or []
     if not isinstance(steps, list) or not steps:
@@ -669,7 +683,7 @@ async def play(req):
 
 
 async def text(req):
-    epoch = remote.input_epoch
+    epoch = remote.request_epoch(req)
     b = await body_of(req)
     t = str(b.get("text", ""))[:500]
     return web.json_response(await remote.http_input(req, epoch, remote.type_text, t,
@@ -693,9 +707,9 @@ async def action(req):
             return web.json_response({"ok": False, "error": "Stop assistance first."})
         result = await remote.wake(src)
     elif name == "rest":
-        result = await remote.http_input(req, remote.input_epoch, remote.rest, src)
+        result = await remote.http_input(req, remote.request_epoch(req), remote.rest, src)
     elif name == "home":
-        result = await remote.http_input(req, remote.input_epoch, remote.go_home, src)
+        result = await remote.http_input(req, remote.request_epoch(req), remote.go_home, src)
     elif name == "connect":
         remote.touch()
         result = {"ok": await remote.ensure_session(), "error": remote.message}
@@ -837,6 +851,7 @@ async def ws(req):
                 log.warning("bad ws message: %s", err)
     finally:
         remote.manual_keys.pop(sock, None)
+        remote.browser_releases.pop(sock, None)
         remote.browser_seqs.pop(sock, None)
         remote.release_all(sock)
     return sock
@@ -851,12 +866,26 @@ async def on_cleanup(app):
     remote.disconnect()
 
 
+async def local_browser_only(request, handler):
+    """Check the browser origin before any HTTP action or WebSocket upgrade."""
+    allowed = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+    if PORT == 80:
+        allowed.update(("127.0.0.1", "localhost"))
+    hosts = request.headers.getall("Host", [])
+    origins = request.headers.getall("Origin", [])
+    # Local non-browser clients (including MCP) do not send Origin.
+    if (len(hosts) != 1 or hosts[0] not in allowed
+            or (origins and origins != ["http://" + hosts[0]])):
+        raise web.HTTPForbidden(text="Open the remote from its local address.")
+    return await handler(request)
+
+
 def main() -> None:
     global remote
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     remote = Remote(PS5_HOST)
-    app = web.Application()
+    app = web.Application(middlewares=[web.middleware(local_browser_only)])
     app.add_routes([
         web.get("/", index),
         web.get("/api/state", state),
