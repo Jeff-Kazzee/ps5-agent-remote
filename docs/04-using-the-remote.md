@@ -50,7 +50,11 @@ Dragging the Standard left stick takes over from fixed movement.
 
 Use **Hold L1**, **Hold R1**, **Hold L2** or **Hold R2** to toggle a shoulder
 button or trigger. Read the Held line or check marks to see active choices.
-Use Tab and Enter or Space for the same actions. System actions cannot latch.
+With Click to hold enabled, the held list and **Release all** stay at the
+top as you scroll, on your chosen side. Press **Esc** to release all
+holds without moving focus. During Assist, **Stop and take
+over** takes priority. Use Tab and Enter or Space for the same actions.
+System actions cannot latch.
 Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
@@ -58,7 +62,56 @@ Try simple movement and individual actions. This does not provide precision
 aim, simultaneous stick control or timed combinations. Game compatibility
 has not been verified on hardware.
 
+## Direct voice controls
+
+Choose **Connect**. When the remote is connected, expand **Voice controls**
+under the picture. This works without Live view or an AI account.
+Recognized commands immediately operate the controller. Start on a screen
+where a mistaken input is easy to undo. Keep the game audio out of the mic.
+
+1. Choose **Start listening**. The browser may request microphone access.
+   If offered, **Download English speech pack** is a separate choice.
+   After it finishes, choose **Start listening** again.
+2. Wait for **Listening**. Say one command at a time in US English.
+   Check the feedback and held controls.
+3. Say **Stop** to release all manual inputs and pause. The mic stays on
+   for **Resume controls** or **Microphone off**. Esc or **Release all**
+   stops listening and clears everything. A new start requires activation.
+
+| Say | Result |
+|---|---|
+| Press right | One D-pad tap |
+| Press Cross | One Cross tap |
+| Hold R2 | Hold R2 for up to five seconds |
+| Release R2 | Let go of the voice hold on R2 |
+| Move forward | Push the left stick up for up to five seconds |
+| Look left | Push the right stick left for up to five seconds |
+| Microphone off | End listening and release voice holds |
+
+The four directions work with **Move** and **Look**. PS, Options and
+Create accept taps only. To give a control another name, open
+**Commands and custom phrases**, choose Cross, enter “Jump” and choose
+**Add phrase**. Start listening and say “Jump”. Remove it from the same
+panel. Saved phrases stay in this browser. Button names refer to their
+controller actions even after you swap their on-screen positions.
+
+The built-in listener requires on-device speech support. It does not
+switch to an online recognizer. The app saves custom phrases only, with
+no audio or recognition history. You can also type into the command box
+or use Windows + H, review the words and choose **Run command**.
+Windows dictation is a separate service with its own privacy settings.
+
+Closing the panel, leaving the page, editing bindings, starting Assist
+or losing the connection ends listening. If speech stops or permission
+is denied, check the microphone status before trying again. Spoken
+requests to an AI agent use a separate path.
+
 ## Assist Mode
+
+Expand **How to ask for Assist by voice** under the picture for the
+spoken request supported by the current server. Speak to your connected
+voice-capable MCP assistant or type the same request there. You still
+choose when to start.
 
 On **Games**, start one tile to the left of an installed Terraria tile.
 Turn on **Live view** and ask a connected assistant that can read images
@@ -75,11 +128,56 @@ Requesting Assist disables ordinary agent input until the server restarts. A new
 always needs a new request and player start. The route still needs hardware
 validation.
 
+## Remap controls
+
+Choose **Remap controls** beside the layouts. Opening the editor releases
+current inputs. A controller, live picture and connected agent are all
+optional for setup.
+
+In **Left** or **Right**, the editor opens on your chosen side. Choose
+**Set up mouse** or **Voice phrases** next to the one-handed controls
+to go straight to that tab.
+
+- **Hotkeys** assigns one key to each button or stick direction. For
+  example, set Cross to Space and Left stick right to D. Hold D and
+  press Space to use both at once. Two directions on one stick combine
+  diagonally. Dragging the stick takes over from those keys.
+- **On-screen buttons** lists the original positions. Choose the action
+  you want each position to send. For example, setting Cross to R1 swaps
+  those two buttons and updates the labels. The same mapping applies in
+  Standard, Left and Right. Favorites and Click to hold keep their own
+  actions.
+- **Mouse** assigns left, middle or right click over the live picture.
+  These start unassigned. Hold a click to keep the button down. Release
+  it, move off the picture or turn off Live view to let go. The rest of
+  the page keeps its usual mouse behavior. **Use one-handed mouse preset**
+  assigns left click to Cross, right click to Circle and middle click to
+  Release all.
+- **Voice** lets you name actions. **Add common phrases** adds “Jump”
+  for Cross, “Go back” for Circle and “Run” for left stick up. “Run”
+  pushes forward for up to five seconds. What happens depends on the
+  game. Say “Stop” to release early. Saving leaves the microphone off.
+
+Reusing a key, on-screen action or mouse assignment swaps the two rows.
+Voice phrases must be unique. Choose **Save changes** to apply all tabs
+in this browser. **Cancel** or Esc discards edits. **Reset defaults**
+resets keys and buttons. Use **Reset phrases** on the Voice tab to clear
+custom phrases separately. Save to confirm either reset. Your layout
+and favorites stay the same.
+
+**Esc** always releases active controls during play. You can also assign
+another key or mouse click to **Release all**. Nothing stays pressed
+when the page reloads. If two inputs hold the same button, both must
+let go before it releases.
+
 ## Keyboard shortcuts
 
 Press Tab to move between controls. Enter or Space activates the focused
 button. In a favorites list, use the arrow keys to change the selection.
-Click the page background to use the PS5 shortcuts below.
+Choose **Use hotkeys** or click the page background to play with keys.
+Button shortcuts pause while focus is in a field, a menu or a button.
+Tab moves focus out of the picture. See the current mappings below the
+power controls. These are the defaults.
 
 | Key | Button |
 |---|---|
@@ -93,6 +191,7 @@ Click the page background to use the PS5 shortcuts below.
 | C | Create |
 | Q / E | L1 / R1 |
 | 1 / 3 | L2 / R2 |
+| Esc | Release all |
 
 ## When the picture goes black
 

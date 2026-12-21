@@ -166,7 +166,35 @@
   #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
   #held { overflow-wrap: anywhere; }
-  #releaseHolds { border-color: var(--warn); }
+  #holdBar { display: none; }
+  main:where(:has(#holdMode:checked, #voiceState:not(:empty)):not(:has(#assistControl.stop))) #holdBar {
+    display: flex; align-items: center; gap: 12px; justify-content: space-between;
+    position: sticky; top: 0; z-index: 4; padding: 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    width: min(100%, 364px); justify-self: center; min-width: 0;
+  }
+  main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
+  main:has([data-side="right"]) #holdBar { justify-self: end; }
+  html:has(#holdMode:checked) { scroll-padding-top: 106px; }
+  #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
+  #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
+  #voiceHelp { margin-top: 8px; line-height: 1.45; }
+  #voiceHelp summary { padding: 11px 4px; cursor: pointer; color: #a6caff; min-height: 46px; }
+  #voiceHelp p { margin: 4px 0 10px; }
+  #voiceState { display: block; color: #a6caff; overflow-wrap: anywhere; }
+  #holdBar:not(.active) #voiceState:not(:empty) + #held { display: none; }
+  html:has(#voiceState:not(:empty)) { scroll-padding-top: 145px; }
+  #voicePanel { margin-top: 10px; border-block: 1px solid var(--line); line-height: 1.45; }
+  #voicePanel summary { cursor: pointer; font-weight: 650; min-height: 48px; padding: 12px 4px; }
+  #voicePanel p { margin: 0 0 10px; }
+  #voicePanel :is(button, input, select) { min-height: 46px; padding: 8px 12px; font-size: 16px; }
+  #voicePanel select { background: var(--panel2); color: var(--text); border: 1px solid #65708a;
+    border-radius: 10px; width: 100%; }
+  #voicePanel .bar { margin-block: 6px 12px; }
+  #voiceToggle { border-color: #719ce7; color: #bed8ff; font-weight: 600; }
+  #voiceToggle[aria-pressed=true] { background: #ffdc9b; color: #10172b; }
+  #voiceNotice { color: #ffdc9b; margin-block: 8px; }
+  #voiceAliases > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: 6px; }
   #standard #holds { max-width: 360px; margin: auto; }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
@@ -180,10 +208,86 @@
   #assistBox:has(.stop) .stop { grid-column: 2; grid-row: 1 / 3; }
   html:has(#assistControl.stop) { scroll-padding-top: 152px; }
   #assistControl.stop { background: #ffdc9b; }
+  #bindings {
+    width: min(560px, 96vw); max-height: 92dvh; padding: 0; color: var(--text);
+    background: var(--panel); border: 1px solid #52627b; border-radius: 16px;
+  }
+  #bindings::backdrop { background: #02050bd9; }
+  #bindings[open] { display: flex; flex-direction: column; }
+  #bindings header, #bindings footer { padding: 12px 16px; }
+  #bindings h2 { margin: 0; font-size: 21px; }
+  #bindings button, #bindings select, #bindings input {
+    min-height: 48px; padding: 6px 10px; font: inherit; border-radius: 10px;
+  }
+  #bindingHead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+  #bindingSide { color:#a6caff; font-size:13px; }
+  main:has([data-side="left"]) #bindings { margin-left: max(2vw, (100vw - 1200px) / 2); }
+  main:has([data-side="right"]) #bindings { margin-right: max(2vw, (100vw - 1200px) / 2); }
+  #bindingRows h3 { margin: 14px 0 4px; font-size:14px; color:#a6caff; }
+  #bindingRows label + label { border-top:1px solid var(--line); }
+  #bindingRows .assigned { border-color: #8bb6ff; background: #203859; }
+  #bindingRows .preset { width:100%; text-align:left; border:1px solid #659fe8; margin:4px 0; padding:12px; }
+  .preset strong, .preset span { display:block; }
+  .preset span, #bindingRows small { display:block; color:#b8c6dc; margin-top:3px; }
+  #bindingRows input { min-width:0; }
+  #bindingRows input[aria-invalid=true] { border-color:var(--warn); }
+  #compact .settings { display:grid; grid-template-columns:1fr 1fr; }
+  #compact .settings button { padding-inline:5px; }
+  #compact #voicePanel { margin-top:0; }
+  #bindings select { width: 100%; color: var(--text); background: var(--panel2); border: 1px solid #65708a; }
+  #bindingRows { overflow: auto; padding: 4px 16px; scroll-padding: 8px; border-block: 1px solid var(--line); }
+  #bindingRows label { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); align-items: center; gap: 8px; padding: 7px 0; }
+  #bindingRows select { min-width: 0; }
+  #bindingRows p { margin: 6px 0 12px; color: #b8c6dc; }
+  #bindings footer, #bindingTabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  #bindingTabs button { flex: 1; padding:6px; }
+  #bindingTabs #pointerTab { flex:1.5; }
+  #bindings button:disabled { opacity:.5; cursor:default; }
+  @media (max-width: 480px) {
+    #bindingTabs { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+    #bindings header, #bindings footer { padding:10px; }
+    #bindingRows { padding-inline:10px; }
+    #bindings #bindingTabs button { min-height:44px; }
+  }
+  #bindingTabs [aria-pressed=true], #saveBindings { color: #10172b; background: #a6caff; font-weight: bold; }
+  #bindingNote { width: 100%; color: #ffdc9b; }
+  #restoreBindings { margin-right: auto; }
+  #compact button.remapped, .remote button.remapped {
+    font-size: 13px; font-weight: 650; color: var(--text); background: #173453;
+    border-color: #71acdc; overflow-wrap: anywhere; padding: 2px;
+  }
+  #compact .directions button.remapped { font-size: 12px; min-width: 0; }
+  .keys { display: flex; flex-wrap: wrap; gap: 8px 14px; color: #b8c6dc; }
+  #screenbox:focus-visible { outline: 3px solid #9ac5ff; }
+  main:has(#screenbox:focus) #useKeys { border-color: var(--ok); color: var(--ok); }
+  #screenbox.mouseBound img { cursor: crosshair; -webkit-user-drag: none; }
+  #bindingStatus:empty, #bindingNote:empty, #mouseHint:empty { display: none; }
+  #mouseHint { margin-top: 8px; color: #a6caff; }
+  #compact button.remapped.down, .remote button.remapped.down { color: var(--bg); background: #a6caff; }
+  @media (max-width: 440px) {
+    #bindings footer { display: grid; grid-template-columns: 1fr 1fr; }
+    #bindingNote, #restoreBindings { grid-column: 1 / -1; margin: 0; }
+    #bindingTabs button { padding: 4px; }
+  }
+  @media (max-height: 500px) and (min-width: 480px) {
+    #bindings header, #bindings footer { padding: 6px 12px; }
+    #bindings h2 { margin-bottom: 4px; font-size: 16px; }
+  }
+  @media (max-height: 300px), (max-height: 440px) and (max-width: 479px) {
+    #bindings[open] { display: block; overflow: auto; }
+    #bindingRows { overflow: visible; }
+  }
 </style>
 </head>
 <body>
 <main>
+  <div id="holdBar">
+    <div>
+      <strong id="voiceState" role="status" aria-atomic="true"></strong>
+      <strong id="held" role="status" aria-atomic="true">Held: none</strong>
+    </div>
+    <button id="releaseHolds" aria-keyshortcuts="Escape">Release all</button>
+  </div>
   <header class="card">
     <div class="cover" id="cover">▶</div>
     <div class="np">
@@ -219,7 +323,33 @@
       <button data-layout="left" aria-pressed="false">Left</button>
       <button data-layout="right" aria-pressed="false">Right</button>
     </div>
+    <div>
+      <button id="editBindings" aria-haspopup="dialog">Remap controls</button>
+      <button id="useKeys">Use hotkeys</button>
+    </div>
   </div>
+  <dialog id="bindings" aria-labelledby="bindingTitle">
+    <header>
+      <div id="bindingHead">
+        <h2 id="bindingTitle">Remap controls</h2>
+        <span id="bindingSide"></span>
+      </div>
+      <div id="bindingTabs" role="group" aria-label="Input to customize">
+        <button id="keyTab" autofocus>Hotkeys</button>
+        <button id="pointerTab">On-screen buttons</button>
+        <button id="mouseTab">Mouse</button>
+        <button id="voiceTab">Voice</button>
+      </div>
+    </header>
+    <div id="bindingRows"></div>
+    <footer>
+      <div id="bindingNote" role="status"></div>
+      <button id="restoreBindings">Reset defaults</button>
+      <button id="cancelBindings">Cancel</button>
+      <button id="saveBindings">Save changes</button>
+    </footer>
+  </dialog>
+  <div id="bindingStatus" role="status"></div>
   <div id="layoutMessage" role="status"></div>
   <section id="assistBox" aria-label="Assist Mode" hidden>
     <strong id="assistTitle"></strong>
@@ -229,13 +359,60 @@
   </section>
   <div class="top" id="top">
     <section class="card">
-      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
+      <div class="screen" id="screenbox" role="group" aria-label="Hotkeys active. Escape releases all controls." tabindex="-1"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
+      <div id="mouseHint"></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
       </div>
+      <details id="voicePanel" hidden>
+        <summary>Voice controls</summary>
+        <p>Connect the remote, then start listening. Say one command at a time.
+          “Press Cross” taps immediately.
+          “Move forward” and “Hold R2” last up to five seconds.</p>
+        <p>“Stop” releases everything and pauses commands. Say “Resume controls”
+          to continue or “Microphone off” to finish. Esc turns off listening and releases all controls.</p>
+        <div class="bar">
+          <button id="voiceToggle" aria-pressed="false">Start listening</button>
+          <button id="voiceInstall" hidden>Download English speech pack</button>
+        </div>
+        <div id="voiceNotice" role="status" aria-atomic="true">On-device recognition · US English · Microphone off</div>
+        <form id="voiceForm">
+          <label for="voiceText">Type or dictate a command (Windows + H)</label>
+          <div class="bar">
+            <input id="voiceText" placeholder="Press right" autocomplete="off" maxlength="80">
+            <button>Run command</button>
+          </div>
+        </form>
+        <details id="voiceSettings">
+          <summary>Commands and custom phrases</summary>
+          <p>Use a button name alone or say “Press”, “Hold” or “Release” before it.
+            Try “Left”, “Hold L1”, “Release L1”, “Move back” or “Look right”.</p>
+          <p>Give a button or direction a phrase like “Jump”. Custom phrases are saved in this browser.</p>
+          <form id="phraseForm">
+            <label for="voiceAction">Controller action</label>
+            <select id="voiceAction"></select>
+            <label for="voicePhrase">New phrase</label>
+            <div class="bar">
+              <input id="voicePhrase" placeholder="Jump" autocomplete="off" maxlength="32" required>
+              <button>Add phrase</button>
+            </div>
+          </form>
+          <div id="phraseNotice" role="status"></div>
+          <div id="voiceAliases"></div>
+        </details>
+      </details>
+      <details id="voiceHelp">
+        <summary>How to ask for Assist by voice</summary>
+        <p>Use a voice assistant connected to this remote through MCP that can read pictures.
+          Direct voice controls above send controller actions separately.</p>
+        <p id="voiceExample">Connect the remote to see which game this version supports.</p>
+        <p>Keep this tab in focus. A second device can take your voice request.
+          Check the title beside the picture, then choose <b>Start Assist</b>.
+          Choose <b>Stop and take over</b> or use a manual control to stop.</p>
+      </details>
     </section>
     <section class="card" id="compact" aria-label="One-handed controls" hidden>
       <div class="cluster">
@@ -256,6 +433,8 @@
       </div>
       <div id="pins"></div>
       <div class="settings">
+        <button id="quickMouse" aria-haspopup="dialog">Set up mouse</button>
+        <button id="quickVoice" aria-haspopup="dialog" hidden>Voice phrases</button>
         <button id="editPins" aria-controls="slots" aria-expanded="false">Edit favorites</button>
         <button id="resetLayout">Reset layout</button>
       </div>
@@ -284,11 +463,9 @@
 
   <section class="card" id="standard">
     <div id="holds">
-      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel"> Click to hold</label>
+      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel holdBar"> Click to hold</label>
       <div id="holdPanel" hidden>
-        <strong id="held" role="status" aria-atomic="true">Held: none</strong>
-        <button id="releaseHolds">Release all</button>
-        <span>Left stick · click again to stop</span>
+        <span>Left stick · click again to stop · Esc releases all holds</span>
         <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
         <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
       </div>
@@ -333,15 +510,13 @@
       <button data-act="disconnect">Disconnect</button>
     </div>
     <p class="msg" id="msg"></p>
-    <div class="keys">
-      Keys: <kbd>←↑→↓</kbd> D-pad · <kbd>Enter</kbd> ✕ · <kbd>Backspace</kbd> ○ · <kbd>T</kbd> △ · <kbd>S</kbd> □ ·
-      <kbd>P</kbd> PS · <kbd>O</kbd> Options · <kbd>C</kbd> Create · <kbd>Q</kbd>/<kbd>E</kbd> L1/R1 · <kbd>1</kbd>/<kbd>3</kbd> L2/R2
-    </div>
+    <div class="keys" id="keyGuide" aria-label="Current hotkeys"></div>
   </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
 let ws, inputSeq, manualKey, assistView, assistPointer;
+let voiceControls;
 function forgetConsent() {
   assistPointer = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
@@ -351,8 +526,19 @@ function manualHeaders() {
 }
 function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
-  if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
+  if (view.phase === "active" && $("bindings").open) {
+    $("bindings").close();
+    $("bindingStatus").textContent = "Editing canceled so you can stop Assist.";
+  }
+  const focused = document.activeElement;
+  if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) {
+    forgetConsent();
+    voiceControls?.end("Assist changed. Voice controls stopped.");
+    inputGeneration++;
+  }
   assistView = view;
+  if (view.title) $("voiceExample").textContent =
+    `On Games, select the tile just left of the installed ${view.title} game. Turn on Live view. Say “Open ${view.title} with Assist Mode.”`;
   $("assistBox").hidden = view.phase === "idle";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
   $("assistStatus").textContent = view.message;
@@ -360,6 +546,13 @@ function renderAssist(view) {
   $("assistControl").textContent = view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
+  // A hidden button drops focus to the page, where Enter means Cross.
+  if (view.phase === "idle" && $("assistBox").contains(focused)) {
+    $("live").focus();
+  } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
+             (view.phase !== "waiting" && focused === $("cancelRequest"))) {
+    $("assistControl").focus();
+  }
 }
 function stopAssist() {
   if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
@@ -373,7 +566,11 @@ $("assistControl").addEventListener("pointercancel", forgetConsent);
 $("assistControl").addEventListener("click", e => {
   if (!assistView || (e.detail && e.pointerId !== assistPointer)) return;
   assistPointer = null;
-  if (assistView?.phase === "ended") { $("assistBox").hidden = true; return; }
+  if (assistView?.phase === "ended") {
+    $("assistBox").hidden = true;
+    $("live").focus();
+    return;
+  }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
   if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
@@ -399,6 +596,7 @@ function connectWs() {
   };
   socket.onclose = () => {
     if (socket !== ws) return;
+    connectionKnown = false;
     clearLocalInputs();
     stopLive("Remote disconnected. Live view is off.");
     if (assistView) $("assistStatus").textContent = "Disconnected. Check the remote before continuing.";
@@ -413,23 +611,94 @@ function send(o) {
   sentSinceReset = o.type !== "release_all";
   ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
 }
-// Keep ordinary presses independent of the separate persistent controls.
-const heldButtons = new Set();
-let movement = null, pendingHold = null, draggingLeft = false;
-function btn(button, action) {
-  if (!heldButtons.has(button)) send({ type: "button", button, action });
+// Inputs resolve to controller actions, never to arbitrary server requests.
+// A source owns its own press until release, including across simultaneous inputs.
+const buttons = Object.freeze({
+  UP:"D-pad up", DOWN:"D-pad down", LEFT:"D-pad left", RIGHT:"D-pad right",
+  CROSS:"Cross", CIRCLE:"Circle", TRIANGLE:"Triangle", SQUARE:"Square",
+  L1:"L1", R1:"R1", L2:"L2", R2:"R2", L3:"L3", R3:"R3",
+  OPTIONS:"Options", SHARE:"Create", TOUCHPAD:"Touchpad", PS:"PS"
+});
+const directions = {Up:[0,-1], Down:[0,1], Left:[-1,0], Right:[1,0]};
+const stickActions = new Map();
+for (const stick of ["left", "right"]) {
+  for (const [direction, [x,y]] of Object.entries(directions)) {
+    stickActions.set((stick + "_" + direction).toUpperCase(), {
+      stick, x, y, label: (stick === "left" ? "Left" : "Right") + " stick " + direction.toLowerCase()
+    });
+  }
 }
+const activeControls = new Map();
+const draggingSticks = new Set();
+let inputGeneration = 0;
+// Capture before starting an asynchronous input (for example, voice recognition).
+// Never let a delayed result cross a reset, editor, layout or connection change.
+function createControlSource(voiceSession) {
+  const generation = inputGeneration, socket = ws, token = Symbol();
+  const ready = canSend() && !$("bindings").open;
+  return (id, phase) => ready && (generation === inputGeneration || phase === "release") && socket === ws &&
+    dispatchControl(id, phase, token, voiceSession);
+}
+function updateStick(stick, initiating, voiceSession) {
+  let x = 0, y = 0, active = false;
+  for (const id of new Set(activeControls.values())) {
+    const dir = stickActions.get(id);
+    if (dir?.stick !== stick) continue;
+    active = true;
+    x += dir.x;
+    y += dir.y;
+  }
+  const scale = Math.max(1, Math.hypot(x,y));
+  x /= scale;
+  y /= scale;
+  const knob = document.querySelector('[data-stick="' + stick + '"] .knob');
+  knob.style.transform = active ? "translate(" + x * 38 + "px," + y * 38 + "px)" : "";
+  // Letting go of one key can leave another direction held. A release
+  // updates the existing run only, even when the vector remains nonzero.
+  const phase = !active ? "end" : initiating ? "start" : "move";
+  send({type:"stick", stick, phase, x, y, voice_session:initiating ? voiceSession : undefined});
+}
+function dispatchControl(id, phase, source, voiceSession) {
+  if (id === "RELEASE_ALL" && phase === "tap") {
+    releaseLocalInputs(true);
+    return true;
+  }
+  const dir = stickActions.get(id);
+  if (typeof id !== "string" || (!dir && !Object.hasOwn(buttons, id)) || !source || !canSend() || $("bindings").open) return false;
+  if (dir && draggingSticks.has(dir.stick)) return false;
+  const wasDown = [...activeControls.values()].includes(id);
+  if (phase === "tap") {
+    if (dir || wasDown) return false;
+    send({type:"button", button:id, action:"tap", voice_session:voiceSession});
+    return true;
+  }
+  if (phase === "press" && !activeControls.has(source)) activeControls.set(source, id);
+  else if (phase === "release" && activeControls.get(source) === id) activeControls.delete(source);
+  else return false;
+  const down = [...activeControls.values()].includes(id);
+  if (wasDown === down && !dir) return true;
+  if (dir) updateStick(dir.stick, phase === "press", voiceSession);
+  else {
+    send({type:"button", button:id, action:phase, voice_session:down ? voiceSession : undefined});
+    for (const el of document.querySelectorAll('[data-action="' + id + '"]')) el.classList.toggle("down", down);
+  }
+  return true;
+}
+
+const heldButtons = new Set();
+let movement = null, pendingHold = null;
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
+  $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
   }
 }
-function holdControl(group, name, axes) {
+function holdControl(group, name, isMove = false) {
   const el = document.createElement("button");
   el.dataset.hold = name;
-  el.textContent = (axes ? "Move " : "Hold ") + name;
+  el.textContent = (isMove ? "Move " : "Hold ") + name;
   el.addEventListener("pointerdown", e => {
     pendingHold = canSend() && e.button === 0 ? el : null;
   });
@@ -438,23 +707,23 @@ function holdControl(group, name, axes) {
     if (e.detail && pendingHold !== el) return;
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
-    if (axes) {
-      if (draggingLeft) return;
+    if (isMove) {
+      if (draggingSticks.has("left")) return;
+      // Replace a latched direction in one frame, without an intermediate stop.
+      const id = "LEFT_" + name.toUpperCase();
+      if (movement && movement !== name) activeControls.delete("fixedMove");
       movement = movement === name ? null : name;
-      const [x, y] = movement ? axes : [0, 0];
-      send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
+      dispatchControl(id, movement ? "press" : "release", "fixedMove");
     } else {
       const down = !heldButtons.delete(name);
       if (down) heldButtons.add(name);
-      send({type: "button", button: name, action: down ? "press" : "release"});
+      dispatchControl(name, down ? "press" : "release", el);
     }
     showHolds();
   });
   $(group).append(el);
 }
-for (const [name, axes] of Object.entries({Up: [0,-1], Down: [0,1], Left: [-1,0], Right: [1,0]})) {
-  holdControl("moves", name, axes);
-}
+for (const name of Object.keys(directions)) holdControl("moves", name, true);
 for (const name of ["L1", "R1", "L2", "R2"]) holdControl("shoulders", name);
 showHolds();
 $("holdMode").addEventListener("change", () => {
@@ -462,7 +731,7 @@ $("holdMode").addEventListener("change", () => {
   $("holdPanel").hidden = !$("holdMode").checked;
   saveLayout();
 });
-$("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
+$("releaseHolds").addEventListener("click", () => dispatchControl("RELEASE_ALL", "tap"));
 
 // Invalidate old pointer moves and keyups as well as clearing the display.
 const activePointers = new Map();
@@ -470,7 +739,10 @@ const pressedKeys = new Map();
 let pendingSpace = null;
 function clearLocalInputs() {
   forgetConsent();
-  draggingLeft = false;
+  voiceControls?.reset();
+  inputGeneration++;
+  draggingSticks.clear();
+  activeControls.clear();
   pendingSpace = null;
   sentSinceReset = false;
   pendingHold = null;
@@ -488,7 +760,11 @@ function releaseLocalInputs(force = false) {
   pendingHold = null;
   pendingSpace = null;
   // Even a completed click can still be queued during connection startup.
-  if (!force && !sentSinceReset && !activePointers.size && !pressedKeys.size) return;
+  if (!force && !sentSinceReset && !activePointers.size && !pressedKeys.size) {
+    voiceControls?.reset();
+    inputGeneration++;
+    return;
+  }
   clearLocalInputs();
   send({ type: "release_all" });
 }
@@ -499,55 +775,299 @@ window.addEventListener("pagehide", leavePage);
 document.addEventListener("visibilitychange", () => { if (document.hidden) leavePage(); });
 
 function bindButton(el) {
-  const b = el.dataset.b;
+  el.dataset.action = el.dataset.b;
   const up = (e) => {
     if (activePointers.get(up) !== e.pointerId) return;
     activePointers.delete(up);
-    el.classList.remove("down");
-    btn(b, "release");
+    dispatchControl(el.dataset.action, "release", el);
   };
   el.addEventListener("pointerdown", (e) => {
     if (!canSend() || e.button !== 0 || activePointers.has(up)) return;
     e.preventDefault();
     activePointers.set(up, e.pointerId);
-    el.classList.add("down");
-    btn(b, "press");
+    dispatchControl(el.dataset.action, "press", el);
   });
   el.addEventListener("pointerup", up); el.addEventListener("pointerleave", up); el.addEventListener("pointercancel", up);
   el.addEventListener("click", (e) => {
     if (e.detail !== 0 || !canSend()) return;
-    btn(b, "tap");
+    dispatchControl(el.dataset.action, "tap", el);
   });
 }
 document.querySelectorAll("[data-b]").forEach(bindButton);
 
-const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
-  t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
-const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
+// Store the action IDs, not labels or events. Mappings are independent of the layout.
+const bindingKey = "ps5-remote-bindings-v1";
+const keyNames = new Map([
+  ["", "Unassigned"], [" ", "Space"], ["Enter","Enter"], ["Backspace","Backspace"],
+  ["ArrowUp","↑ Up"], ["ArrowDown","↓ Down"], ["ArrowLeft","← Left"], ["ArrowRight","→ Right"],
+  ...Array.from("abcdefghijklmnopqrstuvwxyz0123456789,./;'-=[]", key => [key, key.toUpperCase()])
+]);
+const actionLabels = {...buttons, RELEASE_ALL:"Release all"};
+for (const [id, dir] of stickActions) actionLabels[id] = dir.label;
+function defaultBindings() {
+  const keys = Object.fromEntries(Object.keys(actionLabels).map(id => [id, ""]));
+  Object.assign(keys, {
+    UP:"ArrowUp", DOWN:"ArrowDown", LEFT:"ArrowLeft", RIGHT:"ArrowRight",
+    CROSS:"Enter", CIRCLE:"Backspace", TRIANGLE:"t", SQUARE:"s", PS:"p",
+    OPTIONS:"o", SHARE:"c", L1:"q", R1:"e", L2:"1", R2:"3"
+  });
+  return {keys, pointer:Object.fromEntries(Object.keys(buttons).map(id => [id,id])),
+          mouse:{primary:"", middle:"", secondary:""}};
+}
+function loadBindings() {
+  const result = defaultBindings();
+  try {
+    const saved = JSON.parse(localStorage.getItem(bindingKey));
+    if (!saved) return result;
+    for (const group of Object.keys(result)) {
+      const seen = new Set(), choices = bindingChoices(group);
+      for (const id of Object.keys(result[group])) {
+        const value = saved[group][id];
+        if (typeof value !== "string" || seen.has(value) || !choices.has(value)) throw Error();
+        if (value) seen.add(value);
+        result[group][id] = value;
+      }
+    }
+    return result;
+  } catch {
+    $("bindingStatus").textContent = "Saved controls unavailable. Using defaults.";
+    return defaultBindings();
+  }
+}
+const hotkeys = new Map();
+const positions = Array.from(document.querySelectorAll("[data-b]"), el => ({
+  el, original: Array.from(el.childNodes), label: el.getAttribute("aria-label"), title: el.title
+}));
+const symbols = {UP:"▲", LEFT:"◀", RIGHT:"▶", DOWN:"▼", CROSS:"✕", CIRCLE:"○", TRIANGLE:"△", SQUARE:"□",
+                 TOUCHPAD:"Touch pad", OPTIONS:"☰"};
+const mouseLabels = {primary:"Left click", middle:"Middle click", secondary:"Right click"};
+function bindingChoices(group) {
+  if (group === "keys") return keyNames;
+  const items = new Map(Object.entries(buttons));
+  if (group === "mouse") return new Map([["", "Unassigned"], ...items, ["RELEASE_ALL","Release all"]]);
+  return items;
+}
+let bindings = loadBindings(), draft;
+function applyBindings() {
+  hotkeys.clear();
+  $("keyGuide").replaceChildren();
+  function hint(key, label) {
+    const item = document.createElement("span"), keycap = document.createElement("kbd");
+    keycap.textContent = key;
+    item.append(keycap, " " + label);
+    $("keyGuide").append(item);
+  }
+  hint("Esc", "Release all");
+  const mouseHints = [];
+  for (const [slot,id] of Object.entries(bindings.mouse)) {
+    if (id) mouseHints.push(mouseLabels[slot] + " → " + actionLabels[id]);
+  }
+  $("screenbox").classList.toggle("mouseBound", mouseHints.length > 0);
+  $("mouseHint").textContent = mouseHints.length ? "On the picture · " + mouseHints.join(" · ") : "";
+  for (const [id,key] of Object.entries(bindings.keys)) {
+    if (!key) continue;
+    hotkeys.set(key, id);
+    hint(keyNames.get(key), actionLabels[id]);
+  }
+  for (const {el,original,label,title} of positions) {
+    const slot = el.dataset.b, id = bindings.pointer[slot];
+    el.dataset.action = id;
+    el.classList.toggle("remapped", id !== slot);
+    if (slot === id) {
+      el.replaceChildren(...original);
+      if (label) el.setAttribute("aria-label", label);
+      else el.removeAttribute("aria-label");
+      el.title = title;
+    } else {
+      el.textContent = symbols[id] || buttons[id];
+      el.setAttribute("aria-label", buttons[id]);
+      el.title = buttons[id] + " (originally " + buttons[slot] + ")";
+    }
+  }
+}
+applyBindings();
+function editBindings(group) {
+  const keyboard = group === "keys";
+  const mouse = group === "mouse";
+  const labels = mouse ? mouseLabels : actionLabels;
+  $("keyTab").setAttribute("aria-pressed", String(keyboard));
+  $("pointerTab").setAttribute("aria-pressed", String(group === "pointer"));
+  $("mouseTab").setAttribute("aria-pressed", String(mouse));
+  $("voiceTab").setAttribute("aria-pressed", String(group === "voice"));
+  $("restoreBindings").textContent = group === "voice" ? "Reset phrases" : "Reset defaults";
+  $("bindingNote").textContent = "";
+  const rows = $("bindingRows");
+  const help = document.createElement("p");
+  help.textContent = mouse ?
+    "Clicks work on the live picture. Move off the picture to release." : keyboard ?
+    "Choose a key to press or hold. Esc always releases all." :
+    "Choose the action for each original button. Favorites stay independent.";
+  help.textContent += " Reusing an assignment swaps the two rows.";
+  rows.replaceChildren(help);
+  rows.scrollTop = 0;
+  if (group === "voice") {
+    voiceControls.editPhrases(rows, draft.phrases);
+    return;
+  }
+  if (mouse) {
+    const preset = document.createElement("button");
+    preset.className = "preset";
+    preset.innerHTML = "<strong>Use one-handed mouse preset</strong><span>Left → Cross · Right → Circle · Middle releases all</span>";
+    preset.onclick = () => {
+      draft.mouse = {primary:"CROSS", middle:"RELEASE_ALL", secondary:"CIRCLE"};
+      editBindings("mouse");
+      $("bindingNote").textContent = "Mouse preset ready. Save to apply.";
+      $("bindingRows").querySelector(".preset").focus();
+    };
+    rows.append(preset);
+  }
+  const defaults = defaultBindings()[group];
+  const headings = {UP:"D-pad", CROSS:"Face buttons", L1:"Shoulders and sticks", OPTIONS:"Other buttons",
+    RELEASE_ALL:"Safety", LEFT_UP:"Left stick", RIGHT_UP:"Right stick", primary:"Mouse clicks"};
+  const choices = bindingChoices(group);
+  const fields = new Map();
+  for (const [id,value] of Object.entries(draft[group])) {
+    if (headings[id]) {
+      const heading = document.createElement("h3");
+      heading.textContent = headings[id];
+      rows.append(heading);
+    }
+    const label = document.createElement("label"), field = document.createElement("select");
+    label.append(labels[id], field);
+    for (const [key,text] of choices) field.add(new Option(text, key));
+    field.value = value;
+    field.classList.toggle("assigned",value !== defaults[id]);
+    // Arrowing through a closed native select previews several options. Only
+    // the final choice may displace a binding, not every row passed on the way.
+    let before;
+    field.addEventListener("focus", () => { before = {...draft[group]}; });
+    field.addEventListener("blur", () => { before = null; });
+    field.addEventListener("change", () => {
+      const next = field.value;
+      const current = before ? {...before} : draft[group];
+      draft[group] = current;
+      const other = next && Object.keys(current).find(key => key !== id && current[key] === next);
+      if (other) {
+        current[other] = current[id];
+      }
+      current[id] = next;
+      for (const [row,select] of fields) {
+        select.value = current[row];
+        select.classList.toggle("assigned",current[row] !== defaults[row]);
+      }
+      $("bindingNote").textContent = labels[id] + " → " + choices.get(next) +
+        (other ? " · " + labels[other] + " → " + choices.get(current[other]) : "");
+    });
+    fields.set(id, field);
+    rows.append(label);
+  }
+}
+function openBindings(group) {
+  if (assistView?.phase === "active") {
+    $("bindingStatus").textContent = "Stop Assist before remapping controls.";
+    $("assistControl").focus();
+    return;
+  }
+  releaseLocalInputs();
+  draft = structuredClone(bindings);
+  draft.phrases = voiceControls?.draftPhrases();
+  $("bindingSide").textContent = {left:"Left hand", right:"Right hand"}[$("top").dataset.side] || "Standard";
+  $("voiceTab").disabled = !voiceControls;
+  editBindings(group);
+  $("bindings").showModal();
+  $("bindingTabs").querySelector('[aria-pressed="true"]').focus();
+}
+$("editBindings").onclick = () => openBindings("keys");
+$("quickMouse").onclick = () => openBindings("mouse");
+$("quickVoice").onclick = () => openBindings("voice");
+$("voiceTab").onclick = () => editBindings("voice");
+$("keyTab").onclick = () => editBindings("keys");
+$("pointerTab").onclick = () => editBindings("pointer");
+$("mouseTab").onclick = () => editBindings("mouse");
+$("restoreBindings").onclick = () => {
+  if ($("voiceTab").getAttribute("aria-pressed") === "true") {
+    draft.phrases = new Map();
+    editBindings("voice");
+    $("bindingNote").textContent = "Custom phrases cleared. Save to apply or cancel to keep them.";
+    return;
+  }
+  const phrases = draft.phrases;
+  draft = defaultBindings();
+  draft.phrases = phrases;
+  editBindings("keys");
+  $("bindingNote").textContent = "Defaults for keys and buttons ready. Save to apply.";
+};
+$("cancelBindings").onclick = () => $("bindings").close();
+$("saveBindings").onclick = () => {
+  if (voiceControls && !voiceControls.commitPhrases(draft.phrases)) return;
+  delete draft.phrases;
+  bindings = draft;
+  applyBindings();
+  $("bindings").close();
+  try {
+    localStorage.setItem(bindingKey, JSON.stringify(bindings));
+    $("bindingStatus").textContent = "Saved in this browser. Choose Use hotkeys to play.";
+  } catch {
+    $("bindingStatus").textContent = "Controls applied for this page only. Browser storage unavailable.";
+  }
+};
+$("useKeys").onclick = () => $("screenbox").focus();
+$("screenbox").onfocus = () => { $("useKeys").textContent = "Hotkeys active"; };
+$("screenbox").onblur = () => { $("useKeys").textContent = "Use hotkeys"; };
+
+// Mouse events distinguish a second button pressed during a chord. Bind only
+// the live image so normal clicks, menus and scrolling elsewhere are untouched.
+const mouseSlots = ["primary", "middle", "secondary"];
+function mouseAction(e) {
+  if (!$("live").checked || !$("screen").hasAttribute("src") || e.sourceCapabilities?.firesTouchEvents) return;
+  return bindings.mouse[mouseSlots[e.button]];
+}
+$("screen").addEventListener("mousedown", e => {
+  const id = mouseAction(e);
+  if (!id) return;
+  e.preventDefault();
+  dispatchControl(id, id === "RELEASE_ALL" ? "tap" : "press", mouseSlots[e.button]);
+});
+function releaseMouse(slot) {
+  const id = activeControls.get(slot);
+  if (id) dispatchControl(id, "release", slot);
+}
+$("screen").addEventListener("mouseup", e => releaseMouse(mouseSlots[e.button]));
+for (const event of ["mouseleave", "pointercancel"]) {
+  $("screen").addEventListener(event, () => mouseSlots.forEach(releaseMouse));
+}
+for (const event of ["contextmenu","auxclick"]) {
+  $("screen").addEventListener(event, e => { if (mouseAction(e)) e.preventDefault(); });
+}
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.isComposing && !$("bindings").open) {
+    releaseLocalInputs();
+    return;
+  }
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
     return;
   }
-  if (!canSend() || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-  const b = keyFor(e); if (!b) return;
+  if (!canSend() || $("bindings").open || (e.target !== document.body && e.target !== $("screenbox")) ||
+      e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+  const id = hotkeys.get(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  if (!id) return;
   e.preventDefault(); if (e.repeat) return;
-  pressedKeys.set(e.code || e.key, b);
-  document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.add("down"));
-  btn(b, "press");
+  const code = e.code || e.key;
+  if (id === "RELEASE_ALL") return dispatchControl(id, "tap");
+  if (dispatchControl(id, "press", code)) pressedKeys.set(code, id);
 });
 function releaseKey(code) {
-  const b = pressedKeys.get(code);
-  if (!b) return;
+  const id = pressedKeys.get(code);
+  if (!id) return;
   pressedKeys.delete(code);
-  document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.remove("down"));
-  btn(b, "release");
+  dispatchControl(id, "release", code);
 }
 document.addEventListener("keyup", (e) => {
   if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
@@ -601,6 +1121,8 @@ function showLayout(side) {
   $("compact").hidden = standard;
   if (standard) $("standard").prepend($("holds"));
   else $("pins").after($("holds"));
+  if (standard) $("voiceHelp").before($("voicePanel"));
+  else $("holds").after($("voicePanel"));
   $("standard").hidden = $("standardHome").hidden = !standard;
   for (const el of layouts) el.setAttribute("aria-pressed", String(el.dataset.layout === side));
   editPins(false);
@@ -658,7 +1180,7 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
   const end = (e) => {
     if (activePointers.get(end) !== e.pointerId) return;
     activePointers.delete(end);
-    if (which === "left") draggingLeft = false;
+    draggingSticks.delete(which);
     knob.style.transform = "";
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
   };
@@ -669,7 +1191,11 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
       movement = null;
       showHolds();
     }
-    if (which === "left") draggingLeft = true;
+    voiceControls?.releaseStick(which);
+    for (const [source, id] of activeControls) {
+      if (stickActions.get(id)?.stick === which) activeControls.delete(source);
+    }
+    draggingSticks.add(which);
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
     move(e);
@@ -711,8 +1237,11 @@ $("linkbtn").addEventListener("click", async () => {
   $("setupmsg").textContent = r.ok ? "Linked. The remote is ready." : r.error;
 });
 
-let lastState = null, stateVersion = 0;
+let lastState = null, stateVersion = 0, connectionKnown = false;
 function render(s) {
+  if (lastState?.voice_session !== s.voice_session) voiceControls?.end("Session changed. Start listening again.");
+  connectionKnown = true;
+  if (!s.connected) voiceControls?.end("Remote disconnected. Voice controls stopped.");
   lastState = s;
   renderAssist(s.assist);
   $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
@@ -744,6 +1273,8 @@ async function tick() {
     render(state);
   } catch {
     if (version === stateVersion && socket === ws) {
+      connectionKnown = false;
+      voiceControls?.end("Connection unknown. Voice controls stopped.");
       stopLive("Connection unknown. Live view is off.");
       $("link").textContent = "Connection unknown";
       $("link").className = "pill warn";
@@ -755,6 +1286,7 @@ async function tick() {
 // picture after Disconnect, socket loss or a new Live view activation.
 let liveTimer, expiry, liveRequest;
 function hidePicture(message) {
+  mouseSlots.forEach(releaseMouse);
   const img = $("screen");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
   img.removeAttribute("src");
@@ -863,5 +1395,6 @@ $("libbtn").addEventListener("click", () => psnSearch("library"));
 $("storebtn").addEventListener("click", () => psnSearch("store"));
 $("psnq").addEventListener("keydown", (e) => { if (e.key === "Enter") psnSearch("store"); });
 </script>
+<script src="/voice.js"></script>
 </body>
 </html>
