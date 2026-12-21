@@ -7,6 +7,7 @@ session, so the agent and the browser remote share one connection.
 from __future__ import annotations
 
 import base64
+import json
 import os
 import time
 from typing import Literal
@@ -23,6 +24,9 @@ SETTLE_S = 0.9
 
 INSTRUCTIONS = """\
 These tools see and drive the user's PS5 over Remote Play, and query their PlayStation Network account.
+
+For an Assist Mode request use only ps5_assist. The player must start it. Never send fallback actions \
+or use the general tools for this task. Stop on any uncertainty or after launch.
 
 Work in small steps: look, act with one to four presses, look at the returned screenshot, repeat. The \
 screen is the only ground truth for what is selected. Report what you see rather than assuming a press worked.
@@ -86,8 +90,10 @@ class RemoteDown(ToolError):
 
 def _req(method: str, path: str, **kw) -> requests.Response:
     timeout = kw.pop("timeout", 45)
+    assist_id = kw.pop("assist_id", None)
+    headers = HEADERS if assist_id is None else {**HEADERS, "X-Assist-Id": assist_id}
     try:
-        return requests.request(method, BASE + path, headers=HEADERS, timeout=timeout, **kw)
+        return requests.request(method, BASE + path, headers=headers, timeout=timeout, **kw)
     # Timeout first: ConnectTimeout is also a ConnectionError, but it means slow, not stopped.
     except requests.Timeout as err:
         raise RemoteDown(
@@ -124,17 +130,22 @@ def _status_line(s: dict) -> str:
     return " | ".join(parts)
 
 
-def _look(width: int = 1280, enhance: bool = False, zoom: list[float] | None = None) -> list:
+def _look(width: int = 1280, enhance: bool = False, zoom: list[float] | None = None,
+          *, assist_id: str | None = None, connect: bool = False) -> list:
     params = {"w": width}
+    if not connect:
+        params["live"] = "1"  # A delayed follow-up must never reverse Disconnect.
     if enhance:
         params["enhance"] = "1"
     if zoom and len(zoom) == 4:
         params["crop"] = ",".join(str(v) for v in zoom)
-    r = _req("GET", "/api/screen.jpg", params=params)
-    state = _json("GET", "/api/state")
+    r = _req("GET", "/api/screen.jpg", params=params, assist_id=assist_id)
+    state = _json("GET", "/api/state", assist_id=assist_id)
     if r.status_code != 200 or r.headers.get("content-type") != "image/jpeg":
         err = r.json().get("error") if r.headers.get("content-type", "").startswith("application/json") else r.text[:200]
         return [f"No screenshot: {err}\n{_status_line(state)}"]
+    if not state.get("connected") or state.get("protected_content") or state.get("ok") is False:
+        return ["No screenshot: disconnected, protected or canceled. Request a fresh picture."]
     return [Image(data=r.content, format="jpeg"), _status_line(state)]
 
 
@@ -162,7 +173,33 @@ def ps5_look(width: int = 1280, enhance: bool = False, zoom: list[float] | None 
         enhance: Stretch contrast and lift shadows. Use for dark game scenes.
         zoom: Crop to [x, y, w, h] as fractions of the screen, scaled up to width. Example: [0.75, 0, 0.25, 0.2] for the top-right HUD.
     """
-    return _look(max(480, min(1920, width)), enhance, zoom)
+    return _look(max(480, min(1920, width)), enhance, zoom, connect=True)
+
+
+@mcp.tool(annotations=INPUT)
+def ps5_assist(title: str = "", session: str = "", frame: str = "",
+               observation: str = "", observed_title: str = "") -> list:
+    """Open Terraria via the browser player's Start Assist. Never use another tool for this task.
+
+    First pass title="Terraria" only. Tell the player to start in the browser. Keep the
+    returned session for every later call. Call with session alone after Start to get
+    the first picture. Read each returned image before sending session, its single-use
+    frame, exact observed_title and one observation within 8 seconds:
+    games_right ONLY on Games with the unique requested installed tile one to the
+    right of focus, play_game ONLY for that selected game with Play Game available,
+    running ONLY on unmistakable launch of that title. Otherwise send unknown.
+    Never confirm store, account, terms, downloads, dialogs or uncertain images.
+    Stop at ended or error. Do not retry, navigate manually or send gameplay.
+    """
+    result = _json("POST", "/api/assist", json={
+        "title": title, "session": session, "frame": frame, "observation": observation,
+        "observed_title": observed_title,
+    })
+    picture = result.pop("jpeg_b64", None)
+    out = [json.dumps(result)]
+    if result.get("ok") and picture:
+        out.append(Image(data=base64.b64decode(picture), format="jpeg"))
+    return out
 
 
 @mcp.tool(annotations=INPUT)
@@ -188,11 +225,14 @@ def ps5_play(steps: list[Step], frames: int = 4, enhance: bool = False, width: i
     }, timeout=total / 1000 + 60)
     if not res.get("ok"):
         return [f"Play failed: {res.get('error')}"]
+    state = _json("GET", "/api/state")
+    if not state.get("connected") or state.get("protected_content"):
+        return ["No frames: disconnected or protected. Request a fresh picture."]
     out: list = []
     for f in res["frames"]:
         out.append(f"t={f['t']}s")
         out.append(Image(data=base64.b64decode(f["jpeg_b64"]), format="jpeg"))
-    out.append(_status_line(_json("GET", "/api/state")))
+    out.append(_status_line(state))
     return out
 
 
@@ -202,6 +242,7 @@ def ps5_press(
     hold_ms: int = 100,
     gap_ms: int = 300,
     look: bool = True,
+    assist_id: str | None = None,
 ) -> list:
     """Press controller buttons in order, then return a screenshot of the result.
 
@@ -210,14 +251,16 @@ def ps5_press(
         hold_ms: How long each button is held. Hold PS for 1200 to open Home.
         gap_ms: Pause between presses. Raise it to 800 or more when each press loads a new page.
         look: Return a screenshot after the presses settle.
+        assist_id: Legacy press hook only. Use ps5_assist for Assist Mode. Never retry without the ID.
     """
-    res = _json("POST", "/api/press", json={"buttons": buttons, "hold_ms": hold_ms, "gap_ms": gap_ms}, timeout=120)
+    res = _json("POST", "/api/press", json={"buttons": buttons, "hold_ms": hold_ms, "gap_ms": gap_ms},
+                timeout=120, assist_id=assist_id)
     if not res.get("ok"):
         return [f"Press failed: {res.get('error')}"]
     if not look:
         return [f"Pressed {' '.join(buttons)}"]
     time.sleep(SETTLE_S)
-    return _look()
+    return _look(assist_id=assist_id)
 
 
 @mcp.tool(annotations=INPUT)

@@ -22,11 +22,12 @@ import mcp_server  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError  # noqa: E402
 
 JPEG = b"\xff\xd8\xff\xe0fake-jpeg"
-STATE = {"power": "on", "app": "Terraria", "linked": True}
+STATE = {"power": "on", "app": "Terraria", "linked": True, "connected": True}
 
 # Expected hints per tool: readOnly, destructive, idempotent, openWorld.
 EXPECTED_HINTS = {
     "ps5_look": (True, False, True, True),
+    "ps5_assist": (False, True, False, True),
     "ps5_play": (False, True, False, True),
     "ps5_press": (False, True, False, True),
     "ps5_type": (False, True, False, True),
@@ -106,7 +107,7 @@ class ToolListTest(unittest.TestCase):
     def tools(self):
         return {t.name: t for t in asyncio.run(mcp_server.mcp.list_tools())}
 
-    def test_server_lists_exactly_the_nine_tools(self):
+    def test_server_lists_exactly_the_ten_tools(self):
         self.assertEqual(set(self.tools()), set(EXPECTED_HINTS))
 
     def test_every_tool_sets_all_four_hints_as_booleans(self):
@@ -122,6 +123,24 @@ class ToolListTest(unittest.TestCase):
             with self.subTest(tool=name):
                 hints = tool.model_dump(by_alias=True)["annotations"]
                 self.assertEqual(tuple(hints[k] for k in HINT_KEYS), EXPECTED_HINTS[name])
+
+
+class AssistToolTest(ToolTestCase):
+    def test_assist_observations_and_single_use_picture(self):
+        fake = self.remote({("POST", "/api/assist"): FakeResponse(200, {
+            "ok": True, "frame": "next", "jpeg_b64": base64.b64encode(JPEG).decode()})})
+        args = dict(session="test", frame="old", observation="games_right", observed_title="Terraria")
+        result = call("ps5_assist", args)
+        self.assertEqual(kinds(result), ["text", "image"])
+        self.assertEqual(fake.calls[0]["json"], {"title": "", **args})
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_denied_assist_never_retries_or_returns_image(self):
+        fake = self.remote({("POST", "/api/assist"): FakeResponse(200, {
+            "ok": False, "message": "expired", "jpeg_b64": base64.b64encode(JPEG).decode()})})
+        result = call("ps5_assist", {"session": "expired"})
+        self.assertEqual(kinds(result), ["text"])
+        self.assertEqual(len(fake.calls), 1)
 
 
 class Ps5LookTest(ToolTestCase):
@@ -170,6 +189,13 @@ class Ps5LookTest(ToolTestCase):
 
 
 class Ps5PlayTest(ToolTestCase):
+    def test_disconnected_state_discards_play_and_look_images(self):
+        frame = {"t": 0.5, "jpeg_b64": base64.b64encode(JPEG).decode()}
+        self.remote({("POST", "/api/play"): FakeResponse(200, {"ok": True, "frames": [frame]}),
+                     ("GET", "/api/state"): FakeResponse(200, {"connected": False})})
+        self.assertEqual(kinds(call("ps5_play", {"steps": [{"ms": 10}]})), ["text"])
+        self.assertEqual(kinds(call("ps5_look")), ["text"])
+
     def test_ps5_play_sends_steps_and_returns_frames(self):
         frame = {"t": 0.5, "jpeg_b64": base64.b64encode(JPEG).decode()}
         fake = self.remote({("POST", "/api/play"): FakeResponse(200, {"ok": True, "frames": [frame, frame]})})
@@ -194,6 +220,24 @@ class Ps5PlayTest(ToolTestCase):
 
 
 class Ps5PressTest(ToolTestCase):
+    def test_assist_followup_keeps_id_and_discards_frame_if_stopped(self):
+        fake = self.remote({("POST", "/api/press"): FakeResponse(200, {"ok": True}),
+                            ("GET", "/api/state"): FakeResponse(409, {"ok": False})})
+        result = call("ps5_press", {"buttons": ["RIGHT"], "assist_id": "old-run"})
+        self.assertEqual(kinds(result), ["text"])
+        self.assertIn("No screenshot", texts(result)[0])
+        self.assertEqual([r["headers"].get("X-Assist-Id") for r in fake.calls], ["old-run"] * 3)
+        self.assertEqual(fake.sent("GET", "/api/screen.jpg")[0]["params"]["live"], "1")
+
+    def test_assist_id_is_scoped_to_one_press_and_never_retried(self):
+        fake = self.remote({("POST", "/api/press"): FakeResponse(409, {"ok": False, "error": "stale"})})
+        result = call("ps5_press", {"buttons": ["RIGHT"], "assist_id": "old-run"})
+        self.assertEqual(texts(result), ["Press failed: stale"])
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(fake.calls[0]["headers"]["X-Assist-Id"], "old-run")
+        call("ps5_press", {"buttons": ["LEFT"], "look": False})
+        self.assertNotIn("X-Assist-Id", fake.calls[1]["headers"])
+
     def test_ps5_press_sends_buttons_and_looks(self):
         fake = self.remote({("POST", "/api/press"): FakeResponse(200, {"ok": True})})
         result = call("ps5_press", {"buttons": ["DOWN", "CROSS"], "gap_ms": 800})

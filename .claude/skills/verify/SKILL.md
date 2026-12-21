@@ -73,7 +73,7 @@ needs this list. Hand it to Jeff with the `manual-acceptance` skill.
 2. On the page: the live view shows the PS5 screen, a D-pad press moves focus,
    typing into a selected text field reaches the PS5 keyboard, and Home works.
 3. With the server running: `.venv\Scripts\python.exe tools\check_mcp.py`
-   lists 9 tools, `ps5_look` returns `['image', 'text']`, and `psn_library`
+   lists 10 tools, `ps5_look` returns `['image', 'text']`, and `psn_library`
    returns games.
 4. With the server stopped: `.venv\Scripts\python.exe tools\test_native.py`
    prints `connected: True` and writes `native\build\shot1.jpg` and

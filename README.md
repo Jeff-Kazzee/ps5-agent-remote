@@ -32,11 +32,12 @@ These prompts come from the [agent guide](docs/03-agents.md):
 
 ## Tools
 
-Nine MCP tools, defined in [`mcp_server.py`](mcp_server.py).
+Ten MCP tools, defined in [`mcp_server.py`](mcp_server.py).
 
 | Tool | What it does | Access |
 | --- | --- | --- |
 | `ps5_look` | Returns a screenshot and a status line. Options enhance dark scenes and zoom into a HUD. | Read |
+| `ps5_assist` | [Player-started Terraria launch](docs/03-agents.md#assist-mode) from one Games position | Bounded console input |
 | `ps5_press` | Presses buttons in order, then returns a screenshot. | Console input |
 | `ps5_play` | Runs timed stick, button and trigger states on the server clock, and returns frames captured during the run. | Console input |
 | `ps5_type` | Types into the PS5 keyboard. A text field must be selected first. | Console input |
@@ -116,7 +117,7 @@ Known limits:
 - It runs one Remote Play session at a time. The official app or chiaki-ng disconnects this one.
 - Consoles with a user login passcode are not supported yet.
 - The PIN linking step with the native library has not been tested end to end on a second PS5.
-- Unit tests cover all nine MCP tools against a fake remote server ([`tests/`](tests)). Nothing tests a real console automatically. CI builds the native library and runs the unit tests. Smoke checks that need a PS5 are in [`tools/`](tools).
+- Unit tests cover all ten MCP tools against a fake remote server ([`tests/`](tests)). Nothing tests a real console automatically. CI builds the native library and runs the unit tests. Smoke checks that need a PS5 are in [`tools/`](tools).
 
 Not affiliated with or endorsed by Sony Interactive Entertainment. "PlayStation"
 and "PS5" are trademarks of Sony Interactive Entertainment Inc.
