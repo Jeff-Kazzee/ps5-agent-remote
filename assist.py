@@ -130,6 +130,8 @@ def same_pair(expected, current):
 
 # Full-size coordinates, away from the selected tiles, title and lower controls.
 DECORATIONS = (390, 50, 950, 155)
+# The small silver shapes below the far end of the Welcome row, before Right only.
+WELCOME_ART = (640, 140, 800, 210)
 
 
 @dataclass
@@ -137,6 +139,83 @@ class GamesReference:
     icon: Image.Image
     strip: Image.Image
     moving: tuple = ()
+    welcome: Image.Image | None = None
+    flecks: Image.Image | None = None
+    backdrop: Image.Image | None = None
+    controls: Image.Image | None = None
+
+
+def marks(first, second):
+    # Connected bright patches in the half-size difference image.
+    mask = ImageChops.subtract(first, second).convert("L")
+    pixels = {(i % mask.width, i // mask.width) for i, v in enumerate(mask.tobytes())
+              if v > CHANNEL_DELTA}
+    result = []
+    while pixels:
+        group = [min(pixels)]
+        pixels.remove(group[0])
+        for x, y in group:
+            for i in range(x - 1, x + 2):
+                for j in range(y - 1, y + 2):
+                    if (i, j) in pixels:
+                        pixels.remove((i, j))
+                        group.append((i, j))
+        result.append((len(group), *group[0]))
+    return sorted(result, reverse=True)
+
+
+def matched_marks(left, right):
+    faded = marks(left, right)
+    appeared = marks(right, left)
+    if not (2 <= len(appeared) <= len(faded) <= 12):
+        return False
+    # Never let an existing mark explain two new marks.
+    for size, x, y in appeared:
+        if size > 24:
+            return False
+        matches = [(max(abs(x - u), abs(y - v)), i) for i, (old, u, v) in enumerate(faded)
+                   if max(size, old) <= 3 * min(size, old)]
+        if not matches:
+            return False
+        distance, index = min(matches)
+        if distance > 24:
+            return False
+        faded.pop(index)
+    return True
+
+
+def welcome_flecks(reference, other, *, sample):
+    """Find sparse, bidirectional motion in neutral light. Reject solid UI."""
+    left, right = (im.resize((80, 35)) for im in (reference.welcome, other))
+    delta = pixel_delta(left, right)
+    if delta.getextrema()[1] > 3 * CHANNEL_DELTA:
+        return None
+    # A colored badge, a long edge or an opaque panel must not be normalized.
+    shifts = ImageChops.subtract(left, right, offset=128).split()
+    if any(ImageChops.difference(x, y).getextrema()[1] > CHANNEL_DELTA
+           for x, y in zip(shifts, shifts[1:] + shifts[:1])):
+        return None
+    mask = delta.point(lambda v: 255 if v > CHANNEL_DELTA else 0)
+    if mask.histogram()[255] > MAX_MOTION:
+        return None
+    for rows in (mask, mask.transpose(Image.Transpose.TRANSPOSE)):
+        if any(b"\xff" * 8 in rows.crop((0, y, rows.width, y + 1)).tobytes()
+               for y in range(rows.height)):
+            return None
+    # The old shapes must fade and others brighten. One new mark is insufficient.
+    for a, b in ((left, right), (right, left)):
+        if sum(ImageChops.subtract(a, b).convert("L").histogram()[CHANNEL_DELTA + 1:]) < 12:
+            return None
+    # Before showing a picture the player can still inspect every mark.
+    # After confirmation, reject additions without a distinct fading peer.
+    if sample:
+        # A disappearing highlight can only reveal the local background.
+        # Allow one pixel of resampling drift, never a new dark label.
+        reference.backdrop = ImageChops.darker(left, right).filter(ImageFilter.MinFilter(3))
+    elif (not matched_marks(left, right) or
+          any(hi > CHANNEL_DELTA for _, hi in ImageChops.subtract(reference.backdrop, right).getextrema())):
+        return None
+    return mask
 
 
 def square_moves(shown, other, known):
@@ -203,10 +282,25 @@ def games_picture(jpeg, step, reference=None, *, sample=False):
     if step >= 2:
         return thumbnail(jpeg), None
     with Image.open(io.BytesIO(jpeg)) as image:
-        screen = image.convert("RGB").resize((960, 540))
+        raw = image.convert("RGB")
+    screen = raw.resize((960, 540))
     x, y, right, bottom = FOCUSED_TILE if step == 0 else LEFT_TILE
     box = x + 2, y + 2, right - 2, bottom - 2
     source = GamesReference(screen.crop(box), screen.crop(DECORATIONS))
+    # Only the measured 960 x 540 Welcome view has a known decoration strip.
+    if step == 0 and raw.size == screen.size:
+        source.welcome = screen.crop(WELCOME_ART)
+        if (reference is not None and reference.welcome is not None
+                and (sample or reference.flecks is not None)):
+            mask = welcome_flecks(reference, source.welcome, sample=sample)
+            if sample and mask is not None:
+                # Only locations near motion seen before the preview may move again.
+                reference.flecks = mask.filter(ImageFilter.MaxFilter(25))
+            if mask is not None and not ImageChops.subtract(mask, reference.flecks).getbbox():
+                screen.paste(reference.welcome, WELCOME_ART,
+                             mask.resize(source.welcome.size, Image.Resampling.NEAREST))
+                raw = screen
+    source.controls = control_detail(raw)
     if reference is not None:
         screen.paste(compensate_light(reference.icon, source.icon), box)
         moves = square_moves(reference.strip, source.strip, None if sample else reference.moving)
@@ -222,7 +316,11 @@ def games_picture(jpeg, step, reference=None, *, sample=False):
 def action_area(jpeg):
     """Keep thin focus outlines that disappear in the 96 x 54 thumbnail."""
     with Image.open(io.BytesIO(jpeg)) as image:
-        screen = image.convert("RGB").resize((480, 270))
+        return control_detail(image.convert("RGB"))
+
+
+def control_detail(screen):
+    screen = screen.resize((480, 270))
     # The regular check still validates any motion inside the artwork.
     screen.paste(0, tuple(v * 5 for v in ARTWORK))
     return screen.crop((0, 80, 480, 270))  # Below the Games row.
@@ -388,7 +486,7 @@ class Assist:
                 return {"ok": False, "message": "Assist ended."}
             if not check or not self.valid(run):
                 return self.stop("Fresh picture unavailable. No action sent.")
-            current, _ = games_picture(check, self.step, self.source)
+            current, detail = games_picture(check, self.step, self.source)
             if not matches_preview(self.earlier, self.preview, current):
                 region = change_region(self.preview, current)
                 hint = " Check for notifications." if region == "Upper screen" else ""
@@ -397,12 +495,12 @@ class Assist:
                 confirmed = tiles(check, (FOCUSED_TILE, RIGHT_TILE))
                 if not same_pair(self.expected_tiles, confirmed):
                     return self.stop("Cannot verify the same two Games tiles. No Right sent.")
-                if self.controls is None or changed(self.controls, action_area(check)):
+                if self.controls is None or changed(self.controls, detail.controls):
                     return self.stop("Controls changed during confirmation. No Right sent.")
             elif self.step == 1:
                 if not moved_right(self.expected_tiles, check):
                     return self.stop("Games row changed before launch. No Cross sent.")
-                if self.controls is None or changed(self.controls, action_area(check)):
+                if self.controls is None or changed(self.controls, detail.controls):
                     return self.stop("Controls changed before launch. No Cross sent.")
             if not self.valid(run) or time.monotonic() >= self.expires:
                 return self.stop("Picture expired. No action sent.")
@@ -449,8 +547,8 @@ class Assist:
         if not image or not self.valid(run):
             return self.stop("Fresh picture unavailable. You have control.")
         preview, source = games_picture(image, self.step)
-        earlier = games_picture(sample, self.step, source, sample=True)[0] if sample else None
-        self.review_upper = False
+        earlier, prior = games_picture(sample, self.step, source, sample=True) if sample else (None, None)
+        self.review_upper = self.step == 0 and source.flecks is not None
         if earlier is not None:
             delta = pixel_delta(earlier, preview)
             if not artwork_only(delta):
@@ -463,22 +561,23 @@ class Assist:
                 # Discard the earlier sample as evidence of permitted animation.
                 earlier = None
                 source.moving = ()
+                source.flecks = source.backdrop = None
         if self.step == 0:
             self.expected_tiles = tiles(image, (FOCUSED_TILE, RIGHT_TILE))
             if not self.expected_tiles:
                 return self.stop("Cannot distinguish the two Games tiles. No Right sent.")
-            self.controls = action_area(image)
+            self.controls = source.controls
             if self.review_upper:
                 pair = tiles(sample, (FOCUSED_TILE, RIGHT_TILE))
-                if not same_pair(self.expected_tiles, pair) or changed(action_area(sample), self.controls):
+                if not same_pair(self.expected_tiles, pair) or changed(prior.controls, self.controls):
                     return self.stop("Games changed before preview. No Right sent.")
                 self.update("active", "Upper screen changed before preview. Check the whole picture. "
                             "Stop for any banner or prompt.")
         if self.step == 1:
             if not moved_right(self.expected_tiles, image):
                 return self.stop("Could not verify one step right in the Games row. No Cross sent.")
-            self.controls = action_area(image)
-            if changed(action_area(sample), self.controls):
+            self.controls = source.controls
+            if changed(prior.controls, self.controls):
                 return self.stop("Controls changed before preview. No Cross sent.")
         if self.step == 2 and self.preview is not None:
             delta = pixel_delta(self.preview, preview).crop(FOCUS)

@@ -197,9 +197,17 @@ small solid squares moving over plain background to the right of the
 selected tiles. Each must match in size, color and background across
 the samples. Only squares already seen moving may move again during
 confirmation. A new badge, an unmatched square or a change near the
-selection gets no exception during confirmation. When `review_upper` is
-true, the earlier sample cannot authorize any further square or artwork
-motion. The player sees the original picture.
+selection gets no exception during confirmation.
+
+Before Right only, the 960 by 540 Welcome view can show small silver
+shapes moving just below the far end of the row. If the first two samples
+show this pattern, the player must inspect the entire original picture
+and confirm a clear screen (`review_upper`). The fresh check compares
+nearby bright and fading marks against the earlier motion and background.
+Unmatched motion can stop Assist even on a clear screen. Never confirm
+a notice, overlay or uncertain selection. A separate unexplained change
+in the far row discards this motion evidence. The Welcome check never
+applies to Play Game or launch verification.
 
 The server checks both icons again before Right. Unexpected changes in
 the row, title, center or lower controls still stop the attempt. After Right, the server

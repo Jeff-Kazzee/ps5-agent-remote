@@ -73,6 +73,24 @@ def with_squares(base, *points, size=8, color=(180, 195, 210)):
         return buf.getvalue()
 
 
+def welcome_flecks(phase, overlay=None, base=GAMES):
+    # Synthetic moving silver marks on a muted background, no console images.
+    with Image.open(io.BytesIO(base)) as image:
+        image.paste((95, 99, 108), (640, 140, 800, 210))
+        draw = ImageDraw.Draw(image)
+        for x, y in ((693, 155), (720, 179), (747, 160), (765, 188)):
+            x += phase * 9
+            draw.polygon([(x, y), (x + 6, y + 3), (x + 1, y + 7)], fill=(170, 174, 183))
+        if overlay in ("label", "dark label"):
+            ink = (168, 172, 181) if overlay == "label" else (28, 32, 41)
+            draw.text((710, 164), "BUY", fill=ink)
+        elif overlay:
+            image.paste(*overlay)
+        buf = io.BytesIO()
+        image.save(buf, "JPEG", quality=80)
+        return buf.getvalue()
+
+
 class AssistTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         server.remote = self.remote = server.Remote("fake")
@@ -271,6 +289,85 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("No Right", result["message"])
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_welcome_flecks_require_clear_screen_and_never_prove_movement(self):
+        a, b, c = [welcome_flecks(i) for i in range(3)]
+        for answer in ("games_right", "unknown", "games_right_clear"):
+            with self.subTest(answer=answer):
+                await self.start_new()
+                self.remote.screenshot = AsyncMock(side_effect=[a, b, c, c, c])
+                first = await self.report()
+                self.assertTrue(first.get("review_upper"), first["message"])
+                self.assertEqual(self.actions(), [])
+                result = await self.report(answer, first["frame"])
+                self.assertFalse(result["ok"])
+                self.assertEqual(self.actions(), [{"RIGHT"}] if answer == "games_right_clear" else [])
+                self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_welcome_flecks_do_not_hide_new_content(self):
+        for overlay in ("label", "dark label", ((168, 172, 181), (705, 169, 717, 181)),
+                        ((28, 32, 41), (705, 169, 717, 181)),
+                        ("black", (728, 100, 944, 170)), ("white", (721, 175, 730, 184)),
+                        ("red", (720, 190, 725, 196)), ("gray", (405, 231, 655, 336)),
+                        ("white", (100, 430, 250, 433)), ("white", (180, 78, 222, 90)),
+                        ((168, 172, 181), (689, 180, 761, 183))):
+            with self.subTest(overlay=overlay):
+                await self.start_new()
+                self.remote.screenshot = AsyncMock(side_effect=[
+                    welcome_flecks(0), welcome_flecks(1), welcome_flecks(2, overlay)])
+                first = await self.report()
+                self.assertTrue(first.get("review_upper"))
+                self.assertFalse((await self.report("games_right_clear", first["frame"]))["ok"])
+                self.assertEqual(self.actions(), [])
+                self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_unexplained_far_row_change_discards_fleck_evidence(self):
+        first = welcome_flecks(0, ("black", (835, 65, 913, 121)))
+        self.remote.screenshot = AsyncMock(side_effect=[first, welcome_flecks(1), welcome_flecks(2)])
+        await self.start()
+        preview = await self.report()
+        self.assertTrue(preview["review_upper"])
+        self.assertIsNone(self.assist.source.flecks)
+        self.assertFalse((await self.report("games_right_clear", preview["frame"]))["ok"])
+        self.assertEqual(self.actions(), [])
+
+    async def test_half_size_focus_change_still_stops_cross(self):
+        def half(shifted):
+            with Image.open(io.BytesIO(SELECTED)) as original:
+                image = original.resize((480, 270))
+            if shifted:
+                image.paste((54, 60, 74), (60, 170, 155, 171))
+            buf = io.BytesIO()
+            image.save(buf, "JPEG", quality=90)
+            return buf.getvalue()
+
+        selected = half(False)
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [selected, selected, half(True)])
+        await self.start()
+        second = await self.report("games_right", (await self.report())["frame"])
+        self.assertTrue(second["ok"], second["message"])
+        result = await self.report("play_game", second["frame"])
+        self.assertIn("Controls changed", result["message"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_no_welcome_motion_exception_for_cross_or_unseen_motion(self):
+        await self.start()
+        a, b, c = [welcome_flecks(i) for i in range(3)]
+        self.remote.screenshot = AsyncMock(side_effect=[a, a, b])
+        first = await self.report()
+        self.assertFalse((await self.report("games_right", first["frame"]))["ok"])
+        self.assertEqual(self.actions(), [])
+        await self.start_new()
+        selected = welcome_flecks(0, base=SELECTED)
+        self.remote.screenshot = AsyncMock(side_effect=[
+            a, b, c, selected, selected, welcome_flecks(1, base=SELECTED)])
+        first = await self.report()
+        second = await self.report("games_right_clear", first["frame"])
+        self.assertTrue(second["ok"], second["message"])
+        self.assertFalse(second["review_upper"])
+        self.assertFalse((await self.report("play_game", second["frame"]))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
 
     async def test_far_row_change_needs_a_clear_latest_picture_before_right(self):
         # Simulate the region reported by 09, without presuming what moved.
