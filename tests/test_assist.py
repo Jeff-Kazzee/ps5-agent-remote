@@ -272,11 +272,63 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.pad.state, NEUTRAL)
 
+    async def test_far_row_change_needs_a_clear_latest_picture_before_right(self):
+        # Simulate the region reported by 09, without presuming what moved.
+        old = games_screen(overlay=(680, 90, 830, 108))
+        self.remote.screenshot = AsyncMock(side_effect=[old, GAMES, GAMES, SELECTED, SELECTED])
+        await self.start()
+        first = await self.report()
+        self.assertTrue(first.get("review_upper"), first.get("message"))
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.remote.screenshot.await_count, 2)
+        second = await self.report("games_right_clear", first["frame"])
+        self.assertTrue(second["ok"], second.get("message"))
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertFalse(second.get("review_upper"))
+        self.assertFalse((await self.report("games_right_clear", second["frame"]))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+
+    async def test_uncertainty_or_more_motion_never_releases_right(self):
+        alert = games_screen(overlay=(680, 90, 830, 108))
+        for answer, check in (("unknown", GAMES), ("games_right", GAMES),
+                              ("games_right_clear", alert), ("games_right_clear", None)):
+            with self.subTest(answer=answer, missing=check is None):
+                self.remote.screenshot = AsyncMock(side_effect=[alert, GAMES, check])
+                await self.start_new()
+                first = await self.report()
+                self.assertTrue(first.get("review_upper"))
+                result = await self.report(answer, first["frame"])
+                self.assertFalse(result["ok"])
+                self.assertEqual(self.assist.phase, "ended")
+                self.assertEqual(self.actions(), [])
+                self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_no_review_exception_for_dialog_title_focus_or_cross(self):
+        for box in ((395, 240, 605, 315), (92, 168, 305, 185), (100, 70, 145, 120),
+                    (98, 431, 138, 454), (800, 12, 860, 30), (500, 60, 940, 140),
+                    (670, 166, 855, 180)):
+            self.remote.screenshot = AsyncMock(side_effect=[GAMES, games_screen(overlay=box)])
+            await self.start_new()
+            self.assertNotIn("frame", await self.report())
+            self.assertEqual(self.assist.phase, "ended")
+            self.assertEqual(self.actions(), [])
+        alert = games_screen(True, overlay=(680, 90, 830, 108))
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [SELECTED, alert])
+        await self.start_new()
+        result = await self.report("games_right", (await self.report())["frame"])
+        self.assertNotIn("frame", result)
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.assist.phase, "ended")
+
     async def test_motion_diagnostic_distinguishes_preview_and_confirmation(self):
         banner = games_screen(overlay=(700, 60, 800, 120))
         self.remote.screenshot = AsyncMock(side_effect=[GAMES, banner])
         await self.start()
-        self.assertIn("Upper screen changed before preview", (await self.report())["message"])
+        first = await self.report()
+        self.assertIn("Upper screen changed before preview", first["message"])
+        self.assertTrue(first["review_upper"])
+        self.assertFalse((await self.report("games_right", first["frame"]))["ok"])
+        self.assertEqual(self.actions(), [])
         self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, banner])
         await self.start_new()
         result = await self.report("games_right", (await self.report())["frame"])

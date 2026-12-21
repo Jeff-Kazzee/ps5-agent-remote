@@ -169,7 +169,12 @@ tile in the Games row immediately to the right of focus.
 3. Read the picture. Report the session, frame, exact observed_title and
    observation within eight seconds. Use `games_right` only if Games is
    recognized and a single installed Grand Theft Auto VI tile is one step right of
-   focus. Use `play_game` only on the next picture, with Grand Theft Auto VI selected
+   focus. If `review_upper` is true, the far side of the Games row changed
+   before the first preview. Inspect the entire latest picture. Use
+   `games_right_clear` instead only if those same Games conditions hold and
+   there is no notice or prompt. Otherwise send `unknown`. The server checks
+   the picture again before moving. No observation permits a second Right.
+   Use `play_game` only on the next picture, with Grand Theft Auto VI selected
    and its Play Game action confirmed. Use `running` only if the third
    picture clearly shows Grand Theft Auto VI opened. The server also checks fresh
    console status before reporting success. The console must be awake
@@ -192,7 +197,9 @@ small solid squares moving over plain background to the right of the
 selected tiles. Each must match in size, color and background across
 the samples. Only squares already seen moving may move again during
 confirmation. A new badge, an unmatched square or a change near the
-selection gets no exception. The player sees the original picture.
+selection gets no exception during confirmation. When `review_upper` is
+true, the earlier sample cannot authorize any further square or artwork
+motion. The player sees the original picture.
 
 The server checks both icons again before Right. Unexpected changes in
 the row, title, center or lower controls still stop the attempt. After Right, the server

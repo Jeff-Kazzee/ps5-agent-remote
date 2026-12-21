@@ -188,7 +188,10 @@ def ps5_assist(title: str = "", session: str = "", frame: str = "",
     the first picture. Read each returned image before sending session, its single-use
     frame, exact observed_title and one observation within 8 seconds:
     games_right ONLY on Games with the unique requested installed tile one to the
-    right of focus, play_game ONLY for that selected game with Play Game available,
+    right of focus. If review_upper is true, inspect the entire latest picture
+    and use games_right_clear instead ONLY if the same conditions hold and the
+    screen is clear of notices or prompts. If unsure send unknown.
+    play_game ONLY for that selected game with Play Game available,
     running ONLY on unmistakable launch of that title. Otherwise send unknown.
     Never confirm store, account, terms, downloads, banners, dialogs or uncertain images.
     Stop at ended or error. Do not retry, navigate manually or send gameplay.

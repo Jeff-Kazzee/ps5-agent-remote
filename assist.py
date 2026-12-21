@@ -28,6 +28,7 @@ def thumbnail(jpeg):
 # center (dialogs), or lower controls. Check small decorations separately.
 ARTWORK = (72, 19, 96, 39)
 FOCUS = (6, 5, 37, 16)
+FAR_ROW = (48, 5, 96, 16)
 MAX_MOTION = 192  # Fewer than 4% of thumbnail pixels, even inside the artwork.
 CHANNEL_DELTA = 32
 # Observed 960x540 home row. These are consistency checks, not title recognition.
@@ -47,13 +48,18 @@ def changed(before, after):
     return pixel_delta(before, after).getextrema()[1] > CHANNEL_DELTA
 
 
-def artwork_only(delta):
-    # A count alone could allow a small prompt or a changed selection.
+def confined_to(delta, box):
+    # The region check classifies motion. It never edits the player picture.
     mask = delta.point(lambda v: 255 if v > CHANNEL_DELTA else 0)
     if mask.histogram()[255] > MAX_MOTION:
         return False
-    mask.paste(0, ARTWORK)
+    mask.paste(0, box)
     return mask.getbbox() is None
+
+
+def artwork_only(delta):
+    # A count alone could allow a small prompt or a changed selection.
+    return confined_to(delta, ARTWORK)
 
 
 def matches_preview(earlier, shown, current):
@@ -244,6 +250,7 @@ class Assist:
         self.request_id = self.client = self.run = self.session = None
         self.frame = self.preview = self.earlier = self.timer = None
         self.expected_tiles = self.source = self.controls = None
+        self.review_upper = False
         self.message = ""
         self.phase = "idle"
         self.version = 0
@@ -277,6 +284,7 @@ class Assist:
             self.timer.cancel()
         self.timer = self.run = self.session = self.frame = self.preview = self.earlier = None
         self.expected_tiles = self.source = self.controls = None
+        self.review_upper = False
         self.busy = False
         self.update("ended", message)
 
@@ -370,7 +378,8 @@ class Assist:
                 return self.stop("Picture expired. You have control.")
             if body.get("observed_title") != TITLE:
                 return self.stop("Game title did not match. You have control.")
-            if body.get("observation") != STEPS[self.step]:
+            expected = "games_right_clear" if self.review_upper else STEPS[self.step]
+            if body.get("observation") != expected:
                 return self.stop("Expected screen not confirmed. You have control.")
             self.frame = None
             # Recheck immediately before input. No generic button is accepted.
@@ -439,13 +448,29 @@ class Assist:
             return self.stop("Fresh picture unavailable. You have control.")
         preview, source = games_picture(image, self.step)
         earlier = games_picture(sample, self.step, source, sample=True)[0] if sample else None
-        if earlier is not None and not artwork_only(pixel_delta(earlier, preview)):
-            region = change_region(earlier, preview)
-            return self.stop(f"{region} changed before preview. You have control.")
+        self.review_upper = False
+        if earlier is not None:
+            delta = pixel_delta(earlier, preview)
+            if not artwork_only(delta):
+                # A change before the first preview is not a change to a picture
+                # the player has approved. Only offer review for the far row.
+                if self.step != 0 or not confined_to(delta, FAR_ROW):
+                    region = change_region(earlier, preview)
+                    return self.stop(f"{region} changed before preview. You have control.")
+                self.review_upper = True
+                # Discard the earlier sample as evidence of permitted animation.
+                earlier = None
+                source.moving = ()
         if self.step == 0:
             self.expected_tiles = tiles(image, (FOCUSED_TILE, RIGHT_TILE))
             if not self.expected_tiles:
                 return self.stop("Cannot distinguish the two Games tiles. No Right sent.")
+            if self.review_upper:
+                pair = tiles(sample, (FOCUSED_TILE, RIGHT_TILE))
+                if not same_pair(self.expected_tiles, pair) or changed(action_area(sample), action_area(image)):
+                    return self.stop("Games changed before preview. No Right sent.")
+                self.update("active", "Upper screen changed before preview. Check the whole picture. "
+                            "Stop for any banner or prompt.")
         if self.step == 1:
             if not moved_right(self.expected_tiles, image):
                 return self.stop("Could not verify one step right in the Games row. No Cross sent.")
@@ -464,4 +489,4 @@ class Assist:
         self.expires = min(time.monotonic() + FRAME_LIMIT, self.deadline)
         self.schedule(max(0, self.expires - time.monotonic()))
         return {"ok": True, "message": self.message, "frame": self.frame, "phase": "active",
-                "jpeg_b64": base64.b64encode(image).decode("ascii")}
+                "review_upper": self.review_upper, "jpeg_b64": base64.b64encode(image).decode("ascii")}
