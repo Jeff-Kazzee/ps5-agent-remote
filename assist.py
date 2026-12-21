@@ -23,18 +23,58 @@ def thumbnail(jpeg):
         return image.convert("RGB").resize((96, 54))
 
 
+# Regions in the 96 x 54 Games thumbnail. Never disregard the Games row,
+# title, center (dialogs), or lower controls. Only the right-side artwork
+# can qualify for motion tolerance, and only where it was already moving.
+ARTWORK = (72, 19, 96, 39)
+FOCUS = (6, 5, 37, 16)
+MAX_MOTION = 192  # Fewer than 4% of thumbnail pixels, even inside the artwork.
+CHANNEL_DELTA = 32
+MIN_ROW_CHANGE = 8
+
+
+def pixel_delta(before, after):
+    r, g, b = ImageChops.difference(before, after).split()
+    return ImageChops.lighter(ImageChops.lighter(r, g), b)
+
+
 def changed(before, after):
-    # Conservative guard against a different screen appearing during reasoning.
-    # The client still has to identify the title, focus and launch affordance.
-    diff = ImageChops.difference(before, after)
-    return any(peak > 32 for _, peak in diff.getextrema())
+    return pixel_delta(before, after).getextrema()[1] > CHANNEL_DELTA
+
+
+def artwork_only(delta):
+    # A count alone could allow a small prompt or a changed selection.
+    mask = delta.point(lambda v: 255 if v > CHANNEL_DELTA else 0)
+    if mask.histogram()[255] > MAX_MOTION:
+        return False
+    mask.paste(0, ARTWORK)
+    return mask.getbbox() is None
+
+
+def matches_preview(earlier, shown, current):
+    delta = pixel_delta(shown, current)
+    if delta.getextrema()[1] <= CHANNEL_DELTA:
+        return True
+    if earlier is None or not artwork_only(delta):
+        return False
+    # Each changed pixel must have moved before the player saw the preview
+    # and must still match one of the sampled colors. No blanket exclusion.
+    moving = pixel_delta(earlier, shown).point(lambda v: 255 if v > CHANNEL_DELTA else 0)
+    delta.paste(ImageChops.darker(delta, pixel_delta(earlier, current)), mask=moving)
+    return delta.getextrema()[1] <= CHANNEL_DELTA
+
+
+def focus_changed(before, after):
+    # Decorative motion is never evidence that a Right tap moved selection.
+    delta = pixel_delta(before, after).crop(FOCUS)
+    return sum(delta.histogram()[CHANNEL_DELTA + 1:]) >= MIN_ROW_CHANGE
 
 
 class Assist:
     def __init__(self, remote):
         self.remote = remote
         self.request_id = self.client = self.run = self.session = None
-        self.frame = self.preview = self.timer = None
+        self.frame = self.preview = self.earlier = self.timer = None
         self.message = ""
         self.phase = "idle"
         self.version = 0
@@ -66,7 +106,7 @@ class Assist:
     def ended(self, message="Manual control resumed."):
         if self.timer:
             self.timer.cancel()
-        self.timer = self.run = self.session = self.frame = self.preview = None
+        self.timer = self.run = self.session = self.frame = self.preview = self.earlier = None
         self.busy = False
         self.update("ended", message)
 
@@ -159,9 +199,12 @@ class Assist:
             check = await r.screenshot(960, assist_id=run.assist_id)
             if self.run is not run:
                 return {"ok": False, "message": "Assist ended."}
-            if (not check or not self.valid(run) or time.monotonic() >= self.expires
-                    or changed(self.preview, thumbnail(check))):
-                return self.stop("Picture changed or expired. No action sent.")
+            if not check or not self.valid(run):
+                return self.stop("Fresh picture unavailable. No action sent.")
+            if not matches_preview(self.earlier, self.preview, thumbnail(check)):
+                return self.stop("Picture changed. No action sent.")
+            if not self.valid(run) or time.monotonic() >= self.expires:
+                return self.stop("Picture expired. No action sent.")
             if self.step == 2:
                 status = await asyncio.to_thread(r.running_status)
                 if self.run is not run:
@@ -181,15 +224,34 @@ class Assist:
             self.update("active", MESSAGES[self.step])
         elif body.get("observation") or body.get("frame"):
             return self.stop("No picture has been verified.")
+        # Sample motion before issuing the single-use frame. This does not
+        # consume the player's eight seconds or extend the session deadline.
+        earlier = None
+        if self.step < 2:
+            sample = await r.screenshot(960, assist_id=run.assist_id)
+            if self.run is not run:
+                return {"ok": False, "message": "Assist ended."}
+            if not sample or not self.valid(run):
+                return self.stop("Fresh picture unavailable. You have control.")
+            earlier = thumbnail(sample)
+            await asyncio.sleep(.25)
+            if self.run is not run:
+                return {"ok": False, "message": "Assist ended."}
+            if not self.valid(run):
+                return self.stop("Connection or picture lost.")
         image = await r.screenshot(960, assist_id=run.assist_id)
         if self.run is not run:
             return {"ok": False, "message": "Assist ended."}
         if not image or not self.valid(run):
             return self.stop("Fresh picture unavailable. You have control.")
         preview = thumbnail(image)
-        if self.preview and not changed(self.preview, preview):
-            return self.stop("No visible screen change. You have control.")
-        self.preview = preview
+        if earlier is not None and not artwork_only(pixel_delta(earlier, preview)):
+            return self.stop("Games screen is changing. You have control.")
+        if self.preview is not None and not focus_changed(self.preview, preview):
+            return self.stop("No visible Games row change. You have control.")
+        if not self.valid(run):
+            return self.stop("Connection or picture lost.")
+        self.earlier, self.preview = earlier, preview
         self.frame = secrets.token_urlsafe(16)
         self.expires = min(time.monotonic() + FRAME_LIMIT, self.deadline)
         self.schedule(max(0, self.expires - time.monotonic()))

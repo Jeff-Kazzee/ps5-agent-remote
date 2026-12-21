@@ -178,8 +178,17 @@ tile in the Games row immediately to the right of focus.
 
 The client is responsible for visual recognition. The server checks the
 reported title, required observation, current session, timing and frame
-continuity. Its image comparison detects visual changes, not screen meaning.
-Motion or a slow client may end the attempt. Maximum input is one Right and
+continuity. Before each Games observation, the server samples two pictures
+about a quarter second apart. The eight-second window starts when the
+server issues the second picture. A fresh check just before input can
+accept limited motion in the right-side artwork only where pixels were
+already moving and match a sampled color. Changes in the row, title,
+center or lower controls still stop the attempt. After input, the Games
+row area must visibly change before the client can confirm the next step.
+The server still needs the client to recognize the actual selection and
+any dialogs. Other motion or a slow client may end the attempt.
+
+Maximum input is one Right and
 one Cross. The active window lasts at most 60 seconds. Do not use other
 tools during Assist. From the initial request, general agent controls stay disabled for
 the remaining server process. Use the manual remote or request a new Assist.

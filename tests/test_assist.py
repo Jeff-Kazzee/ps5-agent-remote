@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from PIL import Image
 
+from assist import matches_preview, thumbnail
 from test_input_release import Controller, NEUTRAL, Request, server
 
 
@@ -20,11 +21,29 @@ GAMES, SELECTED, RUNNING = map(picture, ("blue", "green", "orange"))
 GAME = "Grand Theft Auto VI"
 
 
+def games_screen(selected=False, animation=False, overlay=None):
+    # Synthetic 16:9 screen: row, focus, title, Play Game, right-hand artwork.
+    screen = Image.new("RGB", (960, 540), "#151b29")
+    screen.paste("blue", (90, 70, 160, 140))
+    screen.paste("green", (170, 70, 240, 140))
+    x = 170 if selected else 90
+    screen.paste("white", (x, 144, x + 70, 150))
+    screen.paste("white", (90, 170, 370, 188))
+    screen.paste("gray", (80, 420, 260, 465))
+    if animation:
+        screen.paste("orange", (780, 230, 880, 360))
+    if overlay:
+        screen.paste("red", overlay)
+    buf = io.BytesIO()
+    screen.save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
 class AssistTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         server.remote = self.remote = server.Remote("fake")
         self.remote.native = self.pad = Controller()
-        self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, SELECTED, SELECTED, RUNNING, RUNNING])
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [SELECTED] * 3 + [RUNNING] * 2)
         self.remote.running_status = lambda: {"running-app-name": GAME, "running-app-titleid": "fake"}
         self.assist = self.remote.assist
         self.owner = object()
@@ -83,7 +102,85 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pad.state, NEUTRAL)
         self.assertFalse((await self.report("play_game", second["frame"]))["ok"])
         self.assertEqual(self.actions(), [{"RIGHT"}, {"CROSS"}])
-        self.assertEqual(self.remote.screenshot.await_count, 6)
+        self.assertEqual(self.remote.screenshot.await_count, 8)
+        self.assertIsNone(self.assist.earlier)
+
+    async def test_repeating_artwork_is_not_a_new_selection(self):
+        still, moving = games_screen(), games_screen(animation=True)
+        self.remote.screenshot = AsyncMock(side_effect=[still, moving, still, moving, still])
+        await self.start()
+        result = await self.report("games_right", (await self.report())["frame"])
+        self.assertFalse(result["ok"])
+        self.assertIn("Games row", result["message"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_repeating_artwork_allows_confirmed_selection_and_launch(self):
+        a, b = games_screen(), games_screen(animation=True)
+        c, d = games_screen(True), games_screen(True, True)
+        self.remote.screenshot = AsyncMock(side_effect=[a, b, a, c, d, c, RUNNING, RUNNING])
+        await self.start()
+        first = await self.report()
+        second = await self.report("games_right", first["frame"])
+        third = await self.report("play_game", second["frame"])
+        self.assertTrue((await self.report("running", third["frame"]))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}, {"CROSS"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_new_dialog_over_animation_blocks_cross(self):
+        a, b = games_screen(True), games_screen(True, True)
+        dialog = games_screen(True, True, (430, 245, 505, 271))
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [a, b, dialog])
+        await self.start()
+        selected = await self.report("games_right", (await self.report())["frame"])
+        result = await self.report("play_game", selected["frame"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_missing_second_sample_stops_before_step(self):
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES, None])
+        await self.start()
+        self.assertFalse((await self.report())["ok"])
+        self.assertEqual(self.assist.phase, "ended")
+        self.assertEqual(self.actions(), [])
+
+    async def test_stop_discards_previous_motion_samples(self):
+        await self.start()
+        frame = (await self.report())["frame"]
+        self.assertIsNotNone(self.assist.earlier)
+        server.manual_input(self.owner, dict(type="assist_stop", request_id=self.assist.request_id))
+        self.assertIsNone(self.assist.earlier)
+        self.assertIsNone(self.assist.preview)
+        self.assertFalse((await self.report("games_right", frame))["ok"])
+        self.assertEqual(self.actions(), [])
+
+    async def test_selection_change_before_preview_never_authorizes_input(self):
+        self.remote.screenshot = AsyncMock(side_effect=[games_screen(), games_screen(True)])
+        await self.start()
+        self.assertFalse((await self.report())["ok"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.assist.phase, "ended")
+
+    async def test_stop_while_second_sample_is_pending(self):
+        await self.start()
+        entered = asyncio.Event()
+
+        async def blocked(*args, **kwargs):
+            if self.remote.screenshot.await_count == 1:
+                return GAMES
+            entered.set()
+            await asyncio.Event().wait()
+
+        self.remote.screenshot = AsyncMock(side_effect=blocked)
+        pending = asyncio.create_task(self.report())
+        await asyncio.wait_for(entered.wait(), 2)
+        server.manual_input(self.owner, dict(type="assist_stop", request_id=self.assist.request_id))
+        self.assertFalse((await asyncio.wait_for(pending, 1))["ok"])
+        self.assertEqual(self.actions(), [])
+        self.assertIsNone(self.assist.preview)
+        self.assertIsNone(self.assist.earlier)
+        self.assertEqual(self.pad.state, NEUTRAL)
 
     async def test_unknown_missing_ambiguous_uninstalled_and_dialogs(self):
         for observation in ("unknown", "missing", "ambiguous", "owned", "install", "download",
@@ -105,7 +202,7 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         for reason in ("wrong", "expired", "protected", "changed", "wrong_id", "unavailable"):
             with self.subTest(reason=reason):
                 self.pad.cant_display = False
-                self.remote.screenshot = AsyncMock(side_effect=[GAMES, SELECTED if reason == "changed" else None])
+                self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, SELECTED if reason == "changed" else None])
                 await self.start_new()
                 frame = (await self.report())["frame"]
                 if reason == "expired":
@@ -237,7 +334,7 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_replaced_picture_before_launch_blocks_cross(self):
         await self.start()
-        self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, SELECTED, RUNNING])
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [SELECTED, SELECTED, RUNNING])
         selected = await self.report("games_right", (await self.report())["frame"])
         self.assertFalse((await self.report("play_game", selected["frame"]))["ok"])
         self.assertEqual(self.actions(), [{"RIGHT"}])
@@ -250,3 +347,37 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.report("play_game", frame))["ok"])
         self.assertEqual(self.actions(), [{"RIGHT"}])
         self.assertEqual(self.assist.phase, "ended")
+
+
+class PictureGuardTests(unittest.TestCase):
+    def test_new_changes_remain_blocking_even_with_background_motion(self):
+        earlier = thumbnail(games_screen())
+        shown = thumbnail(games_screen(animation=True))
+        self.assertTrue(matches_preview(earlier, shown, earlier))
+        self.assertFalse(matches_preview(None, shown, earlier))
+        for name, box in {
+            "focus": (90, 144, 160, 150),
+            "title": (160, 170, 200, 187),
+            "Play Game": (105, 430, 145, 450),
+            "small dialog": (490, 260, 516, 277),
+            "new detail inside artwork": (810, 260, 850, 280),
+            "new detail beside motion": (900, 250, 915, 279),
+        }.items():
+            with self.subTest(name=name):
+                current = thumbnail(games_screen(overlay=box))
+                self.assertFalse(matches_preview(earlier, shown, current))
+
+    def test_one_pixel_is_never_a_blanket_exception(self):
+        base = Image.new("RGB", (96, 54))
+        for point, allowed in [((78, 27), True), ((17, 9), False), ((46, 31), False)]:
+            with self.subTest(point=point):
+                other = base.copy()
+                other.putpixel(point, (37, 0, 0))
+                self.assertFalse(matches_preview(base, base, other))
+                self.assertEqual(matches_preview(base, other, base), allowed)
+
+    def test_large_motion_and_repeating_control_changes_are_blocked(self):
+        original = thumbnail(games_screen())
+        for box in ((720, 190, 960, 390), (90, 420, 150, 455)):
+            other = thumbnail(games_screen(overlay=box))
+            self.assertFalse(matches_preview(original, other, original))
