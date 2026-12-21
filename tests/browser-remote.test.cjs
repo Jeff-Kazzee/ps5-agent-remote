@@ -20,6 +20,9 @@ async function remote(t, context = browser) {
   await page.route('**/*', route => route.request().url() === 'http://remote.test/' ? route.fulfill({
     path: path.join(__dirname, '../web/index.html'), contentType: 'text/html',
   }) : route.abort());
+  await page.route('http://remote.test/voice.js', route => route.fulfill({
+    path: path.join(__dirname, '../web/voice.js'), contentType: 'text/javascript',
+  }));
   await page.addInitScript(() => {
     window.commands = [];
     window.WebSocket = class {
@@ -51,6 +54,166 @@ const commands = async page => {
   });
 };
 const pressRelease = button => ['press', 'release'].map(action => ({ type: 'button', button, action }));
+
+const binding = (page, name) => page.getByRole('combobox', {name, exact:true});
+async function configure(page, keys, positions = {}) {
+  await button(page, 'Remap controls').click();
+  for (const [name, key] of Object.entries(keys)) await binding(page, name).selectOption(key);
+  if (Object.keys(positions).length) await button(page, 'On-screen buttons').click();
+  for (const [name, id] of Object.entries(positions)) await binding(page, name).selectOption(id);
+  await button(page, 'Save changes').click();
+}
+
+test('remap saves both inputs, swaps conflicting assignments, and resets independently of layout', async t => {
+  const page = await remote(t);
+  await layout(page, 'Right').click();
+  await configure(page, {Cross:'q', Circle:' ', Touchpad:'b', PS:''}, {Cross:'R1'});
+  assert.deepEqual(await commands(page), []);
+  await page.reload();
+  assert.match(await page.locator('#keyGuide').textContent(), /Q Cross/);
+  assert.equal(await compact(page,'CROSS').getAttribute('aria-label'), 'R1');
+  for (const key of ['q','Enter','Space','b','p','Backspace']) await page.keyboard.press(key);
+  await compact(page,'CROSS').click();
+  assert.deepEqual(await commands(page), ['CROSS','L1','CIRCLE','TOUCHPAD','R1'].flatMap(pressRelease));
+  await layout(page,'Standard').click();
+  await page.locator('.remote [data-b="R1"]').press('Enter');
+  assert.deepEqual(await commands(page), [{type:'release_all'}, {type:'button',button:'CROSS',action:'tap'}]);
+  await layout(page,'Left').click();
+  await button(page,'Remap controls').click();
+  await button(page,'Reset defaults').click();
+  await button(page,'Save changes').click();
+  await page.reload();
+  assert.equal(await layout(page,'Left').getAttribute('aria-pressed'), 'true');
+  assert.equal(await compact(page,'CROSS').getAttribute('aria-label'), 'Cross, select');
+  await page.keyboard.press('q');
+  await compact(page,'CROSS').click();
+  assert.deepEqual(await commands(page), [...pressRelease('L1'), ...pressRelease('CROSS')]);
+});
+
+test('remap by keyboard protects typing, reports swaps, preserves skipped keys and supports cancel', async t => {
+  const page = await remote(t);
+  await button(page,'Remap controls').press('Enter');
+  const cross = binding(page,'Cross');
+  await cross.press('ArrowDown'); // Backspace
+  assert.match(await page.locator('#bindingNote').textContent(), /Circle → Enter/);
+  await cross.press('ArrowDown'); // Up
+  assert.equal(await binding(page,'Circle').inputValue(), 'Backspace');
+  assert.equal(await binding(page,'D-pad up').inputValue(), 'Enter');
+  await button(page,'Save changes').press('Enter');
+  await button(page,'Remap controls').press('Space');
+  await binding(page,'Cross').selectOption('a');
+  await page.keyboard.press('Escape');
+  await page.locator('#typetext').press('ArrowUp');
+  await button(page,'Use hotkeys').press('Enter');
+  await page.keyboard.press('Control+ArrowUp');
+  await page.keyboard.press('a');
+  assert.deepEqual(await commands(page), []);
+  await page.keyboard.down('ArrowUp');
+  await page.keyboard.down('ArrowUp');
+  await page.locator('#typetext').focus();
+  await page.keyboard.up('ArrowUp');
+  assert.deepEqual(await commands(page), pressRelease('CROSS'));
+});
+
+test('remap stick keys combine, center and yield to a drag, with an additional release key', async t => {
+  const page = await remote(t);
+  await configure(page, {'Left stick up':'w','Left stick right':'d','Right stick left':'j','Release all':'z'});
+  await button(page,'Use hotkeys').click();
+  for (const key of ['w','d','j']) await page.keyboard.down(key);
+  const [up, diagonal, left] = await commands(page);
+  assert.deepEqual(up, {type:'stick',stick:'left',x:0,y:-1});
+  assert.ok(Math.abs(diagonal.x - Math.SQRT1_2) < .001 && diagonal.y === -diagonal.x);
+  assert.deepEqual(left, {type:'stick',stick:'right',x:-1,y:0});
+  await page.keyboard.up('w');
+  await page.keyboard.up('j');
+  assert.deepEqual(await commands(page), [
+    {type:'stick',stick:'left',x:1,y:0}, {type:'stick',stick:'right',x:0,y:0}
+  ]);
+  await page.locator('[data-stick="left"]').hover({position:{x:12,y:60}});
+  await page.mouse.down();
+  await page.keyboard.up('d');
+  await page.mouse.up();
+  const drag = await commands(page);
+  assert.equal(drag.length, 2);
+  assert.ok(drag[0].x < 0 && drag[1].x === 0);
+  await page.keyboard.down('j');
+  await page.keyboard.press('z');
+  await page.keyboard.up('j');
+  assert.deepEqual(await commands(page), [left, {type:'release_all'}]);
+});
+
+test('remap shared actions keep independent owners and reject stale or unknown voice results', async t => {
+  const page = await remote(t);
+  await configure(page, {Cross:'f'}, {Circle:'CROSS'});
+  await button(page,'Use hotkeys').click();
+  await page.keyboard.down('f');
+  await page.locator('.remote [data-b="CIRCLE"]').hover();
+  await page.mouse.down();
+  assert.equal(await page.evaluate(() => {
+    window.voice = createControlSource();
+    return voice('CROSS','press');
+  }), true);
+  await page.keyboard.up('f');
+  await page.mouse.up();
+  assert.deepEqual(await commands(page), [pressRelease('CROSS')[0]]);
+  assert.deepEqual(await page.evaluate(() => [
+    voice('CROSS','release'), voice('TRIANGLE','tap'), voice('wake','tap'),
+    voice('constructor','tap'), voice('CROSS','hold'), voice('RIGHT_UP','press')
+  ]), [true,true,false,false,false,true]);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => voice('CROSS','tap')), false);
+  assert.deepEqual(await commands(page), [pressRelease('CROSS')[1],
+    {type:'button',button:'TRIANGLE',action:'tap'}, {type:'stick',stick:'right',x:0,y:-1}, {type:'release_all'}]);
+  await page.evaluate(() => { window.voice = createControlSource(); });
+  await button(page,'Remap controls').click();
+  await button(page,'Cancel').click();
+  assert.equal(await page.evaluate(() => voice('CROSS','tap')), false);
+  assert.deepEqual(await commands(page), []);
+});
+
+test('remap releases before editing and invalid saved keys cannot send unexpected input', async t => {
+  const page = await remote(t);
+  await configure(page, {R2:'f'});
+  await button(page,'Use hotkeys').click();
+  await page.keyboard.down('f');
+  await button(page,'Remap controls').click();
+  await page.keyboard.up('f');
+  await button(page,'Cancel').click();
+  assert.deepEqual(await commands(page), [pressRelease('R2')[0], {type:'release_all'}]);
+  for (const bad of [{pointer:{CROSS:'rest'}},{keys:{R2:'Enter'}},{keys:{R2:'Escape'}}]) {
+    await configure(page, {R2:'f'});
+    await page.evaluate(change => {
+      const saved = JSON.parse(localStorage.getItem(bindingKey));
+      for (const group in change) Object.assign(saved[group], change[group]);
+      localStorage.setItem(bindingKey,JSON.stringify(saved));
+    }, bad);
+    await page.reload();
+    assert.match(await page.locator('#bindingStatus').textContent(), /defaults/);
+    await page.keyboard.press('f');
+    await page.locator('.remote [data-b="CROSS"]').click();
+    assert.deepEqual(await commands(page), pressRelease('CROSS'));
+  }
+});
+
+test('remap editor works with one pointer on a narrow screen and without browser storage', async t => {
+  const page = await remote(t);
+  await page.setViewportSize({width:360,height:640});
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw Error(); }; });
+  await layout(page,'Left').click();
+  await button(page,'Remap controls').click();
+  for (const tab of ['Hotkeys','Mouse','On-screen buttons']) {
+    await button(page,tab).click();
+    assert.ok(await page.locator('#bindings').evaluate(el =>
+      el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight &&
+      [...el.querySelectorAll('button,select')].every(e => e.getBoundingClientRect().height >= 44)));
+  }
+  await binding(page,'D-pad left').selectOption('TOUCHPAD');
+  await button(page,'Save changes').click();
+  assert.match(await page.locator('#bindingStatus').textContent(), /page only/);
+  await compact(page,'LEFT').click();
+  assert.deepEqual(await commands(page), pressRelease('TOUCHPAD'));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
 
 test('both presets send the selected buttons once and keep direction meanings', async t => {
   const page = await remote(t);
@@ -202,6 +365,31 @@ test('both presets at actual 200% Chrome page zoom', async t => {
   assert.equal(metrics[2], 2);
   assert.equal(metrics[3], 1);
   await checkPresets(page, t);
+  await button(page,'Remap controls').click();
+  await binding(page,'Right stick right').selectOption('l');
+  for (const target of [binding(page,'Right stick right'), button(page,'Save changes')]) {
+    await target.focus();
+    assert.ok(await target.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }));
+  }
+  await button(page,'Save changes').press('Enter');
+  await button(page,'Use hotkeys').press('Enter');
+  await page.keyboard.press('l');
+  assert.deepEqual(await commands(page), [
+    {type:'stick',stick:'right',x:1,y:0}, {type:'stick',stick:'right',x:0,y:0}
+  ]);
+});
+
+test('voice guidance uses the server title without starting Assist or sending Cross', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => renderAssist({version:1, phase:'idle', title:'Example Game'}));
+  await page.locator('#voiceHelp summary').press('Enter');
+  assert.ok(await page.locator('#voiceExample').isVisible());
+  assert.match(await page.locator('#voiceExample').textContent(), /Open Example Game with Assist Mode/);
+  assert.equal(await page.locator('#assistControl').isVisible(), false);
+  assert.deepEqual(await commands(page), []);
 });
 
 async function checkPresets(page, t) {
@@ -258,6 +446,28 @@ async function checkPresets(page, t) {
       return root.scrollWidth <= root.clientWidth && innerWidth;
     });
     assert.ok(width);
+    await page.locator('#holdMode').check();
+    await page.locator('[data-hold="Right"]').click();
+    await compact(page, 'CROSS').click();
+    assert.deepEqual(await commands(page), [
+      {type:'stick', stick:'left', x:1, y:0}, ...pressRelease('CROSS'),
+    ]);
+    const release = page.locator('#releaseHolds');
+    for (const edge of ['bottom', 'top']) {
+      await page.evaluate(edge => window.scrollTo(0, edge === 'top' ? 0 : document.body.scrollHeight), edge);
+      assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+      assert.ok(await release.evaluate((el, side) => {
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2;
+        return r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight &&
+          (side === 'Left' ? x < innerWidth / 2 : x > innerWidth / 2) &&
+          document.elementFromPoint(x, r.y + r.height / 2) === el;
+      }, side), side + ' Release all at ' + edge);
+    }
+    await release.click();
+    assert.deepEqual(await commands(page), [{type:'release_all'}]);
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    await page.locator('#holdMode').uncheck();
     t.diagnostic(side + ' width ' + width + ', 8 actions, smallest dimension ' + Math.min(...sizes));
   }
 }

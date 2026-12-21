@@ -590,6 +590,10 @@ async def index(_req):
     return web.FileResponse(ROOT / "web" / "index.html")
 
 
+async def voice_script(_req):
+    return web.FileResponse(ROOT / "web" / "voice.js", headers={"Content-Type": "text/javascript"})
+
+
 async def assist_step(req):
     result = await remote.assist.handle(await body_of(req))
     return web.json_response(result, headers={"Cache-Control": "no-store"})
@@ -888,6 +892,7 @@ def main() -> None:
     app = web.Application(middlewares=[web.middleware(local_browser_only)])
     app.add_routes([
         web.get("/", index),
+        web.get("/voice.js", voice_script),
         web.get("/api/state", state),
         web.get("/api/activity", activity),
         web.get("/api/debug", debug),
