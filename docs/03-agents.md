@@ -172,7 +172,8 @@ tile in the Games row immediately to the right of focus.
    focus. Use `play_game` only on the next picture, with Grand Theft Auto VI selected
    and its Play Game action confirmed. Use `running` only if the third
    picture clearly shows Grand Theft Auto VI opened. The server also checks fresh
-   console running-title metadata before reporting success.
+   console status before reporting success. The console must be awake
+   (status 200), report the exact title and supply a title ID.
 4. Report `unknown` for any uncertainty, banner, dialog, missing or duplicate tile,
    installation, account or purchase prompt. Never infer installation from
    ownership. End on errors or terminal responses. No fallback input.
@@ -190,6 +191,8 @@ The server checks both icons again before Right. Unexpected changes in
 the row, title, center or lower controls still stop the attempt. After Right, the server
 checks that the previous selection appears on the left and the previous
 right-hand icon appears in focus. It repeats this check before Cross.
+It also compares the controls at higher resolution so a thin focus
+outline moving away from Play Game can stop the action.
 Indistinct icons, different layouts or motion may stop the attempt. These
 positions are based on a Media row example and still need Games validation.
 The client must independently identify the exact selected game, Play Game

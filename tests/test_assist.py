@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from assist import (FOCUSED_TILE, RIGHT_TILE, games_picture, matches_preview, moved_right,
                     same_pair, thumbnail, tiles)
@@ -69,7 +69,8 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         server.remote = self.remote = server.Remote("fake")
         self.remote.native = self.pad = Controller()
         self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [SELECTED] * 3 + [RUNNING] * 2)
-        self.remote.running_status = lambda: {"running-app-name": GAME, "running-app-titleid": "fake"}
+        self.remote.running_status = lambda: {"status_code": 200, "running-app-name": GAME,
+                                              "running-app-titleid": "fake"}
         self.assist = self.remote.assist
         self.owner = object()
         self.addCleanup(self.assist.stop, "test ended")
@@ -221,6 +222,33 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.actions(), [{"RIGHT"}])
         self.assertEqual(self.pad.state, NEUTRAL)
         self.assertIsNone(self.assist.expected_tiles)
+
+    async def test_action_focus_move_below_thumbnail_threshold_blocks_cross(self):
+        def action_picture(other):
+            with Image.open(io.BytesIO(SELECTED)) as screen:
+                screen.paste("gray", (280, 420, 360, 465))
+                box = (280, 420, 359, 464) if other else (80, 420, 259, 464)
+                ImageDraw.Draw(screen).rectangle(box, outline="white", width=2)
+                buf = io.BytesIO()
+                screen.save(buf, "JPEG", quality=80)
+                return buf.getvalue()
+
+        play, other = action_picture(False), action_picture(True)
+        self.assertTrue(matches_preview(None, thumbnail(play), thumbnail(other)))
+        for frames in ([play, play, other], [play, other]):
+            with self.subTest(during="confirmation" if len(frames) == 3 else "preview"):
+                self.pad.writes.clear()
+                self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + frames)
+                await self.start_new()
+                result = await self.report("games_right", (await self.report())["frame"])
+                if len(frames) == 3:
+                    result = await self.report("play_game", result["frame"])
+                self.assertFalse(result["ok"])
+                self.assertEqual(self.actions(), [{"RIGHT"}])
+                self.assertEqual(self.pad.state, NEUTRAL)
+                self.assertIsNone(self.remote.inputs)
+                self.assertEqual(self.assist.phase, "ended")
+                self.assertIsNone(self.assist.controls)
 
     async def test_duplicate_tiles_stop_before_right(self):
         self.remote.screenshot = AsyncMock(return_value=games_screen(icons=("gray", "blue", "blue")))
@@ -428,12 +456,14 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.report())["ok"])
 
     async def test_no_launch_claim_without_running_title(self):
-        for name, title_id in (("Grand Theft Auto V", "other"), (GAME, "")):
-            with self.subTest(name=name):
+        for code, name, title_id in ((200, "Grand Theft Auto V", "other"), (200, GAME, ""),
+                                     (620, GAME, "fake"), (None, GAME, "fake")):
+            with self.subTest(name=name, code=code):
                 await self.start_new()
                 self.assist.step = 2
                 self.remote.screenshot = AsyncMock(return_value=RUNNING)
-                self.remote.running_status = lambda: {"running-app-name": name, "running-app-titleid": title_id}
+                self.remote.running_status = lambda: {"status_code": code, "running-app-name": name,
+                                                      "running-app-titleid": title_id}
                 result = await self.report("running", (await self.report())["frame"])
                 self.assertFalse(result["ok"])
                 self.assertIn("could not be verified", result["message"])

@@ -135,6 +135,15 @@ def games_picture(jpeg, step, reference=None):
     return screen.resize((96, 54)), source
 
 
+def action_area(jpeg):
+    """Keep thin focus outlines that disappear in the 96 x 54 thumbnail."""
+    with Image.open(io.BytesIO(jpeg)) as image:
+        screen = image.convert("RGB").resize((480, 270))
+    # The regular check still validates any motion inside the artwork.
+    screen.paste(0, tuple(v * 5 for v in ARTWORK))
+    return screen.crop((0, 80, 480, 270))  # Below the Games row.
+
+
 def moved_right(expected, jpeg):
     # Both transfers must match. A flashing highlight or a changed background
     # cannot by itself show that the intended neighbor is now selected.
@@ -156,7 +165,7 @@ class Assist:
         self.remote = remote
         self.request_id = self.client = self.run = self.session = None
         self.frame = self.preview = self.earlier = self.timer = None
-        self.expected_tiles = self.source = None
+        self.expected_tiles = self.source = self.controls = None
         self.message = ""
         self.phase = "idle"
         self.version = 0
@@ -189,7 +198,7 @@ class Assist:
         if self.timer:
             self.timer.cancel()
         self.timer = self.run = self.session = self.frame = self.preview = self.earlier = None
-        self.expected_tiles = self.source = None
+        self.expected_tiles = self.source = self.controls = None
         self.busy = False
         self.update("ended", message)
 
@@ -301,8 +310,11 @@ class Assist:
                 confirmed = tiles(check, (FOCUSED_TILE, RIGHT_TILE))
                 if not same_pair(self.expected_tiles, confirmed):
                     return self.stop("Cannot verify the same two Games tiles. No Right sent.")
-            elif self.step == 1 and not moved_right(self.expected_tiles, check):
-                return self.stop("Games row changed before launch. No Cross sent.")
+            elif self.step == 1:
+                if not moved_right(self.expected_tiles, check):
+                    return self.stop("Games row changed before launch. No Cross sent.")
+                if self.controls is None or changed(self.controls, action_area(check)):
+                    return self.stop("Controls changed before launch. No Cross sent.")
             if not self.valid(run) or time.monotonic() >= self.expires:
                 return self.stop("Picture expired. No action sent.")
             if self.step == 2:
@@ -310,6 +322,7 @@ class Assist:
                 if self.run is not run:
                     return {"ok": False, "message": "Assist ended."}
                 if (not self.valid(run) or time.monotonic() >= self.expires or not status
+                        or status.get("status_code") != 200
                         or status.get("running-app-name") != TITLE or not status.get("running-app-titleid")):
                     return self.stop("Launch could not be verified. You have control.")
                 self.stop(f"{TITLE} is open. You have control.")
@@ -355,8 +368,12 @@ class Assist:
             self.expected_tiles = tiles(image, (FOCUSED_TILE, RIGHT_TILE))
             if not self.expected_tiles:
                 return self.stop("Cannot distinguish the two Games tiles. No Right sent.")
-        if self.step == 1 and not moved_right(self.expected_tiles, image):
-            return self.stop("Could not verify one step right in the Games row. No Cross sent.")
+        if self.step == 1:
+            if not moved_right(self.expected_tiles, image):
+                return self.stop("Could not verify one step right in the Games row. No Cross sent.")
+            self.controls = action_area(image)
+            if changed(action_area(sample), self.controls):
+                return self.stop("Controls changed before preview. No Cross sent.")
         if self.step == 2 and self.preview is not None:
             delta = pixel_delta(self.preview, preview).crop(FOCUS)
             if sum(delta.histogram()[CHANNEL_DELTA + 1:]) < 8:
