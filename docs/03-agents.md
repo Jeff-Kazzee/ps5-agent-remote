@@ -187,6 +187,13 @@ accept limited motion in the right-side artwork only where pixels were
 already moving and match a sampled color. Inside the tile being left,
 the server can compensate for a gradual brightness change behind a
 high-contrast icon. This never applies to the target game or its controls.
+Before Right and Play Game, the server can also track up to four
+small solid squares moving over plain background to the right of the
+selected tiles. Each must match in size, color and background across
+the samples. Only squares already seen moving may move again during
+confirmation. A new badge, an unmatched square or a change near the
+selection gets no exception. The player sees the original picture.
+
 The server checks both icons again before Right. Unexpected changes in
 the row, title, center or lower controls still stop the attempt. After Right, the server
 checks that the previous selection appears on the left and the previous

@@ -6,6 +6,7 @@ import base64
 import io
 import secrets
 import time
+from dataclasses import dataclass
 
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
@@ -23,8 +24,8 @@ def thumbnail(jpeg):
         return image.convert("RGB").resize((96, 54))
 
 
-# Regions in the 96 x 54 Games thumbnail. Never mask the Games row, title,
-# center (dialogs), or lower controls. Only recurring artwork can move.
+# Regions in the 96 x 54 Games thumbnail. Never mask the selection, title,
+# center (dialogs), or lower controls. Check small decorations separately.
 ARTWORK = (72, 19, 96, 39)
 FOCUS = (6, 5, 37, 16)
 MAX_MOTION = 192  # Fewer than 4% of thumbnail pixels, even inside the artwork.
@@ -121,17 +122,94 @@ def same_pair(expected, current):
     return tile_error(source, corrected) <= MAX_TILE_ERROR and not changed(source, corrected)
 
 
-def games_picture(jpeg, step, reference=None):
-    """Compare only the old tile's interior. Keep its border and the rest of the frame."""
+# Full-size coordinates, away from the selected tiles, title and lower controls.
+DECORATIONS = (390, 50, 950, 155)
+
+
+@dataclass
+class GamesReference:
+    icon: Image.Image
+    strip: Image.Image
+    moving: tuple = ()
+
+
+def square_moves(shown, other, known):
+    """Match isolated, solid squares exchanging places with plain background.
+
+    At preview time (known is None) remember where each square is in the
+    picture shown to the player. A recheck can only move those same squares.
+    Any unexplained shape leaves the original screen comparison in force.
+    """
+    if known is not None and not known:
+        return []
+    # JPEG color can bleed over a square's edge. Locate the outline in
+    # luminance, then compare both fills and the visible background in RGB.
+    delta = ImageChops.difference(shown.convert("L"), other.convert("L"))
+    mask = delta.point(lambda v: 255 if v > CHANNEL_DELTA else 0)
+    old, new = [], []
+    while bounds := mask.getbbox():
+        if len(old) + len(new) >= 8:
+            return []
+        y = bounds[1]
+        row = mask.crop((0, y, mask.width, y + 1)).tobytes()
+        x = row.index(255)
+        side = row.find(b"\x00", x) - x
+        if not 6 <= side <= 24 or min(x, y, mask.width - x - side, mask.height - y - side) < 5:
+            return []
+        box = (x, y, x + side, y + side)
+        if mask.crop(box).getextrema()[0] == 0:
+            return []
+        # Require a uniform fill, with a plain matching surround. An outlined
+        # focus border, text, badge on a tile or banner is not background.
+        patch = (x - 5, y - 5, x + side + 5, y + side + 5)
+        a, b = shown.crop(patch), other.crop(patch)
+        solid = [max(ImageStat.Stat(im).stddev) < 9 for im in (a, b)]
+        if solid.count(True) != 1:
+            return []
+        blank, filled = (b, a) if solid[1] else (a, b)
+        middle = (7, 7, side + 3, side + 3)
+        if max(ImageStat.Stat(filled.crop(middle)).stddev) > 12:
+            return []
+        filled.paste(blank.crop((3, 3, side + 7, side + 7)), (3, 3))
+        if changed(filled, blank):
+            return []
+        (old if solid[1] else new).append(box)
+        mask.paste(0, box)
+
+    if len(old) != len(new) or (known is not None and not set(old).issubset(known)):
+        return []
+    moves = []
+    for src in old:
+        for dst in new:
+            if (src[2] - src[0] == dst[2] - dst[0]
+                    and tile_error(shown.crop(src), other.crop(dst)) <= 12
+                    and tile_error(other.crop(src), shown.crop(dst)) <= 12):
+                new.remove(dst)
+                moves.append((src, dst))
+                break
+        else:
+            return []
+    return moves
+
+
+def games_picture(jpeg, step, reference=None, *, sample=False):
+    """Normalize verified decoration motion only in the comparison copy."""
     if step >= 2:
         return thumbnail(jpeg), None
     with Image.open(io.BytesIO(jpeg)) as image:
         screen = image.convert("RGB").resize((960, 540))
     x, y, right, bottom = FOCUSED_TILE if step == 0 else LEFT_TILE
     box = x + 2, y + 2, right - 2, bottom - 2
-    source = screen.crop(box)
+    source = GamesReference(screen.crop(box), screen.crop(DECORATIONS))
     if reference is not None:
-        screen.paste(compensate_light(reference, source), box)
+        screen.paste(compensate_light(reference.icon, source.icon), box)
+        moves = square_moves(reference.strip, source.strip, None if sample else reference.moving)
+        if sample:
+            reference.moving = tuple(src for src, _ in moves)
+        for pair in moves:
+            for rect in pair:
+                screen.paste(reference.strip.crop(rect),
+                             (DECORATIONS[0] + rect[0], DECORATIONS[1] + rect[1]))
     return screen.resize((96, 54)), source
 
 
@@ -360,7 +438,7 @@ class Assist:
         if not image or not self.valid(run):
             return self.stop("Fresh picture unavailable. You have control.")
         preview, source = games_picture(image, self.step)
-        earlier = games_picture(sample, self.step, source)[0] if sample else None
+        earlier = games_picture(sample, self.step, source, sample=True)[0] if sample else None
         if earlier is not None and not artwork_only(pixel_delta(earlier, preview)):
             region = change_region(earlier, preview)
             return self.stop(f"{region} changed before preview. You have control.")

@@ -64,6 +64,15 @@ def lit_row(selected=False, light=0, overlay=None):
         return buf.getvalue()
 
 
+def with_squares(base, *points, size=8, color=(180, 195, 210)):
+    with Image.open(io.BytesIO(base)) as image:
+        for x, y in points:
+            image.paste(color, (x, y, x + size, y + size))
+        buf = io.BytesIO()
+        image.save(buf, "JPEG", quality=80)
+        return buf.getvalue()
+
+
 class AssistTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         server.remote = self.remote = server.Remote("fake")
@@ -224,8 +233,10 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.assist.expected_tiles)
 
     async def test_action_focus_move_below_thumbnail_threshold_blocks_cross(self):
-        def action_picture(other):
+        def action_picture(other, x=None):
             with Image.open(io.BytesIO(SELECTED)) as screen:
+                if x is not None:
+                    screen.paste((180, 195, 210), (x, 90, x + 8, 98))
                 screen.paste("gray", (280, 420, 360, 465))
                 box = (280, 420, 359, 464) if other else (80, 420, 259, 464)
                 ImageDraw.Draw(screen).rectangle(box, outline="white", width=2)
@@ -235,8 +246,10 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
 
         play, other = action_picture(False), action_picture(True)
         self.assertTrue(matches_preview(None, thumbnail(play), thumbnail(other)))
-        for frames in ([play, play, other], [play, other]):
-            with self.subTest(during="confirmation" if len(frames) == 3 else "preview"):
+        moving = [action_picture(False, 800), action_picture(False, 820), action_picture(True, 840)]
+        for label, frames in (("confirmation", [play, play, other]), ("preview", [play, other]),
+                              ("moving square during confirmation", moving)):
+            with self.subTest(during=label):
                 self.pad.writes.clear()
                 self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + frames)
                 await self.start_new()
@@ -270,6 +283,41 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Upper screen changed during confirmation", result["message"])
         self.assertEqual(self.assist.view()["message"], result["message"])
         self.assertEqual(self.actions(), [])
+
+    async def test_moving_squares_require_confirmed_icons_and_play_game(self):
+        # A tiny square displaced 20px triggered the same stop as live check 08.
+        frames = [with_squares(base, (x, 90), (x - 80, 114))
+                  for base in (GAMES, SELECTED) for x in (800, 820, 840)]
+        self.remote.screenshot = AsyncMock(side_effect=frames + [RUNNING, RUNNING])
+        await self.start()
+        first = await self.report()
+        self.assertTrue(first["ok"], first.get("message"))
+        self.assertEqual(self.actions(), [])
+        second = await self.report("games_right", first["frame"])
+        self.assertTrue(second["ok"], second.get("message"))
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        third = await self.report("play_game", second["frame"])
+        self.assertTrue(third["ok"], third.get("message"))
+        self.assertTrue((await self.report("running", third["frame"]))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}, {"CROSS"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+        self.assertIsNone(self.assist.source)
+
+    async def test_square_motion_never_proves_a_move_or_hides_a_banner(self):
+        first, shown, check = [with_squares(GAMES, (x, 90)) for x in (800, 820, 840)]
+        self.remote.screenshot = AsyncMock(side_effect=[first, shown, check, first, shown])
+        await self.start()
+        second = await self.report("games_right", (await self.report())["frame"])
+        self.assertFalse(second["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+        banner = with_squares(games_screen(overlay=(620, 60, 935, 82)), (840, 90))
+        self.remote.screenshot = AsyncMock(side_effect=[first, shown, banner])
+        await self.start_new()
+        result = await self.report("games_right", (await self.report())["frame"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
 
     async def test_repeating_artwork_is_not_a_new_selection(self):
         still, moving = games_screen(), games_screen(animation=True)
@@ -577,6 +625,48 @@ class PictureGuardTests(unittest.TestCase):
             with self.subTest(name=name):
                 current = thumbnail(games_screen(overlay=box))
                 self.assertFalse(matches_preview(earlier, shown, current))
+
+    def test_decoration_requires_matching_prior_motion(self):
+        for size in (6, 8, 12, 16, 24):
+            with self.subTest(size=size):
+                first, shown, check = [with_squares(GAMES, (x, 90), size=size)
+                                       for x in (785, 820, 860)]
+                preview, ref = games_picture(shown, 0)
+                self.assertFalse(matches_preview(None, preview, thumbnail(check)))
+                earlier, _ = games_picture(first, 0, ref, sample=True)
+                self.assertTrue(matches_preview(None, preview, earlier))
+                now, _ = games_picture(check, 0, ref)
+                self.assertTrue(matches_preview(earlier, preview, now))
+                # A new session with the same picture has no motion history.
+                fresh, other = games_picture(shown, 0)
+                self.assertFalse(matches_preview(None, fresh, games_picture(check, 0, other)[0]))
+
+    def test_square_exceptions_do_not_cover_controls_or_new_content(self):
+        start = with_squares(GAMES, (800, 90))
+        preview, ref = games_picture(with_squares(GAMES, (820, 90)), 0)
+        earlier, _ = games_picture(start, 0, ref, sample=True)
+        for label, picture in {
+            "appeared": with_squares(GAMES, (820, 90), (860, 90)),
+            "disappeared": GAMES,
+            "different color": with_squares(GAMES, (860, 90), color="white"),
+            "different size": with_squares(GAMES, (860, 90), size=14),
+            "banner": with_squares(games_screen(overlay=(620, 60, 940, 84)), (860, 90)),
+            "dialog": with_squares(games_screen(overlay=(390, 240, 664, 360)), (860, 90)),
+            "action": with_squares(games_screen(overlay=(110, 425, 200, 450)), (860, 90)),
+            "selection": with_squares(SELECTED, (860, 90)),
+        }.items():
+            with self.subTest(label=label):
+                self.assertFalse(matches_preview(earlier, preview, games_picture(picture, 0, ref)[0]))
+
+    def test_never_learn_motion_on_controls_or_the_selected_tiles(self):
+        for x, y, side in ((85, 90, 8), (185, 90, 8), (620, 20, 8), (620, 170, 8),
+                           (425, 265, 8), (100, 430, 8), (800, 90, 32)):
+            with self.subTest(x=x, y=y, side=side):
+                preview, ref = games_picture(with_squares(GAMES, (x, y), size=side), 0)
+                sample = with_squares(GAMES, (x + 42, y), size=side)
+                earlier, _ = games_picture(sample, 0, ref, sample=True)
+                self.assertFalse(matches_preview(None, preview, earlier))
+                self.assertFalse(ref.moving)
 
     def test_one_pixel_is_never_a_blanket_exception(self):
         base = Image.new("RGB", (96, 54))
