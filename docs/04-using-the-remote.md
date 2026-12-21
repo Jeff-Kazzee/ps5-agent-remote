@@ -134,6 +134,10 @@ Choose **Remap controls** beside the layouts. Opening the editor releases
 current inputs. A controller, live picture and connected agent are all
 optional for setup.
 
+In **Left** or **Right**, the editor opens on your chosen side. Choose
+**Set up mouse** or **Voice phrases** next to the one-handed controls
+to go straight to that tab.
+
 - **Hotkeys** assigns one key to each button or stick direction. For
   example, set Cross to Space and Left stick right to D. Hold D and
   press Space to use both at once. Two directions on one stick combine
@@ -146,13 +150,20 @@ optional for setup.
 - **Mouse** assigns left, middle or right click over the live picture.
   These start unassigned. Hold a click to keep the button down. Release
   it, move off the picture or turn off Live view to let go. The rest of
-  the page keeps its usual mouse behavior.
+  the page keeps its usual mouse behavior. **Use one-handed mouse preset**
+  assigns left click to Cross, right click to Circle and middle click to
+  Release all.
+- **Voice** lets you name actions. **Add common phrases** adds “Jump”
+  for Cross, “Go back” for Circle and “Run” for left stick up. “Run”
+  pushes forward for up to five seconds. What happens depends on the
+  game. Say “Stop” to release early. Saving leaves the microphone off.
 
-If you choose an assignment already in use on that tab, the two rows
-swap. Check both changes above the save button. Choose **Save changes**
-to apply all three tabs in this browser. **Cancel** or Esc discards edits.
-To start over, choose **Reset defaults** and then **Save changes**.
-Resetting these mappings leaves your layout and favorites alone.
+Reusing a key, on-screen action or mouse assignment swaps the two rows.
+Voice phrases must be unique. Choose **Save changes** to apply all tabs
+in this browser. **Cancel** or Esc discards edits. **Reset defaults**
+resets keys and buttons. Use **Reset phrases** on the Voice tab to clear
+custom phrases separately. Save to confirm either reset. Your layout
+and favorites stay the same.
 
 **Esc** always releases active controls during play. You can also assign
 another key or mouse click to **Release all**. Nothing stays pressed

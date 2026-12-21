@@ -94,6 +94,8 @@ class Remote:
         self.retry_after = 0.0
         self.message = ""
         self.native: NativeSession | None = None
+        self._voice_native = None
+        self._voice_id = None
         self.inputs: InputRun | None = None
         self.input_epoch = 0
         self.browser_seqs = {}
@@ -130,6 +132,15 @@ class Remote:
         # Snapshot before awaiting the HTTP body. A tab may release while idle.
         return self.input_epoch, self.browser_releases.get(self.from_browser(req), 0)
 
+    def voice_session(self):
+        # A listening interval must not span a reconnect or an Assist handoff.
+        if not self.connected() or self.assist.phase in ("waiting", "active"):
+            return None
+        if self._voice_native is not self.native:
+            self._voice_native = self.native
+            self._voice_id = secrets.token_urlsafe(16)
+        return f"{self._voice_id}.{self.assist.version}"
+
     def snapshot(self) -> dict:
         st = self.status
         data = store.load()
@@ -147,6 +158,7 @@ class Remote:
             "signed_in": (data.get("account") or {}).get("online_id"),
             "linked": bool(store.console(data, self.mac())),
             "connected": self.connected(),
+            "voice_session": self.voice_session(),
             "connecting": self.lock.locked(),
             "keyboard_open": bool(s and s.keyboard_open),
             "keyboard_text": s.keyboard_text if s else "",
@@ -268,6 +280,7 @@ class Remote:
         self.release_all()
         self._connecting = None
         s, self.native = self.native, None
+        self._voice_native = None
         if s:
             s.stop()
 
@@ -312,14 +325,22 @@ class Remote:
             raise asyncio.CancelledError
         return self.native
 
-    async def execute(self, run, operation, *args):
+    async def execute(self, run, operation, *args, voice_session=None):
         # Preserve WebSocket order during startup. Never lock out a release
         # or hold the lock during a tap, delayed keyboard submit or play step.
         async with run.ready:
             if run is not self.inputs:
                 raise asyncio.CancelledError
             self.touch()
-            if not await self.ensure_session():
+            if voice_session is not None:
+                # An asynchronous result can wait behind a previous input.
+                # Never let it request a connection or execute on a new one.
+                if voice_session != self.voice_session():
+                    self.release_all(run.owner)
+                    if run.seq is not None:
+                        await notify_reset(run.owner, run.seq)
+                    return
+            elif not await self.ensure_session():
                 if run is self.inputs:
                     self.release_all()
                 return {"ok": False, "error": self.message}
@@ -799,13 +820,21 @@ def manual_input(sock, data):
         releasing = phase == "end" or (phase is None and not x and not y)
     else:
         return
-    if remote.assist.phase == "waiting" and not releasing:
+    voice_session = data.get("voice_session")
+    if "voice_session" in data and (not voice_session or voice_session != remote.voice_session()):
+        run = remote.inputs
+        if run and run.owner is sock and not run.assist_id and not run.http:
+            remote.release_all(sock)
+        if data.get("seq") is not None:
+            asyncio.create_task(notify_reset(sock, data["seq"]))
+        return
+    if remote.assist.phase == "waiting" and not releasing and phase != "move":
         remote.assist.stop("You took manual control.")
     remote.retire_lost_session()
     run = remote.inputs
     # Frames already in flight from a previous drag cannot retake control.
     if phase in ("move", "end") and (not run or run.owner is not sock or which not in run.drags):
-        if data.get("seq") is not None and (not run or run.owner is not sock):
+        if data.get("seq") is not None and (not run or run.owner is not sock or run.assist_id):
             asyncio.create_task(notify_reset(sock, data["seq"]))
         return
     if not run or run.owner is not sock or run.assist_id or run.http:
@@ -825,7 +854,7 @@ def manual_input(sock, data):
 
     async def apply_input():
         try:
-            await remote.execute(run, operation, *args)
+            await remote.execute(run, operation, *args, voice_session=voice_session)
         except Exception:
             log.exception("Manual input failed")
             if remote.inputs is run:

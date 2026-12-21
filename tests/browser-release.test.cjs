@@ -33,7 +33,7 @@ async function remote(t) {
     window.fetch = async (url, options) => {
       if (options?.method === 'POST') commands.push(url);
       return Response.json(url === '/api/activity' ? [] : {
-        ok: true, connected: true, linked: true, power: 'on',
+        ok: true, connected: true, linked: true, power: 'on', voice_session: 'session-1',
       });
     };
   });
@@ -41,7 +41,13 @@ async function remote(t) {
   return page;
 }
 
-const sent = page => page.evaluate(() => commands.splice(0));
+const sent = async page => (await page.evaluate(() => commands.splice(0))).map(frame => {
+  if (frame.voice_session !== undefined) {
+    assert.equal(frame.voice_session, 'session-1');
+    delete frame.voice_session;
+  }
+  return frame;
+});
 // Exercise the real recognition callbacks without granting microphone access.
 async function voicePage(t, status = 'available') {
   const page = await remote(t);
@@ -83,6 +89,93 @@ const typeVoice = async (page, text) => {
   await page.locator('#voiceText').fill(text);
   await page.locator('#voiceText').press('Enter');
 };
+
+test('one-handed mouse setup follows either hand and saves only on request', async t => {
+  const page = await remote(t);
+  for (const side of ['left','right']) {
+    await page.click('[data-layout="' + side + '"]');
+    await page.click('#quickMouse');
+    const box = await page.locator('#bindings').boundingBox();
+    assert.ok(side === 'left' ? box.x < 200 : box.x + box.width > 1080);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mouseTab');
+    await page.click('#bindingRows .preset');
+    await page.click(side === 'left' ? '#cancelBindings' : '#saveBindings');
+    await page.reload();
+    assert.deepEqual(await page.evaluate(() => bindings.mouse), side === 'left'
+      ? await page.evaluate(() => defaultBindings().mouse)
+      : {primary:'CROSS',middle:'RELEASE_ALL',secondary:'CIRCLE'});
+  }
+});
+
+test('one-handed voice setup validates phrases and applies the saved preset to speech', async t => {
+  const page = await voicePage(t);
+  await page.setViewportSize({width:360,height:640});
+  await page.click('[data-layout="right"]');
+  await page.click('#quickVoice');
+  await page.click('#bindingRows .preset');
+  assert.ok(await page.evaluate(() => ['bindings','bindingRows'].every(id => {
+    const el = document.getElementById(id);
+    return el.scrollWidth <= el.clientWidth;
+  })));
+  await page.click('#cancelBindings');
+  await page.click('#quickVoice');
+  const cross = page.getByLabel('Phrase for Cross',{exact:true});
+  assert.equal(await cross.inputValue(),'');
+  await page.click('#bindingRows .preset');
+  assert.equal(await cross.inputValue(),'jump');
+  await cross.fill('stop');
+  await page.click('#saveBindings');
+  assert.equal(await cross.getAttribute('aria-invalid'),'true');
+  await cross.fill('jump');
+  await page.click('#saveBindings');
+  await page.reload();
+  await page.locator('#voicePanel > summary').click();
+  await listen(page);
+  await say(page,'Jump');
+  await say(page,'Go back');
+  await say(page,'Run');
+  await say(page,'Stop');
+  assert.deepEqual(await sent(page), [
+    button('CROSS','tap',1), button('CIRCLE','tap',2),
+    {type:'stick',stick:'left',phase:'start',x:0,y:-1,seq:3}, release(4)
+  ]);
+});
+
+test('voice presses carry their original session and cannot survive a reconnect', async t => {
+  const page = await voicePage(t);
+  await listen(page);
+  await say(page,'Move up');
+  await say(page,'Press cross');
+  assert.deepEqual(await page.evaluate(() => commands.splice(0).map(c => c.voice_session)), ['session-1','session-1']);
+  await page.evaluate(() => render({...lastState, voice_session:'session-2'}));
+  await say(page,'Press Right');
+  assert.deepEqual((await sent(page)).map(c => c.phase), ['end']);
+  assert.equal(await page.evaluate(() => sessions[0].aborted), true);
+});
+
+test('typed stop releases manual holds while Assist is pending', async t => {
+  const page = await voicePage(t);
+  await page.locator('#holdMode').check();
+  await page.locator('[data-hold="R2"]').click();
+  await requestAssist(page,'waiting');
+  await typeVoice(page,'stop');
+  assert.deepEqual(await sent(page), [button('R2','press',1),release(2)]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+});
+
+test('releasing one of two stick keys only sends a continuation frame', async t => {
+  const page = await remote(t);
+  await page.locator('#editBindings').click();
+  await page.getByRole('combobox',{name:'Left stick up',exact:true}).selectOption('w');
+  await page.getByRole('combobox',{name:'Left stick right',exact:true}).selectOption('d');
+  await page.locator('#saveBindings').click();
+  await page.locator('#useKeys').click();
+  await page.keyboard.down('w');
+  await page.keyboard.down('d');
+  await page.keyboard.up('d');
+  await page.keyboard.up('w');
+  assert.deepEqual((await sent(page)).map(c => c.phase), ['start','start','move','end']);
+});
 
 test('direct voice uses saved phrases with manual movement and never interprets an agent request', async t => {
   const page = await voicePage(t);

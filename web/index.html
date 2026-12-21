@@ -215,17 +215,40 @@
   #bindings::backdrop { background: #02050bd9; }
   #bindings[open] { display: flex; flex-direction: column; }
   #bindings header, #bindings footer { padding: 12px 16px; }
-  #bindings h2 { margin: 0 0 10px; font-size: 20px; }
-  #bindings button, #bindings select {
-    min-height: 44px; padding: 6px 12px; font: inherit; border-radius: 9px;
+  #bindings h2 { margin: 0; font-size: 21px; }
+  #bindings button, #bindings select, #bindings input {
+    min-height: 48px; padding: 6px 10px; font: inherit; border-radius: 10px;
   }
+  #bindingHead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+  #bindingSide { color:#a6caff; font-size:13px; }
+  main:has([data-side="left"]) #bindings { margin-left: max(2vw, (100vw - 1200px) / 2); }
+  main:has([data-side="right"]) #bindings { margin-right: max(2vw, (100vw - 1200px) / 2); }
+  #bindingRows h3 { margin: 14px 0 4px; font-size:14px; color:#a6caff; }
+  #bindingRows label + label { border-top:1px solid var(--line); }
+  #bindingRows .assigned { border-color: #8bb6ff; background: #203859; }
+  #bindingRows .preset { width:100%; text-align:left; border:1px solid #659fe8; margin:4px 0; padding:12px; }
+  .preset strong, .preset span { display:block; }
+  .preset span, #bindingRows small { display:block; color:#b8c6dc; margin-top:3px; }
+  #bindingRows input { min-width:0; }
+  #bindingRows input[aria-invalid=true] { border-color:var(--warn); }
+  #compact .settings { display:grid; grid-template-columns:1fr 1fr; }
+  #compact .settings button { padding-inline:5px; }
+  #compact #voicePanel { margin-top:0; }
   #bindings select { width: 100%; color: var(--text); background: var(--panel2); border: 1px solid #65708a; }
   #bindingRows { overflow: auto; padding: 4px 16px; scroll-padding: 8px; border-block: 1px solid var(--line); }
-  #bindingRows label { display: grid; grid-template-columns: 1fr 1.2fr; align-items: center; gap: 8px; padding: 5px 0; }
+  #bindingRows label { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); align-items: center; gap: 8px; padding: 7px 0; }
   #bindingRows select { min-width: 0; }
   #bindingRows p { margin: 6px 0 12px; color: #b8c6dc; }
   #bindings footer, #bindingTabs { display: flex; gap: 8px; flex-wrap: wrap; }
-  #bindingTabs button { flex: 1; }
+  #bindingTabs button { flex: 1; padding:6px; }
+  #bindingTabs #pointerTab { flex:1.5; }
+  #bindings button:disabled { opacity:.5; cursor:default; }
+  @media (max-width: 480px) {
+    #bindingTabs { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+    #bindings header, #bindings footer { padding:10px; }
+    #bindingRows { padding-inline:10px; }
+    #bindings #bindingTabs button { min-height:44px; }
+  }
   #bindingTabs [aria-pressed=true], #saveBindings { color: #10172b; background: #a6caff; font-weight: bold; }
   #bindingNote { width: 100%; color: #ffdc9b; }
   #restoreBindings { margin-right: auto; }
@@ -307,11 +330,15 @@
   </div>
   <dialog id="bindings" aria-labelledby="bindingTitle">
     <header>
-      <h2 id="bindingTitle">Remap controls</h2>
+      <div id="bindingHead">
+        <h2 id="bindingTitle">Remap controls</h2>
+        <span id="bindingSide"></span>
+      </div>
       <div id="bindingTabs" role="group" aria-label="Input to customize">
         <button id="keyTab" autofocus>Hotkeys</button>
         <button id="pointerTab">On-screen buttons</button>
         <button id="mouseTab">Mouse</button>
+        <button id="voiceTab">Voice</button>
       </div>
     </header>
     <div id="bindingRows"></div>
@@ -406,6 +433,8 @@
       </div>
       <div id="pins"></div>
       <div class="settings">
+        <button id="quickMouse" aria-haspopup="dialog">Set up mouse</button>
+        <button id="quickVoice" aria-haspopup="dialog" hidden>Voice phrases</button>
         <button id="editPins" aria-controls="slots" aria-expanded="false">Edit favorites</button>
         <button id="resetLayout">Reset layout</button>
       </div>
@@ -604,13 +633,13 @@ const draggingSticks = new Set();
 let inputGeneration = 0;
 // Capture before starting an asynchronous input (for example, voice recognition).
 // Never let a delayed result cross a reset, editor, layout or connection change.
-function createControlSource() {
+function createControlSource(voiceSession) {
   const generation = inputGeneration, socket = ws, token = Symbol();
   const ready = canSend() && !$("bindings").open;
   return (id, phase) => ready && (generation === inputGeneration || phase === "release") && socket === ws &&
-    dispatchControl(id, phase, token);
+    dispatchControl(id, phase, token, voiceSession);
 }
-function updateStick(stick) {
+function updateStick(stick, initiating, voiceSession) {
   let x = 0, y = 0, active = false;
   for (const id of new Set(activeControls.values())) {
     const dir = stickActions.get(id);
@@ -624,9 +653,12 @@ function updateStick(stick) {
   y /= scale;
   const knob = document.querySelector('[data-stick="' + stick + '"] .knob');
   knob.style.transform = active ? "translate(" + x * 38 + "px," + y * 38 + "px)" : "";
-  send({type:"stick", stick, phase:active ? "start" : "end", x, y});
+  // Letting go of one key can leave another direction held. A release
+  // updates the existing run only, even when the vector remains nonzero.
+  const phase = !active ? "end" : initiating ? "start" : "move";
+  send({type:"stick", stick, phase, x, y, voice_session:initiating ? voiceSession : undefined});
 }
-function dispatchControl(id, phase, source) {
+function dispatchControl(id, phase, source, voiceSession) {
   if (id === "RELEASE_ALL" && phase === "tap") {
     releaseLocalInputs(true);
     return true;
@@ -637,7 +669,7 @@ function dispatchControl(id, phase, source) {
   const wasDown = [...activeControls.values()].includes(id);
   if (phase === "tap") {
     if (dir || wasDown) return false;
-    send({type:"button", button:id, action:"tap"});
+    send({type:"button", button:id, action:"tap", voice_session:voiceSession});
     return true;
   }
   if (phase === "press" && !activeControls.has(source)) activeControls.set(source, id);
@@ -645,9 +677,9 @@ function dispatchControl(id, phase, source) {
   else return false;
   const down = [...activeControls.values()].includes(id);
   if (wasDown === down && !dir) return true;
-  if (dir) updateStick(dir.stick);
+  if (dir) updateStick(dir.stick, phase === "press", voiceSession);
   else {
-    send({type:"button", button:id, action:phase});
+    send({type:"button", button:id, action:phase, voice_session:down ? voiceSession : undefined});
     for (const el of document.querySelectorAll('[data-action="' + id + '"]')) el.classList.toggle("down", down);
   }
   return true;
@@ -861,23 +893,50 @@ function editBindings(group) {
   $("keyTab").setAttribute("aria-pressed", String(keyboard));
   $("pointerTab").setAttribute("aria-pressed", String(group === "pointer"));
   $("mouseTab").setAttribute("aria-pressed", String(mouse));
+  $("voiceTab").setAttribute("aria-pressed", String(group === "voice"));
+  $("restoreBindings").textContent = group === "voice" ? "Reset phrases" : "Reset defaults";
   $("bindingNote").textContent = "";
   const rows = $("bindingRows");
   const help = document.createElement("p");
   help.textContent = mouse ?
-    "These clicks work only over the live picture. Move off it to release. Leave a click unassigned to keep its usual behavior." : keyboard ?
-    "Choose a key for each action. Hold a key to keep it pressed. Esc always releases all controls." :
-    "Choose what each original button sends in every layout. Labels change with your choices. Favorites stay independent.";
-  help.textContent += " If a choice is already in use, the two rows swap.";
+    "Clicks work on the live picture. Move off the picture to release." : keyboard ?
+    "Choose a key to press or hold. Esc always releases all." :
+    "Choose the action for each original button. Favorites stay independent.";
+  help.textContent += " Reusing an assignment swaps the two rows.";
   rows.replaceChildren(help);
   rows.scrollTop = 0;
+  if (group === "voice") {
+    voiceControls.editPhrases(rows, draft.phrases);
+    return;
+  }
+  if (mouse) {
+    const preset = document.createElement("button");
+    preset.className = "preset";
+    preset.innerHTML = "<strong>Use one-handed mouse preset</strong><span>Left → Cross · Right → Circle · Middle releases all</span>";
+    preset.onclick = () => {
+      draft.mouse = {primary:"CROSS", middle:"RELEASE_ALL", secondary:"CIRCLE"};
+      editBindings("mouse");
+      $("bindingNote").textContent = "Mouse preset ready. Save to apply.";
+      $("bindingRows").querySelector(".preset").focus();
+    };
+    rows.append(preset);
+  }
+  const defaults = defaultBindings()[group];
+  const headings = {UP:"D-pad", CROSS:"Face buttons", L1:"Shoulders and sticks", OPTIONS:"Other buttons",
+    RELEASE_ALL:"Safety", LEFT_UP:"Left stick", RIGHT_UP:"Right stick", primary:"Mouse clicks"};
   const choices = bindingChoices(group);
   const fields = new Map();
   for (const [id,value] of Object.entries(draft[group])) {
+    if (headings[id]) {
+      const heading = document.createElement("h3");
+      heading.textContent = headings[id];
+      rows.append(heading);
+    }
     const label = document.createElement("label"), field = document.createElement("select");
     label.append(labels[id], field);
     for (const [key,text] of choices) field.add(new Option(text, key));
     field.value = value;
+    field.classList.toggle("assigned",value !== defaults[id]);
     // Arrowing through a closed native select previews several options. Only
     // the final choice may displace a binding, not every row passed on the way.
     let before;
@@ -892,7 +951,10 @@ function editBindings(group) {
         current[other] = current[id];
       }
       current[id] = next;
-      for (const [row,select] of fields) select.value = current[row];
+      for (const [row,select] of fields) {
+        select.value = current[row];
+        select.classList.toggle("assigned",current[row] !== defaults[row]);
+      }
       $("bindingNote").textContent = labels[id] + " → " + choices.get(next) +
         (other ? " · " + labels[other] + " → " + choices.get(current[other]) : "");
     });
@@ -900,7 +962,7 @@ function editBindings(group) {
     rows.append(label);
   }
 }
-$("editBindings").addEventListener("click", () => {
+function openBindings(group) {
   if (assistView?.phase === "active") {
     $("bindingStatus").textContent = "Stop Assist before remapping controls.";
     $("assistControl").focus();
@@ -908,19 +970,37 @@ $("editBindings").addEventListener("click", () => {
   }
   releaseLocalInputs();
   draft = structuredClone(bindings);
-  editBindings("keys");
+  draft.phrases = voiceControls?.draftPhrases();
+  $("bindingSide").textContent = {left:"Left hand", right:"Right hand"}[$("top").dataset.side] || "Standard";
+  $("voiceTab").disabled = !voiceControls;
+  editBindings(group);
   $("bindings").showModal();
-});
+  $("bindingTabs").querySelector('[aria-pressed="true"]').focus();
+}
+$("editBindings").onclick = () => openBindings("keys");
+$("quickMouse").onclick = () => openBindings("mouse");
+$("quickVoice").onclick = () => openBindings("voice");
+$("voiceTab").onclick = () => editBindings("voice");
 $("keyTab").onclick = () => editBindings("keys");
 $("pointerTab").onclick = () => editBindings("pointer");
 $("mouseTab").onclick = () => editBindings("mouse");
 $("restoreBindings").onclick = () => {
+  if ($("voiceTab").getAttribute("aria-pressed") === "true") {
+    draft.phrases = new Map();
+    editBindings("voice");
+    $("bindingNote").textContent = "Custom phrases cleared. Save to apply or cancel to keep them.";
+    return;
+  }
+  const phrases = draft.phrases;
   draft = defaultBindings();
+  draft.phrases = phrases;
   editBindings("keys");
   $("bindingNote").textContent = "Defaults for keys and buttons ready. Save to apply.";
 };
 $("cancelBindings").onclick = () => $("bindings").close();
 $("saveBindings").onclick = () => {
+  if (voiceControls && !voiceControls.commitPhrases(draft.phrases)) return;
+  delete draft.phrases;
   bindings = draft;
   applyBindings();
   $("bindings").close();
@@ -1041,6 +1121,8 @@ function showLayout(side) {
   $("compact").hidden = standard;
   if (standard) $("standard").prepend($("holds"));
   else $("pins").after($("holds"));
+  if (standard) $("voiceHelp").before($("voicePanel"));
+  else $("holds").after($("voicePanel"));
   $("standard").hidden = $("standardHome").hidden = !standard;
   for (const el of layouts) el.setAttribute("aria-pressed", String(el.dataset.layout === side));
   editPins(false);
@@ -1157,6 +1239,7 @@ $("linkbtn").addEventListener("click", async () => {
 
 let lastState = null, stateVersion = 0, connectionKnown = false;
 function render(s) {
+  if (lastState?.voice_session !== s.voice_session) voiceControls?.end("Session changed. Start listening again.");
   connectionKnown = true;
   if (!s.connected) voiceControls?.end("Remote disconnected. Voice controls stopped.");
   lastState = s;

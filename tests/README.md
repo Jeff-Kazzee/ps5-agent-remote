@@ -34,7 +34,10 @@ profile and checks its effect on both viewport width and pixel ratio.
 Keyboard, pointer, mouse clicks on live video and click-to-hold resolve
 to the same action IDs in `web/index.html`. Each input owns its press.
 An asynchronous adapter such as the direct voice listener should call
-`createControlSource()` **before** starting recognition. Use the returned
+`createControlSource(voiceSession)` with the session ID captured when
+listening started. The server checks this ID before taking ownership and
+again before applying input. A stale result cannot reconnect the console
+or take control from Assist. Use the returned
 function for one independent input. For example, a recognized phrase
 mapped to Cross calls `source("CROSS", "tap")`. To hold a direction, use
 `source("LEFT_UP", "press")` and `source("LEFT_UP", "release")` on the

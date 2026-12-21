@@ -144,6 +144,52 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pad.state, NEUTRAL)
         self.stop_ms.append(elapsed * 1000)
 
+    async def test_stick_cleanup_cannot_reclaim_another_tabs_controller(self):
+        first, second = await self.socket(), await self.socket()
+        for x in (0, 0.7):
+            server.manual_input(first, dict(type="stick", stick="left", phase="start", x=x, y=-0.7))
+        await self.pad.wait_for(left=(0.7, -0.7))
+        server.manual_input(second, dict(type="button", button="R2", action="press"))
+        server.manual_input(first, dict(type="stick", stick="left", phase="move", x=0, y=-1, seq=7))
+        await self.pad.wait_for({"R2"})
+        self.assertIs(self.remote.inputs.owner, second)
+        self.assertIn({"type":"input_reset", "seq":7}, first.sent)
+
+    async def test_voice_from_before_assist_never_takes_over_or_replays(self):
+        first, second = await self.socket(), await self.socket()
+        old = self.remote.snapshot()["voice_session"]
+        speech = dict(type="button", button="CROSS", action="tap", voice_session=old, seq=8)
+        assist = self.remote.assist
+        assist.request("Terraria")
+        server.manual_input(first, speech)
+        self.assertEqual(assist.phase, "waiting")
+        assist.start(second, assist.request_id)
+        server.manual_input(first, speech)
+        self.assertEqual(assist.phase, "active")
+        assist.stop("Done")
+        server.manual_input(first, speech)
+        self.assertIsNone(self.remote.inputs)
+        self.assertNotEqual(old, self.remote.snapshot()["voice_session"])
+        server.manual_input(first, dict(speech, voice_session=self.remote.voice_session(), action="press"))
+        await self.pad.wait_for({"CROSS"})
+
+    async def test_voice_never_reconnects_or_reaches_a_replacement_session(self):
+        sock = await self.socket()
+        speech = dict(type="button", button="CROSS", action="press",
+                      voice_session=self.remote.voice_session(), seq=4)
+        with patch.object(self.remote, "ensure_session") as connect:
+            server.manual_input(sock, speech)
+            task, = self.remote.inputs.tasks
+            self.pad.connected = False
+            await task
+            server.manual_input(sock, speech)
+            self.assertIsNone(self.remote.inputs)
+            replacement = self.remote.native = Controller()
+            server.manual_input(sock, speech)
+            self.assertIsNone(self.remote.inputs)
+            self.assertEqual(replacement.writes, [])
+            connect.assert_not_called()
+
     async def test_release_during_body_read_is_scoped_to_the_sending_tab(self):
         owner, other = await self.socket(), await self.socket()
         writes = []

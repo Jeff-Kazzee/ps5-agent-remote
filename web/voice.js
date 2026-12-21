@@ -33,9 +33,9 @@ voiceControls = (() => {
 
   const storageKey = "ps5-remote-voice-v1";
   const aliases = new Map();
-  function validPhrase(name, id) {
+  function validPhrase(name, id, existing = aliases) {
     return typeof id === "string" && (Object.hasOwn(buttons,id) || stickActions.has(id)) &&
-      /^[a-z0-9][a-z0-9 ]{0,31}$/.test(name) && !controls.has(name) && !aliases.has(name) &&
+      /^[a-z0-9][a-z0-9 ]{0,31}$/.test(name) && !controls.has(name) && !existing.has(name) &&
       !/\b(stop|pause|resume|microphone|release|hold|press|tap|then|and|cancel)\b/.test(name);
   }
   function renderAliases() {
@@ -84,6 +84,79 @@ voiceControls = (() => {
     $("voicePhrase").value = "";
   };
 
+  function draftPhrases() {
+    const draft = new Map();
+    for (const [name,id] of aliases) {
+      if (!draft.has(id)) draft.set(id, []);
+      draft.get(id).push(name);
+    }
+    return draft;
+  }
+  function editPhrases(rows, draft) {
+    rows.firstChild.textContent = "Add a phrase beside its action. Leave it blank to use the standard command. Stop and Resume controls stay available.";
+    const preset = document.createElement("button");
+    preset.className = "preset";
+    preset.innerHTML = "<strong>Add common phrases</strong><span>Jump → Cross · Go back → Circle · Run → Left stick up</span>";
+    preset.onclick = () => {
+      for (const [id,name] of [["CROSS","jump"],["CIRCLE","go back"],["LEFT_UP","run"]]) {
+        if (![...draft.values()].flat().some(v => normalize(v) === name))
+          draft.set(id, [...(draft.get(id) || []).filter(Boolean),name]);
+      }
+      editBindings("voice");
+      $("bindingNote").textContent = "Common phrases added. Save to apply.";
+      rows.querySelector(".preset").focus();
+    };
+    rows.append(preset);
+    for (const [id,label] of Object.entries(actionLabels)) {
+      if (id === "RELEASE_ALL") continue;
+      const names = draft.get(id) || [""];
+      names.forEach((name,index) => {
+        const row = document.createElement("label"), field = document.createElement("input");
+        field.value = name;
+        field.maxLength = 32;
+        field.autocomplete = "off";
+        field.placeholder = "Add phrase";
+        field.setAttribute("aria-label", "Phrase for " + label + (index ? " " + (index + 1) : ""));
+        field.dataset.actionId = id;
+        field.dataset.index = index;
+        field.classList.toggle("assigned", !!name);
+        field.oninput = () => {
+          names[index] = field.value;
+          draft.set(id,names);
+          field.classList.toggle("assigned", !!field.value.trim());
+          field.removeAttribute("aria-invalid");
+          $("bindingNote").textContent = "";
+        };
+        row.append(label,field);
+        rows.append(row);
+      });
+    }
+  }
+  function commitPhrases(draft) {
+    const next = new Map();
+    for (const [id,names] of draft) {
+      for (const [index,raw] of names.entries()) {
+        const name = normalize(raw);
+        if (!name) continue;
+        if (!validPhrase(name,id,next)) {
+          editBindings("voice");
+          const field = $("bindingRows").querySelector('[data-action-id="' + id + '"][data-index="' + index + '"]');
+          field.setAttribute("aria-invalid","true");
+          field.focus();
+          $("bindingNote").textContent = "Choose a unique phrase for " + actionLabels[id] + ". Avoid reserved commands.";
+          return false;
+        }
+        next.set(name,id);
+      }
+    }
+    if (next.size !== aliases.size || [...next].some(([name,id]) => aliases.get(name) !== id)) {
+      aliases.clear();
+      for (const [name,id] of next) aliases.set(name,id);
+      saveAliases("Voice phrases updated.");
+    }
+    return true;
+  }
+
   let session = null, pausing = false;
   const held = new Map();
   function show() {
@@ -126,14 +199,14 @@ voiceControls = (() => {
     if (!pausing) end("Voice controls stopped. Microphone off.", false);
   }
   function ready() {
-    return canSend() && connectionKnown && lastState?.connected && !$("bindings").open &&
+    return canSend() && connectionKnown && lastState?.connected && !!lastState.voice_session &&
+      (!session || session.scope === lastState.voice_session) && !$("bindings").open &&
       !["waiting","active"].includes(assistView?.phase);
   }
   const stopCommands = new Set(["stop", "pause", "release all"]);
   function run(text) {
     const command = normalize(text);
     if (command === "microphone off") return end("Microphone off.");
-    if (!ready()) return notice("Connect the remote and finish Assist before using voice controls.");
     if (stopCommands.has(command)) {
       if (session) session.paused = true;
       for (const id of held.keys()) release(id, false);
@@ -143,6 +216,7 @@ voiceControls = (() => {
       show();
       return notice(session ? "All released. Listening only for “Resume controls” or “Microphone off”." : "All released.");
     }
+    if (!ready()) return notice("Connect the remote and finish Assist before using voice controls.");
     if (session?.paused) {
       if (command !== "resume controls") return notice("Paused. Say “Resume controls” or “Microphone off”.");
       session.paused = false;
@@ -154,7 +228,7 @@ voiceControls = (() => {
     if (!id) return notice("Command not recognized. Nothing sent.");
     const label = actionLabels[id], stick = stickActions.get(id)?.stick;
     if (verb === "release") return notice(release(id) ? "Released " + label + "." : "No voice hold on " + label + ".");
-    const source = createControlSource();
+    const source = createControlSource(session?.scope ?? lastState.voice_session);
     if (!stick && verb !== "hold") {
       return notice(source(id,"tap") ? "Tapped " + label + "." : "No tap sent. Check active holds.");
     }
@@ -199,7 +273,6 @@ voiceControls = (() => {
     };
     mic.onresult = event => {
       if (session !== current || !current.listening) return;
-      if (!ready()) return end("Remote unavailable. Microphone off.");
       // Final results form an immutable prefix. Advance past finals only, so
       // a trailing interim Stop still counts when it becomes final.
       const first = current.next;
@@ -217,6 +290,7 @@ voiceControls = (() => {
       if (stop) run("stop");
       if (off) return run("microphone off");
       if (stop) return;
+      if (!ready()) return end("Remote unavailable. Microphone off.");
       const result = event.results[first];
       if (event.resultIndex !== first || event.results.length !== first + 1 ||
           result.length !== 1 || typeof result[0]?.transcript !== "string") {
@@ -233,7 +307,7 @@ voiceControls = (() => {
     if (session) return end("Microphone off.");
     if (!ready()) return notice("Connect the remote and finish Assist first.");
     if (!local) return notice(unavailable);
-    const current = session = {next:0, paused:false, listening:false};
+    const current = session = {next:0, paused:false, listening:false, scope:lastState.voice_session};
     show();
     notice("Checking local speech support…");
     startTimer = setTimeout(() => fail(current, "Speech startup timed out. Microphone off."), 15000);
@@ -275,5 +349,6 @@ voiceControls = (() => {
     }
   });
   $("voicePanel").hidden = false;
-  return {end, reset, releaseStick};
+  $("quickVoice").hidden = false;
+  return {end, reset, releaseStick, draftPhrases, editPhrases, commitPhrases};
 })();
