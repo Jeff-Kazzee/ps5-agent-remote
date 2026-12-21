@@ -60,9 +60,9 @@ has not been verified on hardware.
 
 ## Assist Mode
 
-On **Games**, start one tile to the left of an installed Terraria tile.
+On **Games**, start one tile to the left of an installed Grand Theft Auto VI tile.
 Turn on **Live view** and ask a connected assistant that can read images
-to open Terraria with Assist Mode. Check the requested title beside the
+to open Grand Theft Auto VI with Assist Mode. Check the requested title beside the
 picture and choose **Start Assist**. The same button becomes **Stop and
 take over**. Click it, activate it with Enter or Space, or press a manual
 controller button to take control. Keep this tab visible. Losing focus

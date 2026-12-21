@@ -179,10 +179,11 @@ def ps5_look(width: int = 1280, enhance: bool = False, zoom: list[float] | None 
 @mcp.tool(annotations=INPUT)
 def ps5_assist(title: str = "", session: str = "", frame: str = "",
                observation: str = "", observed_title: str = "") -> list:
-    """Open Terraria via the browser player's Start Assist. Never use another tool for this task.
+    """Open Grand Theft Auto VI (GTA 6) via Start Assist. Never use another tool for this task.
 
-    First pass title="Terraria" only. Tell the player to start in the browser. Keep the
-    returned session for every later call. Call with session alone after Start to get
+    First pass title="Grand Theft Auto VI" only. Never substitute Grand Theft Auto V.
+    Tell the player to start in the browser. Keep the session for every later call.
+    Call with session alone after Start to get
     the first picture. Read each returned image before sending session, its single-use
     frame, exact observed_title and one observation within 8 seconds:
     games_right ONLY on Games with the unique requested installed tile one to the

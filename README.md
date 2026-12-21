@@ -37,7 +37,7 @@ Ten MCP tools, defined in [`mcp_server.py`](mcp_server.py).
 | Tool | What it does | Access |
 | --- | --- | --- |
 | `ps5_look` | Returns a screenshot and a status line. Options enhance dark scenes and zoom into a HUD. | Read |
-| `ps5_assist` | [Player-started Terraria launch](docs/03-agents.md#assist-mode) from one Games position | Bounded console input |
+| `ps5_assist` | [Player-started Grand Theft Auto VI launch](docs/03-agents.md#assist-mode) from one Games position | Bounded console input |
 | `ps5_press` | Presses buttons in order, then returns a screenshot. | Console input |
 | `ps5_play` | Runs timed stick, button and trigger states on the server clock, and returns frames captured during the run. | Console input |
 | `ps5_type` | Types into the PS5 keyboard. A text field must be selected first. | Console input |

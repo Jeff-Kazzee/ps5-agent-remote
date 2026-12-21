@@ -108,7 +108,7 @@ test('disconnect releases before the HTTP request', async t => {
 async function requestAssist(page, phase = 'active', version = 1) {
   await page.evaluate(({phase,version}) => {
     sockets[0].onmessage({data: JSON.stringify({type:'assist', view:{
-      phase, version, title:'Terraria', message:'Checking Games', request_id:'visible-id',
+      phase, version, title:'Grand Theft Auto VI', message:'Checking Games', request_id:'visible-id',
     }})});
   }, {phase,version});
 }
@@ -133,7 +133,7 @@ test('player starts beside a live picture and progress preserves focus', async t
   await requestAssist(page, 'active', 2);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'assistControl');
   assert.equal(await page.locator('#assistStatus').getAttribute('role'), 'status');
-  assert.match(await page.locator('#assistTitle').textContent(), /Terraria/);
+  assert.match(await page.locator('#assistTitle').textContent(), /Grand Theft Auto VI/);
   await page.keyboard.press('Space');
   assert.deepEqual(await sent(page), [{type:'assist_stop', request_id:'visible-id', seq:2}]);
 });
@@ -391,7 +391,7 @@ test('late Space or click on Stop cannot consent to a replacement request', asyn
     else {
       await requestAssist(page, 'ended', 3*i+2);
       await page.evaluate(version => sockets[0].onmessage({data:JSON.stringify({type:'assist',
-        view:{phase:'waiting', request_id:'next', title:'Terraria', version}})}), 3*i+3);
+        view:{phase:'waiting', request_id:'next', title:'Grand Theft Auto VI', version}})}), 3*i+3);
     }
     if (reason === 'click') await page.mouse.up();
     else await page.keyboard.up('Space');

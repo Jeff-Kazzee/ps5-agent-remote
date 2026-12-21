@@ -9,13 +9,13 @@ import time
 
 from PIL import Image, ImageChops
 
-TITLE = "Terraria"
+TITLE = "Grand Theft Auto VI"
 TIME_LIMIT = 60
 FRAME_LIMIT = 8
 STEPS = ("games_right", "play_game", "running")
-MESSAGES = ("Checking Games. Find Terraria one tile to the right.",
-            "Checking the selected Terraria tile for Play Game.",
-            "Checking that Terraria opened.")
+MESSAGES = (f"Checking Games. Find {TITLE} one tile to the right.",
+            f"Checking the selected {TITLE} tile for Play Game.",
+            f"Checking that {TITLE} opened.")
 
 
 def thumbnail(jpeg):
@@ -79,8 +79,10 @@ class Assist:
         return {"ok": False, "message": message}
 
     def request(self, title):
-        if title != TITLE or self.phase in ("waiting", "active"):
-            return {"ok": False, "message": "Only one Terraria request is supported at a time."}
+        if title != TITLE:
+            return {"ok": False, "message": f"Assist only supports {TITLE}."}
+        if self.phase in ("waiting", "active"):
+            return {"ok": False, "message": "An Assist request is already in progress."}
         # Fence generic commands as soon as the client requests help, including
         # a request whose body is still arriving. Never supersede manual input.
         r = self.remote
@@ -167,10 +169,10 @@ class Assist:
                 if (not self.valid(run) or time.monotonic() >= self.expires or not status
                         or status.get("running-app-name") != TITLE or not status.get("running-app-titleid")):
                     return self.stop("Launch could not be verified. You have control.")
-                self.stop("Terraria is open. You have control.")
+                self.stop(f"{TITLE} is open. You have control.")
                 return {"ok": True, "phase": "ended", "message": self.message}
             key = ("RIGHT", "CROSS")[self.step]
-            self.update("active", "Moving right once." if key == "RIGHT" else "Opening Terraria.")
+            self.update("active", "Moving right once." if key == "RIGHT" else f"Opening {TITLE}.")
             await r.button(run, key, "tap", 80)
             self.step += 1
             await asyncio.sleep(.6 if key == "RIGHT" else 2)

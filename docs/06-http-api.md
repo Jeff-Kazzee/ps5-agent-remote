@@ -53,7 +53,7 @@ it for HTTP and WebSocket connections. Local MCP requests omit Origin.
 Leaving a tab cancels its pending input even during a slow request body.
 Home and Rest from the same tab release its held controls before acting.
 
-`POST /api/assist` accepts a title request for Terraria. Retain the returned
+`POST /api/assist` accepts a title request for Grand Theft Auto VI. Retain the returned
 session privately. A request does not authorize input. Only a browser
 WebSocket can send `assist_start` or `assist_stop` with the current
 `request_id` from state. The server pushes `assist` progress messages.

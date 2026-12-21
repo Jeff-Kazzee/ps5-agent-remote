@@ -17,6 +17,7 @@ def picture(color):
 
 
 GAMES, SELECTED, RUNNING = map(picture, ("blue", "green", "orange"))
+GAME = "Grand Theft Auto VI"
 
 
 class AssistTests(unittest.IsolatedAsyncioTestCase):
@@ -24,13 +25,13 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         server.remote = self.remote = server.Remote("fake")
         self.remote.native = self.pad = Controller()
         self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, SELECTED, SELECTED, RUNNING, RUNNING])
-        self.remote.running_status = lambda: {"running-app-name": "Terraria", "running-app-titleid": "fake"}
+        self.remote.running_status = lambda: {"running-app-name": GAME, "running-app-titleid": "fake"}
         self.assist = self.remote.assist
         self.owner = object()
         self.addCleanup(self.assist.stop, "test ended")
 
     async def start(self):
-        result = await server.assist_step(Request(title="Terraria"))
+        result = await server.assist_step(Request(title=GAME))
         self.token = result["session"]
         self.assertEqual(self.assist.phase, "waiting")
         self.assertEqual(self.pad.writes, [])
@@ -40,12 +41,30 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         server.manual_input(self.owner, dict(type="assist_start", request_id=self.assist.request_id))
         self.assertEqual(self.assist.phase, "active")
 
-    async def report(self, observation="", frame="", title="Terraria"):
+    async def report(self, observation="", frame="", title=GAME):
         return await server.assist_step(Request(session=self.token, observation=observation,
                                                 observed_title=title, frame=frame))
 
     def actions(self):
         return [held for held, _, _ in self.pad.writes if held]
+
+    async def test_other_games_cannot_start_assist(self):
+        for title in ("Grand Theft Auto V", "Terraria", "Grand Theft Auto VI Online", ""):
+            with self.subTest(title=title):
+                result = await server.assist_step(Request(title=title))
+                self.assertFalse(result["ok"])
+                self.assertEqual(self.assist.phase, "idle")
+                self.assertFalse(self.remote.manual_only)
+                self.assertEqual(self.pad.writes, [])
+
+    async def test_gta_v_selected_instead_of_vi_never_gets_cross(self):
+        await self.start()
+        second = await self.report("games_right", (await self.report())["frame"])
+        result = await self.report("play_game", second["frame"], "Grand Theft Auto V")
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+        self.assertEqual(self.assist.phase, "ended")
 
     async def test_launch_needs_three_pictures_and_returns_control(self):
         await self.start()
@@ -58,6 +77,7 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.actions(), [{"RIGHT"}, {"CROSS"}])
         done = await self.report("running", third["frame"])
         self.assertTrue(done["ok"])
+        self.assertEqual(done["message"], "Grand Theft Auto VI is open. You have control.")
         self.assertEqual(self.assist.phase, "ended")
         self.assertIsNone(self.remote.inputs)
         self.assertEqual(self.pad.state, NEUTRAL)
@@ -77,7 +97,7 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
 
     async def start_new(self):
         self.pad.frame_time = time.time()
-        self.token = (await server.assist_step(Request(title="Terraria")))["session"]
+        self.token = (await server.assist_step(Request(title=GAME)))["session"]
         self.assist.start(self.owner, self.assist.request_id)
         self.assertEqual(self.assist.phase, "active")
 
@@ -93,7 +113,7 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
                 if reason == "protected":
                     self.pad.cant_display = True
                 result = await self.report("games_right", "old" if reason == "wrong_id" else frame,
-                                           "Other" if reason == "wrong" else "Terraria")
+                                           "Other" if reason == "wrong" else GAME)
                 self.assertFalse(result["ok"])
                 self.assertEqual(self.assist.phase, "ended")
                 self.assertEqual(self.actions(), [])
@@ -113,7 +133,7 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.assist.phase, "ended")
         await self.start_new()
         self.assertFalse((await server.assist_step(Request(session=old, frame=first["frame"],
-                                                           observation="games_right", observed_title="Terraria")))["ok"])
+                                                           observation="games_right", observed_title=GAME)))["ok"])
         self.assertEqual(self.assist.phase, "active")
         self.assertEqual(self.actions(), [])
 
@@ -171,18 +191,21 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.report())["ok"])
 
     async def test_no_launch_claim_without_running_title(self):
-        await self.start()
-        self.assist.step = 2
-        self.remote.running_status = lambda: {"running-app-name": "Other"}
-        result = await self.report("running", (await self.report())["frame"])
-        self.assertFalse(result["ok"])
-        self.assertIn("could not be verified", result["message"])
-        self.assertEqual(self.actions(), [])
+        for name, title_id in (("Grand Theft Auto V", "other"), (GAME, "")):
+            with self.subTest(name=name):
+                await self.start_new()
+                self.assist.step = 2
+                self.remote.screenshot = AsyncMock(return_value=RUNNING)
+                self.remote.running_status = lambda: {"running-app-name": name, "running-app-titleid": title_id}
+                result = await self.report("running", (await self.report())["frame"])
+                self.assertFalse(result["ok"])
+                self.assertIn("could not be verified", result["message"])
+                self.assertEqual(self.actions(), [])
 
     async def test_request_cancels_running_sequence_and_blocks_input_before_start(self):
         running = asyncio.create_task(server.press(Request(buttons=["RIGHT", "CROSS"], hold_ms=3000)))
         await self.pad.wait_for({"RIGHT"})
-        result = await server.assist_step(Request(title="Terraria"))
+        result = await server.assist_step(Request(title=GAME))
         self.assertTrue(result["ok"])
         self.assertFalse((await asyncio.wait_for(running, 1))["ok"])
         self.assertEqual(self.pad.state, NEUTRAL)

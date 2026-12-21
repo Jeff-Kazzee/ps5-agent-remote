@@ -129,7 +129,7 @@ class AssistToolTest(ToolTestCase):
     def test_assist_observations_and_single_use_picture(self):
         fake = self.remote({("POST", "/api/assist"): FakeResponse(200, {
             "ok": True, "frame": "next", "jpeg_b64": base64.b64encode(JPEG).decode()})})
-        args = dict(session="test", frame="old", observation="games_right", observed_title="Terraria")
+        args = dict(session="test", frame="old", observation="games_right", observed_title="Grand Theft Auto VI")
         result = call("ps5_assist", args)
         self.assertEqual(kinds(result), ["text", "image"])
         self.assertEqual(fake.calls[0]["json"], {"title": "", **args})
