@@ -182,14 +182,15 @@ def ps5_assist(title: str = "", session: str = "", frame: str = "",
     """Open Grand Theft Auto VI (GTA 6) via Start Assist. Never use another tool for this task.
 
     First pass title="Grand Theft Auto VI" only. Never substitute Grand Theft Auto V.
-    Tell the player to start in the browser. Keep the session for every later call.
+    Tell the player to wait for notifications to clear before starting in the browser.
+    Keep the session for every later call.
     Call with session alone after Start to get
     the first picture. Read each returned image before sending session, its single-use
     frame, exact observed_title and one observation within 8 seconds:
     games_right ONLY on Games with the unique requested installed tile one to the
     right of focus, play_game ONLY for that selected game with Play Game available,
     running ONLY on unmistakable launch of that title. Otherwise send unknown.
-    Never confirm store, account, terms, downloads, dialogs or uncertain images.
+    Never confirm store, account, terms, downloads, banners, dialogs or uncertain images.
     Stop at ended or error. Do not retry, navigate manually or send gameplay.
     """
     result = _json("POST", "/api/assist", json={

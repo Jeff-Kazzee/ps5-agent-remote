@@ -62,9 +62,11 @@ has not been verified on hardware.
 
 On **Games**, start one tile to the left of an installed Grand Theft Auto VI tile.
 Turn on **Live view** and ask a connected assistant that can read images
-to open Grand Theft Auto VI with Assist Mode. Check the requested title beside the
-picture and choose **Start Assist**. The same button becomes **Stop and
-take over**. Click it, activate it with Enter or Space, or press a manual
+to open Grand Theft Auto VI with Assist Mode. Let connection and keyboard
+notifications clear on their own. Check the requested title beside the
+picture and choose **Start Assist** only on a clear Games screen.
+The same button becomes **Stop and take over**. Use it if a banner or
+prompt appears. Click it, activate it with Enter or Space, or press a manual
 controller button to take control. Keep this tab visible. Losing focus
 cancels assistance. Use a second device or a client that can keep working
 while the remote has focus.

@@ -7,7 +7,7 @@ import io
 import secrets
 import time
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 TITLE = "Grand Theft Auto VI"
 TIME_LIMIT = 60
@@ -23,9 +23,8 @@ def thumbnail(jpeg):
         return image.convert("RGB").resize((96, 54))
 
 
-# Regions in the 96 x 54 Games thumbnail. Never disregard the Games row,
-# title, center (dialogs), or lower controls. Only the right-side artwork
-# can qualify for motion tolerance, and only where it was already moving.
+# Regions in the 96 x 54 Games thumbnail. Never mask the Games row, title,
+# center (dialogs), or lower controls. Only recurring artwork can move.
 ARTWORK = (72, 19, 96, 39)
 FOCUS = (6, 5, 37, 16)
 MAX_MOTION = 192  # Fewer than 4% of thumbnail pixels, even inside the artwork.
@@ -88,12 +87,59 @@ def tile_error(a, b):
     return max(ImageStat.Stat(ImageChops.difference(a, b)).mean)
 
 
+def compensate_light(before, current, *, icon=False):
+    """Remove smooth brightness drift behind a high-contrast source icon.
+
+    Center the signed difference at 128. Subtract only its low-frequency
+    luminance component, leaving edges and color changes for comparison.
+    Never apply this correction to the destination game.
+    """
+    if pixel_delta(before, current).getextrema()[1] > 3 * CHANNEL_DELTA:
+        return current
+    if min(ImageStat.Stat(i.convert("L")).stddev[0] for i in (before, current)) < 40:
+        return current
+    offset = ImageChops.subtract(current, before, offset=128).convert("L")
+    smooth = offset.filter(ImageFilter.GaussianBlur(1 if icon else 2))
+    corrected = ImageChops.subtract(current, smooth.convert("RGB"), offset=128)
+    # Small cross-size signatures are subject to rounding and resampling.
+    # On same-size pictures require a tighter fit before adjusting anything.
+    if not icon and tile_error(before, corrected) > MAX_TILE_ERROR / 2:
+        return current
+    return corrected
+
+
+def same_pair(expected, current):
+    if not expected or not current:
+        return False
+    source, target = expected
+    other, game = current
+    if tile_error(target, game) > MAX_TILE_ERROR:
+        return False
+    if tile_error(source, other) <= MAX_TILE_ERROR:
+        return True
+    corrected = compensate_light(source, other, icon=True)
+    return tile_error(source, corrected) <= MAX_TILE_ERROR and not changed(source, corrected)
+
+
+def games_picture(jpeg, step, reference=None):
+    """Compare only the old tile's interior. Keep its border and the rest of the frame."""
+    if step >= 2:
+        return thumbnail(jpeg), None
+    with Image.open(io.BytesIO(jpeg)) as image:
+        screen = image.convert("RGB").resize((960, 540))
+    x, y, right, bottom = FOCUSED_TILE if step == 0 else LEFT_TILE
+    box = x + 2, y + 2, right - 2, bottom - 2
+    source = screen.crop(box)
+    if reference is not None:
+        screen.paste(compensate_light(reference, source), box)
+    return screen.resize((96, 54)), source
+
+
 def moved_right(expected, jpeg):
     # Both transfers must match. A flashing highlight or a changed background
     # cannot by itself show that the intended neighbor is now selected.
     current = tiles(jpeg, (LEFT_TILE, FOCUSED_TILE))
-    return bool(expected and current and all(
-        tile_error(a, b) <= MAX_TILE_ERROR for a, b in zip(expected, current)))
+    return same_pair(expected, current)
 
 
 def change_region(before, after):
@@ -110,7 +156,7 @@ class Assist:
         self.remote = remote
         self.request_id = self.client = self.run = self.session = None
         self.frame = self.preview = self.earlier = self.timer = None
-        self.expected_tiles = None
+        self.expected_tiles = self.source = None
         self.message = ""
         self.phase = "idle"
         self.version = 0
@@ -143,7 +189,7 @@ class Assist:
         if self.timer:
             self.timer.cancel()
         self.timer = self.run = self.session = self.frame = self.preview = self.earlier = None
-        self.expected_tiles = None
+        self.expected_tiles = self.source = None
         self.busy = False
         self.update("ended", message)
 
@@ -170,7 +216,8 @@ class Assist:
             r.input_epoch += 1
         self.client = secrets.token_urlsafe(24)
         self.request_id = secrets.token_urlsafe(16)
-        self.update("waiting", "Turn on Live view at Games, then choose Start Assist.")
+        self.update("waiting", "Turn on Live view at Games. Wait for notifications to clear "
+                    "before choosing Start Assist.")
         self.schedule(TIME_LIMIT)
         return {"ok": True, "session": self.client, "message": self.message}
 
@@ -178,7 +225,8 @@ class Assist:
         if request_id != self.request_id or self.phase != "waiting":
             return
         r = self.remote
-        if not r.connected() or r.native.cant_display or not 0 <= time.time() - r.native.frame_time <= 2:
+        if (not r.connected() or r.native.cant_display or r.native.keyboard_open
+                or not 0 <= time.time() - r.native.frame_time <= 2):
             self.stop("No fresh Games picture. Check Live view and request again.")
             return
         r.begin_assist(sock)
@@ -192,6 +240,7 @@ class Assist:
         r = self.remote
         return (run is self.run and run is r.inputs and self.phase == "active"
                 and r.native is self.session and r.connected() and not r.native.cant_display
+                and not r.native.keyboard_open
                 and time.monotonic() < self.deadline)
 
     async def handle(self, body):
@@ -243,14 +292,15 @@ class Assist:
                 return {"ok": False, "message": "Assist ended."}
             if not check or not self.valid(run):
                 return self.stop("Fresh picture unavailable. No action sent.")
-            current = thumbnail(check)
+            current, _ = games_picture(check, self.step, self.source)
             if not matches_preview(self.earlier, self.preview, current):
                 region = change_region(self.preview, current)
-                return self.stop(f"{region} changed during confirmation. No action sent.")
+                hint = " Check for notifications." if region == "Upper screen" else ""
+                return self.stop(f"{region} changed during confirmation. No action sent.{hint}")
             if self.step == 0:
-                self.expected_tiles = tiles(check, (FOCUSED_TILE, RIGHT_TILE))
-                if not self.expected_tiles:
-                    return self.stop("Cannot distinguish the two Games tiles. No Right sent.")
+                confirmed = tiles(check, (FOCUSED_TILE, RIGHT_TILE))
+                if not same_pair(self.expected_tiles, confirmed):
+                    return self.stop("Cannot verify the same two Games tiles. No Right sent.")
             elif self.step == 1 and not moved_right(self.expected_tiles, check):
                 return self.stop("Games row changed before launch. No Cross sent.")
             if not self.valid(run) or time.monotonic() >= self.expires:
@@ -265,6 +315,9 @@ class Assist:
                 self.stop(f"{TITLE} is open. You have control.")
                 return {"ok": True, "phase": "ended", "message": self.message}
             key = ("RIGHT", "CROSS")[self.step]
+            # This picture has now been consumed. Its eight-second timer
+            # must not cancel the next capture. Keep the absolute deadline.
+            self.schedule(max(0, self.deadline - time.monotonic()))
             self.update("active", "Moving right once." if key == "RIGHT" else f"Opening {TITLE}.")
             await r.button(run, key, "tap", 80)
             self.step += 1
@@ -276,14 +329,13 @@ class Assist:
             return self.stop("No picture has been verified.")
         # Sample motion before issuing the single-use frame. This does not
         # consume the player's eight seconds or extend the session deadline.
-        earlier = None
+        sample = None
         if self.step < 2:
             sample = await r.screenshot(960, assist_id=run.assist_id)
             if self.run is not run:
                 return {"ok": False, "message": "Assist ended."}
             if not sample or not self.valid(run):
                 return self.stop("Fresh picture unavailable. You have control.")
-            earlier = thumbnail(sample)
             await asyncio.sleep(.25)
             if self.run is not run:
                 return {"ok": False, "message": "Assist ended."}
@@ -294,10 +346,15 @@ class Assist:
             return {"ok": False, "message": "Assist ended."}
         if not image or not self.valid(run):
             return self.stop("Fresh picture unavailable. You have control.")
-        preview = thumbnail(image)
+        preview, source = games_picture(image, self.step)
+        earlier = games_picture(sample, self.step, source)[0] if sample else None
         if earlier is not None and not artwork_only(pixel_delta(earlier, preview)):
             region = change_region(earlier, preview)
             return self.stop(f"{region} changed before preview. You have control.")
+        if self.step == 0:
+            self.expected_tiles = tiles(image, (FOCUSED_TILE, RIGHT_TILE))
+            if not self.expected_tiles:
+                return self.stop("Cannot distinguish the two Games tiles. No Right sent.")
         if self.step == 1 and not moved_right(self.expected_tiles, image):
             return self.stop("Could not verify one step right in the Games row. No Cross sent.")
         if self.step == 2 and self.preview is not None:
@@ -307,6 +364,7 @@ class Assist:
         if not self.valid(run):
             return self.stop("Connection or picture lost.")
         self.earlier, self.preview = earlier, preview
+        self.source = source
         self.frame = secrets.token_urlsafe(16)
         self.expires = min(time.monotonic() + FRAME_LIMIT, self.deadline)
         self.schedule(max(0, self.expires - time.monotonic()))

@@ -162,7 +162,8 @@ Online, or any ambiguous edition. Look for a single installed game
 tile in the Games row immediately to the right of focus.
 
 1. Call `ps5_assist(title="Grand Theft Auto VI")` and retain the returned session.
-   Tell the player to check the picture and choose **Start Assist**.
+   Ask the player to turn on Live view and wait for connection notices
+   to disappear on their own before choosing **Start Assist**.
 2. Call with just that session after Start. If waiting, wait for the player.
    Each active response contains a new picture and a single-use frame ID.
 3. Read the picture. Report the session, frame, exact observed_title and
@@ -172,7 +173,7 @@ tile in the Games row immediately to the right of focus.
    and its Play Game action confirmed. Use `running` only if the third
    picture clearly shows Grand Theft Auto VI opened. The server also checks fresh
    console running-title metadata before reporting success.
-4. Report `unknown` for any uncertainty, dialog, missing or duplicate tile,
+4. Report `unknown` for any uncertainty, banner, dialog, missing or duplicate tile,
    installation, account or purchase prompt. Never infer installation from
    ownership. End on errors or terminal responses. No fallback input.
 
@@ -182,8 +183,11 @@ continuity. Before each Games observation, the server samples two pictures
 about a quarter second apart. The eight-second window starts when the
 server issues the second picture. A fresh check just before input can
 accept limited motion in the right-side artwork only where pixels were
-already moving and match a sampled color. Changes in the row, title,
-center or lower controls still stop the attempt. After Right, the server
+already moving and match a sampled color. Inside the tile being left,
+the server can compensate for a gradual brightness change behind a
+high-contrast icon. This never applies to the target game or its controls.
+The server checks both icons again before Right. Unexpected changes in
+the row, title, center or lower controls still stop the attempt. After Right, the server
 checks that the previous selection appears on the left and the previous
 right-hand icon appears in focus. It repeats this check before Cross.
 Indistinct icons, different layouts or motion may stop the attempt. These

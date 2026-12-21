@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock, patch
 
 from PIL import Image
 
-from assist import FOCUSED_TILE, RIGHT_TILE, matches_preview, moved_right, thumbnail, tiles
+from assist import (FOCUSED_TILE, RIGHT_TILE, games_picture, matches_preview, moved_right,
+                    same_pair, thumbnail, tiles)
 from test_input_release import Controller, NEUTRAL, Request, server
 
 
@@ -43,6 +44,24 @@ def games_screen(selected=False, animation=False, overlay=None, icons=None):
 
 
 GAMES, SELECTED = games_screen(), games_screen(True)
+
+
+def lit_row(selected=False, light=0, overlay=None):
+    """Synthetic translucent source icon. The target and focus border stay fixed."""
+    with Image.open(io.BytesIO(SELECTED if selected else GAMES)) as im:
+        x, size = (25, 53) if selected else (86, 85)
+        for y in range(size):
+            value = 18 + int(light * (1 - y / size))
+            im.paste((value, value, value + 5), (x, 63 + y, x + size, 64 + y))
+        for corner in (0.26, 0.55):
+            for top in (0.26, 0.55):
+                im.paste("white", (x + round(size * corner), 63 + round(size * top),
+                                   x + round(size * (corner + .19)), 63 + round(size * (top + .19))))
+        if overlay:
+            im.paste("red", overlay)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+        return buf.getvalue()
 
 
 class AssistTests(unittest.IsolatedAsyncioTestCase):
@@ -111,6 +130,71 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.remote.screenshot.await_count, 8)
         self.assertIsNone(self.assist.earlier)
 
+    async def test_source_lighting_survives_both_checks_and_returns_control(self):
+        a, b = lit_row(), lit_row(light=48)
+        c, d = lit_row(True), lit_row(True, 48)
+        self.remote.screenshot = AsyncMock(side_effect=[b, a, b, c, d, c, RUNNING, RUNNING])
+        await self.start()
+        first = await self.report()
+        self.assertEqual(self.actions(), [])
+        second = await self.report("games_right", first["frame"])
+        self.assertTrue(second["ok"], second.get("message"))
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        third = await self.report("play_game", second["frame"])
+        self.assertTrue(third["ok"], third.get("message"))
+        self.assertTrue((await self.report("running", third["frame"]))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}, {"CROSS"}])
+        self.assertIsNone(self.assist.source)
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_brightening_with_new_banner_aborts_before_right(self):
+        a = lit_row()
+        banner = lit_row(light=48, overlay=(620, 62, 945, 108))
+        self.remote.screenshot = AsyncMock(side_effect=[a, a, banner])
+        await self.start()
+        first = await self.report()
+        stopped = await self.report("games_right", first["frame"])
+        self.assertIn("notifications", stopped["message"])
+        self.assertFalse((await self.report("games_right", first["frame"]))["ok"])
+        self.assertEqual(self.actions(), [])
+        self.assertIsNone(self.assist.source)
+
+    async def test_new_keyboard_during_recheck_prevents_right(self):
+        await self.start()
+        first = await self.report()
+
+        async def prompt(*args, **kwargs):
+            self.pad.keyboard_open = True
+            return GAMES
+
+        self.remote.screenshot = prompt
+        self.assertFalse((await self.report("games_right", first["frame"]))["ok"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_consumed_frame_timer_cannot_cancel_the_next_picture(self):
+        await self.start()
+        first = await self.report()
+        deadline = self.assist.deadline
+        # The original frame expires during the post-Right settling interval.
+        self.assist.expires = time.monotonic() + .45
+        self.assist.schedule(.45)
+        second = await self.report("games_right", first["frame"])
+        self.assertTrue(second["ok"], second.get("message"))
+        self.assertEqual(self.assist.deadline, deadline)
+        self.assertLessEqual(self.assist.expires, deadline)
+        self.assertFalse((await self.report("play_game", first["frame"]))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+
+    async def test_recheck_must_match_the_target_shown_to_the_player(self):
+        altered = games_screen(icons=("gray", "blue", (21, 128, 0)))
+        self.assertTrue(matches_preview(None, thumbnail(GAMES), thumbnail(altered)))
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, altered])
+        await self.start()
+        result = await self.report("games_right", (await self.report())["frame"])
+        self.assertIn("No Right", result["message"])
+        self.assertEqual(self.actions(), [])
+
     async def test_focus_motion_without_tile_displacement_never_gets_cross(self):
         # More than the old eight changed pixels, but still the same game.
         flash = games_screen(overlay=(90, 70, 150, 130))
@@ -141,7 +225,8 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
     async def test_duplicate_tiles_stop_before_right(self):
         self.remote.screenshot = AsyncMock(return_value=games_screen(icons=("gray", "blue", "blue")))
         await self.start()
-        result = await self.report("games_right", (await self.report())["frame"])
+        result = await self.report()
+        self.assertNotIn("frame", result)
         self.assertIn("No Right", result["message"])
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.pad.state, NEUTRAL)
@@ -205,6 +290,8 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         server.manual_input(self.owner, dict(type="assist_stop", request_id=self.assist.request_id))
         self.assertIsNone(self.assist.earlier)
         self.assertIsNone(self.assist.preview)
+        self.assertIsNone(self.assist.source)
+        self.assertIsNone(self.assist.expected_tiles)
         self.assertFalse((await self.report("games_right", frame))["ok"])
         self.assertEqual(self.actions(), [])
 
@@ -403,6 +490,30 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PictureGuardTests(unittest.TestCase):
+    def test_only_light_behind_the_source_symbol_can_change(self):
+        image = lit_row()
+        preview, source = games_picture(image, 0)
+        expected = tiles(image, (FOCUSED_TILE, RIGHT_TILE))
+        bright = lit_row(light=48)
+        self.assertFalse(matches_preview(None, preview, thumbnail(bright)))
+        self.assertTrue(matches_preview(None, preview, games_picture(bright, 0, source)[0]))
+        self.assertTrue(same_pair(expected, tiles(bright, (FOCUSED_TILE, RIGHT_TILE))))
+        self.assertFalse(moved_right(expected, bright))
+        self.assertTrue(moved_right(expected, lit_row(True, 48)))
+        self.assertFalse(moved_right(expected, lit_row(True, 48, overlay=(35, 72, 64, 98))))
+        for name, overlay in {
+            "symbol": (105, 80, 140, 116),
+            "focus border": (86, 149, 171, 154),
+            "next tile": (186, 68, 218, 98),
+            "banner": (705, 68, 922, 128),
+            "title": (180, 139, 290, 158),
+            "dialog": (430, 200, 500, 256),
+            "play action": (95, 430, 155, 450),
+        }.items():
+            with self.subTest(name=name):
+                current, _ = games_picture(lit_row(light=48, overlay=overlay), 0, source)
+                self.assertFalse(matches_preview(None, preview, current))
+
     def test_both_icons_must_move_one_position(self):
         expected = tiles(GAMES, (FOCUSED_TILE, RIGHT_TILE))
         self.assertTrue(moved_right(expected, SELECTED))
