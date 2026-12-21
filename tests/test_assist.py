@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from PIL import Image
 
-from assist import matches_preview, thumbnail
+from assist import FOCUSED_TILE, RIGHT_TILE, matches_preview, moved_right, thumbnail, tiles
 from test_input_release import Controller, NEUTRAL, Request, server
 
 
@@ -17,17 +17,20 @@ def picture(color):
     return buf.getvalue()
 
 
-GAMES, SELECTED, RUNNING = map(picture, ("blue", "green", "orange"))
+RUNNING = picture("orange")
 GAME = "Grand Theft Auto VI"
 
 
-def games_screen(selected=False, animation=False, overlay=None):
-    # Synthetic 16:9 screen: row, focus, title, Play Game, right-hand artwork.
+def games_screen(selected=False, animation=False, overlay=None, icons=None):
+    # Synthetic home row. The large tile stays in place as the icons slide.
     screen = Image.new("RGB", (960, 540), "#151b29")
-    screen.paste("blue", (90, 70, 160, 140))
-    screen.paste("green", (170, 70, 240, 140))
-    x = 170 if selected else 90
-    screen.paste("white", (x, 144, x + 70, 150))
+    if icons is None:
+        icons = ("blue", "green", "purple") if selected else ("gray", "blue", "green")
+    for (x, size), color in zip(((25, 53), (86, 85), (179, 53)), icons):
+        screen.paste(color, (x, 63, x + size, 63 + size))
+        pad = size // 3
+        screen.paste("white", (x + pad, 63 + pad, x + size - pad, 63 + size - pad))
+    screen.paste("white", (86, 149, 171, 153))
     screen.paste("white", (90, 170, 370, 188))
     screen.paste("gray", (80, 420, 260, 465))
     if animation:
@@ -37,6 +40,9 @@ def games_screen(selected=False, animation=False, overlay=None):
     buf = io.BytesIO()
     screen.save(buf, "JPEG", quality=80)
     return buf.getvalue()
+
+
+GAMES, SELECTED = games_screen(), games_screen(True)
 
 
 class AssistTests(unittest.IsolatedAsyncioTestCase):
@@ -104,6 +110,53 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.actions(), [{"RIGHT"}, {"CROSS"}])
         self.assertEqual(self.remote.screenshot.await_count, 8)
         self.assertIsNone(self.assist.earlier)
+
+    async def test_focus_motion_without_tile_displacement_never_gets_cross(self):
+        # More than the old eight changed pixels, but still the same game.
+        flash = games_screen(overlay=(90, 70, 150, 130))
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [flash] * 2)
+        await self.start()
+        result = await self.report("games_right", (await self.report())["frame"])
+        self.assertIn("No Cross", result["message"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+        self.assertIsNone(self.assist.expected_tiles)
+        self.assertFalse((await self.report("play_game", "late"))["ok"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+
+    async def test_cross_rechecks_the_icon_even_below_screen_change_threshold(self):
+        # This shift is below the general picture threshold but enough to
+        # invalidate a match against the original right-hand icon.
+        altered = games_screen(icons=("blue", (21, 128, 0), "purple"))
+        self.assertTrue(matches_preview(None, thumbnail(SELECTED), thumbnail(altered)))
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES] * 3 + [SELECTED] * 2 + [altered])
+        await self.start()
+        second = await self.report("games_right", (await self.report())["frame"])
+        result = await self.report("play_game", second["frame"])
+        self.assertIn("No Cross", result["message"])
+        self.assertEqual(self.actions(), [{"RIGHT"}])
+        self.assertEqual(self.pad.state, NEUTRAL)
+        self.assertIsNone(self.assist.expected_tiles)
+
+    async def test_duplicate_tiles_stop_before_right(self):
+        self.remote.screenshot = AsyncMock(return_value=games_screen(icons=("gray", "blue", "blue")))
+        await self.start()
+        result = await self.report("games_right", (await self.report())["frame"])
+        self.assertIn("No Right", result["message"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.pad.state, NEUTRAL)
+
+    async def test_motion_diagnostic_distinguishes_preview_and_confirmation(self):
+        banner = games_screen(overlay=(700, 60, 800, 120))
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES, banner])
+        await self.start()
+        self.assertIn("Upper screen changed before preview", (await self.report())["message"])
+        self.remote.screenshot = AsyncMock(side_effect=[GAMES, GAMES, banner])
+        await self.start_new()
+        result = await self.report("games_right", (await self.report())["frame"])
+        self.assertIn("Upper screen changed during confirmation", result["message"])
+        self.assertEqual(self.assist.view()["message"], result["message"])
+        self.assertEqual(self.actions(), [])
 
     async def test_repeating_artwork_is_not_a_new_selection(self):
         still, moving = games_screen(), games_screen(animation=True)
@@ -350,6 +403,23 @@ class AssistTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PictureGuardTests(unittest.TestCase):
+    def test_both_icons_must_move_one_position(self):
+        expected = tiles(GAMES, (FOCUSED_TILE, RIGHT_TILE))
+        self.assertTrue(moved_right(expected, SELECTED))
+        for icons in (("gray", "green", "purple"), ("blue", "purple", "gray"),
+                      ("green", "purple", "red"), ("purple", "gray", "blue"),
+                      ("gray", "blue", "green")):
+            with self.subTest(icons=icons):
+                self.assertFalse(moved_right(expected, games_screen(icons=icons)))
+
+    def test_flat_or_unsupported_picture_cannot_prove_motion(self):
+        for size in ((960, 540), (120, 80)):
+            buf = io.BytesIO()
+            im = Image.new("RGB", size, "blue")
+            im.paste("green", (179, 63, 232, 116))
+            im.save(buf, "JPEG")
+            self.assertIsNone(tiles(buf.getvalue(), (FOCUSED_TILE, RIGHT_TILE)))
+
     def test_new_changes_remain_blocking_even_with_background_motion(self):
         earlier = thumbnail(games_screen())
         shown = thumbnail(games_screen(animation=True))

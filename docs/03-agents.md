@@ -183,10 +183,13 @@ about a quarter second apart. The eight-second window starts when the
 server issues the second picture. A fresh check just before input can
 accept limited motion in the right-side artwork only where pixels were
 already moving and match a sampled color. Changes in the row, title,
-center or lower controls still stop the attempt. After input, the Games
-row area must visibly change before the client can confirm the next step.
-The server still needs the client to recognize the actual selection and
-any dialogs. Other motion or a slow client may end the attempt.
+center or lower controls still stop the attempt. After Right, the server
+checks that the previous selection appears on the left and the previous
+right-hand icon appears in focus. It repeats this check before Cross.
+Indistinct icons, different layouts or motion may stop the attempt. These
+positions are based on a Media row example and still need Games validation.
+The client must independently identify the exact selected game, Play Game
+and any dialogs. A matching icon alone cannot authorize launch.
 
 Maximum input is one Right and
 one Cross. The active window lasts at most 60 seconds. Do not use other

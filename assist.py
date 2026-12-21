@@ -7,7 +7,7 @@ import io
 import secrets
 import time
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 TITLE = "Grand Theft Auto VI"
 TIME_LIMIT = 60
@@ -30,7 +30,12 @@ ARTWORK = (72, 19, 96, 39)
 FOCUS = (6, 5, 37, 16)
 MAX_MOTION = 192  # Fewer than 4% of thumbnail pixels, even inside the artwork.
 CHANNEL_DELTA = 32
-MIN_ROW_CHANGE = 8
+# Observed 960x540 home row. These are consistency checks, not title recognition.
+LEFT_TILE = (25, 63, 78, 116)
+FOCUSED_TILE = (86, 63, 171, 148)
+RIGHT_TILE = (179, 63, 232, 116)
+MAX_TILE_ERROR = 12
+MIN_TILE_SEPARATION = 3 * MAX_TILE_ERROR
 
 
 def pixel_delta(before, after):
@@ -64,10 +69,40 @@ def matches_preview(earlier, shown, current):
     return delta.getextrema()[1] <= CHANNEL_DELTA
 
 
-def focus_changed(before, after):
-    # Decorative motion is never evidence that a Right tap moved selection.
-    delta = pixel_delta(before, after).crop(FOCUS)
-    return sum(delta.histogram()[CHANNEL_DELTA + 1:]) >= MIN_ROW_CHANGE
+def tiles(jpeg, boxes):
+    # Compare the same icon at its small and enlarged sizes, excluding the
+    # animated focus border. Reject other aspect ratios instead of guessing.
+    with Image.open(io.BytesIO(jpeg)) as image:
+        if image.width < 480 or abs(image.width * 9 - image.height * 16) > 16:
+            return None
+        row = image.convert("RGB").resize((960, 540))
+        pair = tuple(row.crop(box).resize((16, 16)).crop((2, 2, 14, 14)) for box in boxes)
+    if any(max(ImageStat.Stat(icon).stddev) < 10 for icon in pair):
+        return None
+    if tile_error(*pair) < MIN_TILE_SEPARATION:
+        return None
+    return pair
+
+
+def tile_error(a, b):
+    return max(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+
+
+def moved_right(expected, jpeg):
+    # Both transfers must match. A flashing highlight or a changed background
+    # cannot by itself show that the intended neighbor is now selected.
+    current = tiles(jpeg, (LEFT_TILE, FOCUSED_TILE))
+    return bool(expected and current and all(
+        tile_error(a, b) <= MAX_TILE_ERROR for a, b in zip(expected, current)))
+
+
+def change_region(before, after):
+    delta = pixel_delta(before, after)
+    if delta.crop(FOCUS).getextrema()[1] > CHANNEL_DELTA:
+        return "Games row near the selection"
+    if delta.crop((0, 0, 96, 19)).getextrema()[1] > CHANNEL_DELTA:
+        return "Upper screen"
+    return "Picture"
 
 
 class Assist:
@@ -75,6 +110,7 @@ class Assist:
         self.remote = remote
         self.request_id = self.client = self.run = self.session = None
         self.frame = self.preview = self.earlier = self.timer = None
+        self.expected_tiles = None
         self.message = ""
         self.phase = "idle"
         self.version = 0
@@ -107,6 +143,7 @@ class Assist:
         if self.timer:
             self.timer.cancel()
         self.timer = self.run = self.session = self.frame = self.preview = self.earlier = None
+        self.expected_tiles = None
         self.busy = False
         self.update("ended", message)
 
@@ -191,9 +228,14 @@ class Assist:
         if not self.valid(run):
             return self.stop("Connection or picture lost.")
         if self.frame:
-            if (body.get("frame") != self.frame or body.get("observed_title") != TITLE
-                    or body.get("observation") != STEPS[self.step] or time.monotonic() >= self.expires):
-                return self.stop("Unrecognized, expired or unsafe screen. You have control.")
+            if body.get("frame") != self.frame:
+                return self.stop("Wrong or reused picture. You have control.")
+            if time.monotonic() >= self.expires:
+                return self.stop("Picture expired. You have control.")
+            if body.get("observed_title") != TITLE:
+                return self.stop("Game title did not match. You have control.")
+            if body.get("observation") != STEPS[self.step]:
+                return self.stop("Expected screen not confirmed. You have control.")
             self.frame = None
             # Recheck immediately before input. No generic button is accepted.
             check = await r.screenshot(960, assist_id=run.assist_id)
@@ -201,8 +243,16 @@ class Assist:
                 return {"ok": False, "message": "Assist ended."}
             if not check or not self.valid(run):
                 return self.stop("Fresh picture unavailable. No action sent.")
-            if not matches_preview(self.earlier, self.preview, thumbnail(check)):
-                return self.stop("Picture changed. No action sent.")
+            current = thumbnail(check)
+            if not matches_preview(self.earlier, self.preview, current):
+                region = change_region(self.preview, current)
+                return self.stop(f"{region} changed during confirmation. No action sent.")
+            if self.step == 0:
+                self.expected_tiles = tiles(check, (FOCUSED_TILE, RIGHT_TILE))
+                if not self.expected_tiles:
+                    return self.stop("Cannot distinguish the two Games tiles. No Right sent.")
+            elif self.step == 1 and not moved_right(self.expected_tiles, check):
+                return self.stop("Games row changed before launch. No Cross sent.")
             if not self.valid(run) or time.monotonic() >= self.expires:
                 return self.stop("Picture expired. No action sent.")
             if self.step == 2:
@@ -246,9 +296,14 @@ class Assist:
             return self.stop("Fresh picture unavailable. You have control.")
         preview = thumbnail(image)
         if earlier is not None and not artwork_only(pixel_delta(earlier, preview)):
-            return self.stop("Games screen is changing. You have control.")
-        if self.preview is not None and not focus_changed(self.preview, preview):
-            return self.stop("No visible Games row change. You have control.")
+            region = change_region(earlier, preview)
+            return self.stop(f"{region} changed before preview. You have control.")
+        if self.step == 1 and not moved_right(self.expected_tiles, image):
+            return self.stop("Could not verify one step right in the Games row. No Cross sent.")
+        if self.step == 2 and self.preview is not None:
+            delta = pixel_delta(self.preview, preview).crop(FOCUS)
+            if sum(delta.histogram()[CHANNEL_DELTA + 1:]) < 8:
+                return self.stop("No visible transition after Play Game. You have control.")
         if not self.valid(run):
             return self.stop("Connection or picture lost.")
         self.earlier, self.preview = earlier, preview
