@@ -129,6 +129,40 @@ test('actual Stop by click, Enter and Space sends only cancellation and never Cr
   assert.equal(await page.locator('#holdBar').isVisible(), true);
 });
 
+test('hiding a focused release or cancel button never turns Enter into Cross', async t => {
+  const page = await remote(t);
+  await page.locator('#holdMode').check();
+  for (const [i, id] of ['releaseHolds', 'cancelRequest'].entries()) {
+    await requestAssist(page, 'waiting', 3*i + 1);
+    await page.locator('#' + id).focus();
+    await page.keyboard.down('Space');
+    await requestAssist(page, 'active', 3*i + 2);
+    await page.keyboard.up('Space');
+    assert.deepEqual(await sent(page), []);
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await sent(page), [{type:'assist_stop', request_id:'visible-id', seq:i+1}]);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'assistControl');
+    await requestAssist(page, 'ended', 3*i + 3);
+    await page.keyboard.press('Enter'); // Dismiss
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await sent(page), []);
+  }
+});
+
+test('Escape releases all holds immediately from the movement cluster', async t => {
+  const page = await remote(t);
+  await page.locator('[data-layout="left"]').click();
+  await page.locator('#holdMode').check();
+  await page.locator('[data-hold="L2"]').press('Enter');
+  await page.locator('[data-hold="Up"]').press('Enter');
+  assert.deepEqual((await sent(page)).map(c => c.type), ['button', 'stick']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await sent(page), [release(3)]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  assert.equal(await page.locator('[data-hold="Up"]:focus').count(), 1);
+});
+
 test('player starts beside a live picture and progress preserves focus', async t => {
   const page = await livePage(t);
   await requestAssist(page, 'waiting');

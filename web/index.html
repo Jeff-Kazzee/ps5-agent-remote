@@ -200,7 +200,7 @@
 <main>
   <div id="holdBar">
     <strong id="held" role="status" aria-atomic="true">Held: none</strong>
-    <button id="releaseHolds">Release all</button>
+    <button id="releaseHolds" aria-keyshortcuts="Escape">Release all</button>
   </div>
   <header class="card">
     <div class="cover" id="cover">▶</div>
@@ -313,7 +313,7 @@
     <div id="holds">
       <label><input id="holdMode" type="checkbox" aria-controls="holdPanel holdBar"> Click to hold</label>
       <div id="holdPanel" hidden>
-        <span>Left stick · click again to stop</span>
+        <span>Left stick · click again to stop · Esc releases all holds</span>
         <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
         <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
       </div>
@@ -376,6 +376,7 @@ function manualHeaders() {
 }
 function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
+  const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
   assistView = view;
   if (view.title) $("voiceExample").textContent =
@@ -387,6 +388,13 @@ function renderAssist(view) {
   $("assistControl").textContent = view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
+  // A hidden button drops focus to the page, where Enter means Cross.
+  if (view.phase === "idle" && $("assistBox").contains(focused)) {
+    $("live").focus();
+  } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
+             (view.phase !== "waiting" && focused === $("cancelRequest"))) {
+    $("assistControl").focus();
+  }
 }
 function stopAssist() {
   if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
@@ -400,7 +408,11 @@ $("assistControl").addEventListener("pointercancel", forgetConsent);
 $("assistControl").addEventListener("click", e => {
   if (!assistView || (e.detail && e.pointerId !== assistPointer)) return;
   assistPointer = null;
-  if (assistView?.phase === "ended") { $("assistBox").hidden = true; return; }
+  if (assistView?.phase === "ended") {
+    $("assistBox").hidden = true;
+    $("live").focus();
+    return;
+  }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
   if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
@@ -558,6 +570,10 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
+    releaseLocalInputs(true);
+    return;
+  }
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
