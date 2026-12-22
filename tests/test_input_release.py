@@ -455,6 +455,49 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.pad.cant_display = True
         self.assertIsNone(await self.remote.screenshot(480, live=True))
 
+    async def test_live_view_takes_the_newest_picture_once_and_wakes_on_the_next(self):
+        shown = self.pad.frame_time = time.time() - .01
+        self.assertEqual(await self.remote.picture(480, live=True, after=shown - 1), (shown, b"frame"))
+        self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=shown))
+        waiting = asyncio.create_task(self.remote.picture(480, live=True, after=shown))
+        await asyncio.sleep(0)
+        self.pad.frame_time = shown + .005
+        self.remote.frame_decoded()
+        # Well inside the 40 ms recheck, so only the wake-up can deliver it.
+        self.assertEqual(await asyncio.wait_for(waiting, .03), (shown + .005, b"frame"))
+        self.pad.frame_time -= 10
+        self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=0))
+
+    async def test_video_viewer_starts_and_recovers_on_a_key_picture(self):
+        viewer = server.Viewer()
+        self.remote.viewers.add(viewer)
+
+        def sample(key, data):
+            self.remote.video_sample(self.pad, key, data)
+
+        def received():
+            return [viewer.queue.get_nowait() for _ in range(viewer.queue.qsize())]
+        sample(False, b"late")
+        self.assertEqual(received(), [])
+        sample(True, b"key")
+        sample(False, b"next")
+        self.assertEqual(received(), [b"\x01key", b"\x00next"])
+        for _ in range(30):  # A burst fits.
+            sample(False, b"old")
+        self.assertEqual(viewer.queue.qsize(), 30)
+        sample(False, b"old")  # The page stopped reading. Drop it all, then restart clean.
+        self.assertEqual(received(), [])
+        sample(False, b"broken")
+        sample(True, b"fresh")
+        self.assertEqual(received(), [b"\x01fresh"])
+        sample(False, b"just before protected content")
+        self.pad.cant_display = True
+        sample(True, b"protected")
+        self.pad.cant_display = False
+        sample(False, b"builds on protected")
+        self.remote.video_sample(Controller(), True, b"old session")
+        self.assertEqual(received(), [])
+
     async def test_disconnect_during_final_play_encoding_returns_no_frame(self):
         async def drop(fn, *args):
             self.pad.connected = False

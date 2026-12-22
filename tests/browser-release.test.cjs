@@ -20,9 +20,10 @@ async function remote(t) {
   await page.addInitScript(() => {
     window.commands = [];
     window.sockets = [];
+    window.videos = [];
     window.WebSocket = class {
       readyState = 1;
-      constructor() { sockets.push(this); }
+      constructor(url) { (url.endsWith('/ws/video') ? videos : sockets).push(this); }
       send(data) { commands.push(JSON.parse(data)); }
       close() { this.readyState = 3; this.onclose(); }
       reset(seq) { this.onmessage({ data: JSON.stringify({ type: 'input_reset', seq }) }); }
@@ -79,7 +80,7 @@ test('stick drags distinguish fresh input from in-flight motion', async t => {
 
 test('hiding the page and leaving it clear pointer holds once', async t => {
   const page = await remote(t);
-  await page.locator('[data-b="R2"]').hover();
+  await page.locator('.remote [data-b="R2"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -193,11 +194,11 @@ test('page lifecycle events cancel pending taps even after keyup', async t => {
 
 test('layout hook releases before removal and ignores old presses after focus changes', async t => {
   const page = await remote(t);
-  await page.locator('[data-b="L1"]').hover();
+  await page.locator('.remote [data-b="L1"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     releaseLocalInputs();
-    document.querySelector('[data-b="L1"]').remove();
+    document.querySelector('.remote [data-b="L1"]').remove();
     releaseLocalInputs();
   });
   await page.mouse.up();
@@ -467,4 +468,190 @@ test('Stop stays reachable beside progress while scrolling to manual controls', 
         document.documentElement.scrollWidth <= innerWidth;
     }));
   }
+});
+
+test('Live view updates smoothly, one request at a time, without blinking', async t => {
+  const page = await remote(t);
+  const result = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 960; canvas.height = 540;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
+    const original = window.fetch, screen = document.querySelector('#screen');
+    let open = 0, most = 0, shown = 0, blinks = 0, watching = true, served = 0;
+    const asked = [];
+    window.fetch = async (url, options) => {
+      if (!url.startsWith('/api/screen.jpg')) return original(url, options);
+      most = Math.max(most, ++open);
+      asked.push(new URL(url, location).searchParams.get('after'));
+      await new Promise(resolve => setTimeout(resolve, 10));
+      open--;
+      return new Response(blob, {headers: {'X-Frame-Time': String(++served)}});
+    };
+    screen.addEventListener('load', () => shown++);
+    const watch = () => {
+      if (shown && !screen.complete) blinks++;
+      if (watching) requestAnimationFrame(watch);
+    };
+    watch();
+    document.querySelector('#live').click();
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    watching = false;
+    return {most, shown, blinks, asked: asked.slice(0, 3)};
+  });
+  assert.equal(result.most, 1);
+  assert.equal(result.blinks, 0);
+  assert.deepEqual(result.asked, ['', '1', '2']);
+  // The server paces this at the PS5's rate. Leave room for a busy test machine.
+  assert.ok(result.shown >= 40, `${result.shown} pictures in 2 s`);
+});
+
+// A stand-in decoder. Tests send samples and choose when it fails.
+async function videoPage(t) {
+  const page = await remote(t);
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 36;
+    canvas.getContext('2d').fillRect(0, 0, 64, 36);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
+    const original = window.fetch;
+    window.photos = 0;
+    window.fetch = async (url, options) => {
+      if (!url.startsWith('/api/screen.jpg')) return original(url, options);
+      photos++;
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return new Response(blob, {headers: {'X-Frame-Time': String(photos)}});
+    };
+    window.configs = [];
+    window.EncodedVideoChunk = class { constructor(init) { Object.assign(this, init); } };
+    window.VideoDecoder = class {
+      static isConfigSupported = async () => ({supported: true});
+      state = 'unconfigured'; decodeQueueSize = 0;
+      constructor(init) { Object.assign(this, init); window.decoder = this; }
+      configure(config) { configs.push(config); this.state = 'configured'; }
+      decode(chunk) { this.output(new VideoFrame(canvas, {timestamp: chunk.timestamp})); }
+      close() { this.state = 'closed'; }
+    };
+    window.sample = key => videos.at(-1).onmessage?.(
+      {data: new Uint8Array([+key, 0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28, 0]).buffer});
+    window.playing = () => { window.feeding = setInterval(sample, 20, true); };
+  });
+  await page.locator('#live').check();
+  await page.locator('#screen').waitFor({state: 'visible'});  // Photos fill in until video starts.
+  await page.evaluate(() => { sample(false); });
+  assert.equal(await page.locator('#video').isVisible(), false);
+  await page.evaluate(() => playing());
+  await page.locator('#video').waitFor({state: 'visible'});
+  return page;
+}
+
+test('Live view plays the original video and stops asking for photos', async t => {
+  const page = await videoPage(t);
+  assert.equal(await page.locator('#screen').isVisible(), false);
+  assert.equal(await page.locator('#screenmsg').isVisible(), false);
+  assert.equal(await page.evaluate(() => pictureShown()), true);
+  const before = await page.evaluate(() => photos);
+  await page.waitForTimeout(2500);  // Past the photo's own expiry.
+  assert.equal(await page.evaluate(() => photos), before);
+  assert.equal(await page.locator('#video').isVisible(), true);
+  assert.deepEqual(await page.evaluate(() => configs),
+    [{codec: 'avc1.640028', hardwareAcceleration: 'prefer-hardware', optimizeForLatency: true}]);
+});
+
+for (const reason of ['decoder error', 'silence', 'closed socket', 'slow decoder']) {
+  const returns = reason !== 'closed socket';
+  test('Live view falls back to photos after ' + reason + (returns ? ', then returns to video' : ''), async t => {
+    const page = await videoPage(t);
+    await page.evaluate(reason => {
+      clearInterval(feeding);
+      if (reason === 'slow decoder') { decoder.decodeQueueSize = 61; sample(true); }
+      if (reason === 'decoder error') decoder.error(new Error('broken'));
+      if (reason === 'closed socket') videos[0].close();
+    }, reason);
+    await page.locator('#screen').waitFor({state: 'visible', timeout: 4000});
+    assert.equal(await page.locator('#video').isVisible(), false);
+    assert.equal(await page.locator('#live').isChecked(), true);
+    assert.deepEqual(await page.evaluate(() => [decoder.state, videos[0].readyState]), ['closed', returns ? 1 : 3]);
+    if (!returns) return;
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { sample(false); });  // Not a place to start.
+    assert.equal(await page.locator('#screen').isVisible(), true);
+    await page.evaluate(() => playing());
+    await page.locator('#video').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#screen').isVisible(), false);
+    assert.equal(await page.evaluate(() => videos.length), 1);
+  });
+}
+
+test('Live view stays on photos when the decoder keeps failing', async t => {
+  const page = await videoPage(t);
+  for (let i = 0; i < 3; i++) {
+    await page.locator('#video').waitFor({state: 'visible'});
+    await page.evaluate(() => { decoder.error(new Error('broken')); });
+  }
+  await page.locator('#screen').waitFor({state: 'visible'});
+  await page.waitForTimeout(300);  // Key pictures are still coming.
+  assert.equal(await page.locator('#video').isVisible(), false);
+  assert.equal(await page.evaluate(() => videos[0].readyState), 3);
+});
+
+test('Disconnect clears the original video and ignores late pictures', async t => {
+  const page = await videoPage(t);
+  await page.locator('[data-act="disconnect"]').click();
+  await page.locator('#screenmsg').waitFor({state: 'visible'});
+  const photos = await page.evaluate(() => {
+    decoder.decode({timestamp: 0});
+    return window.photos;
+  });
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#video').isVisible(), false);
+  assert.equal(await page.evaluate(() => pictureShown()), false);
+  assert.equal(await page.evaluate(() => window.photos), photos);
+  assert.equal(await page.evaluate(() => decoder.state), 'closed');
+});
+
+for (const side of ['left', 'right']) {
+  test(side + ' layout keeps both sticks and every button beside the picture', async t => {
+    const page = await remote(t);
+    await page.setViewportSize({width: 1540, height: 788});  // Chrome on a 1920x1080 laptop at 125%.
+    const names = await page.locator('#standard [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
+    await page.locator('[data-layout="' + side + '"]').click();
+    const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
+    assert.deepEqual(shown, names);
+    await page.locator('#holdMode').check();
+    await page.evaluate(() => scrollTo(0, 0));
+    for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
+      const box = await control.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 788, await control.evaluate(el => el.outerHTML));
+    }
+    for (const which of ['left', 'right']) {
+      const stick = page.locator('#compact [data-stick="' + which + '"]');
+      await stick.hover({position: {x: 95, y: 60}});
+      await page.mouse.down();
+      await page.mouse.up();
+      const frames = await sent(page);
+      assert.ok(frames[0].stick === which && frames[0].phase === 'start' && frames[0].x > 0);
+      assert.equal(frames.at(-1).phase, 'end');
+    }
+    await page.locator('[data-layout="standard"]').click();
+    assert.equal(await page.locator('#standard [data-stick]:visible').count(), 2);
+  });
+}
+
+test('a quick stick drag always sends where the mouse stopped', async t => {
+  const page = await remote(t);
+  const pad = page.locator('[data-stick="right"]');
+  await pad.hover({position: {x: 60, y: 60}});
+  await page.mouse.down();
+  await pad.evaluate(el => {
+    const {x, y} = el.getBoundingClientRect();
+    for (const dx of [80, 100, 119]) el.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: x + dx, clientY: y + 60}));
+    el.dispatchEvent(new PointerEvent('pointerup', {pointerId: 2}));  // Another finger lifts.
+  });
+  await page.waitForTimeout(100);
+  const frames = await sent(page);
+  assert.deepEqual(frames.map(f => f.phase), ['start', 'move']);
+  assert.ok(frames[1].x > .95);
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  assert.equal((await sent(page)).at(-1).phase, 'end');  // Nothing late moves it again.
 });

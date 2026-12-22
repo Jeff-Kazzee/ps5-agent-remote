@@ -19,6 +19,8 @@ from pathlib import Path
 import av
 from PIL import Image, ImageOps
 
+import h264
+
 log = logging.getLogger("ps5native")
 
 DLL_PATH = Path(__file__).parent / "native" / "ps5bridge.dll"
@@ -120,6 +122,9 @@ class NativeSession:
         self.samples = 0
         self.frames_lost = 0
         self._frame = None
+        self.on_frame = None  # Called on the decoder thread after each new picture.
+        self.on_video = None  # Called on a libchiaki thread with (is key picture, H.264).
+        self._stream = h264.Stream()
         self._frame_lock = threading.Lock()
         self._buttons = 0
         self._l2 = self._r2 = 0
@@ -128,7 +133,9 @@ class NativeSession:
         self._connected_evt = threading.Event()
         self._q: queue.Queue[bytes | None] = queue.Queue(maxsize=120)
         self._decoder = av.CodecContext.create("h264", "r")
-        self._decoder.thread_type = "AUTO"
+        # Frame threads hold back one picture per CPU core. Slice threads add no delay.
+        self._decoder.thread_type = "SLICE"
+        self._decoder.flags |= av.codec.context.Flags.low_delay
         self._worker = threading.Thread(target=self._decode_loop, name="ps5-decode", daemon=True)
         self._worker.start()
         # Keep ctypes callback objects alive for the life of the session.
@@ -151,6 +158,9 @@ class NativeSession:
         self.samples += 1
         self.frames_lost += max(0, frames_lost)
         data = C.string_at(buf, size)
+        prepared = self._stream.prepare(data)
+        if prepared and self.on_video:
+            self.on_video(*prepared)
         try:
             self._q.put_nowait(data)
         except queue.Full:
@@ -217,6 +227,8 @@ class NativeSession:
                     self._frame = frames[-1]
                     self.frame_time = time.time()
                     self.frames += 1
+                if self.on_frame:
+                    self.on_frame()
 
     def jpeg(self, max_width: int = 1280, quality: int = 80, enhance: bool = False,
              crop: tuple[float, float, float, float] | None = None) -> bytes | None:
@@ -230,7 +242,12 @@ class NativeSession:
             frame = self._frame
         if frame is None:
             return None
-        img = frame.to_image()
+        size = {}
+        if not crop and frame.width > max_width:
+            # Shrinking inside the decoder's converter is several times faster than in PIL.
+            size = {"width": max_width, "height": round(frame.height * max_width / frame.width),
+                    "interpolation": "LANCZOS"}
+        img = frame.to_image(**size)
         if crop:
             x, y, w, h = (max(0.0, min(1.0, v)) for v in crop)
             box = (int(x * img.width), int(y * img.height),
@@ -240,7 +257,7 @@ class NativeSession:
         if enhance:
             img = ImageOps.autocontrast(img, cutoff=1)
             img = img.point(lambda v: int(255 * (v / 255) ** 0.6))
-        if img.width != max_width and (crop or img.width > max_width):
+        if crop and img.width != max_width:
             img = img.resize((max_width, round(img.height * max_width / img.width)), Image.LANCZOS)
         out = io.BytesIO()
         img.save(out, "JPEG", quality=quality)

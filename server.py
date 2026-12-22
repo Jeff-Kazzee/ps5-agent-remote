@@ -85,6 +85,32 @@ async def notify_reset(sock, seq):
         pass  # A closing socket cannot acknowledge a reset.
 
 
+class Viewer:
+    """One page playing the PS5's own video. It starts, and restarts, on a key picture.
+
+    The PS5 sends one when a session starts and then only now and then. Reporting
+    a sample as failed does not bring one. It only loses pictures.
+    """
+
+    def __init__(self):
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue(30)  # Half a second, so a burst fits.
+        self.waiting = True
+
+    def restart(self) -> None:
+        """Drop what is queued. Later samples build on it, so wait for a key picture."""
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.waiting = True
+
+    def push(self, key: bool, data: bytes) -> None:
+        if self.queue.full():
+            self.restart()  # The page stopped keeping up.
+        if key:
+            self.waiting = False
+        if not self.waiting:
+            self.queue.put_nowait(bytes([key]) + data)
+
+
 class Remote:
     def __init__(self, host: str):
         self.host = host
@@ -102,6 +128,8 @@ class Remote:
         self.manual_keys = {}
         self.browser_releases = {}
         self._connecting: asyncio.Task | None = None
+        self.frame_ready = asyncio.Event()
+        self.viewers: set[Viewer] = set()
         self.activity: deque[dict] = deque(maxlen=60)
 
     def note(self, source: str, text: str) -> None:
@@ -247,6 +275,24 @@ class Remote:
             if self._connecting is not job:
                 session.stop()
                 return False
+            loop = asyncio.get_running_loop()
+
+            def on_frame():
+                try:
+                    loop.call_soon_threadsafe(self.frame_decoded)
+                except RuntimeError:
+                    pass  # The server is shutting down.
+            session.on_frame = on_frame
+
+            def on_video(key, data):
+                try:
+                    if self.viewers:
+                        loop.call_soon_threadsafe(self.video_sample, session, key, data)
+                except RuntimeError:
+                    pass  # The server is shutting down.
+            session.on_video = on_video
+            for viewer in self.viewers:
+                viewer.restart()
             self.native = session
             if not await asyncio.to_thread(session.wait_connected, 20):
                 if self.native is not session:
@@ -424,8 +470,32 @@ class Remote:
             return jpg
         return None
 
-    async def screenshot(self, width: int, wait_s: float = 2.0, enhance: bool = False,
-                         crop: tuple | None = None, *, assist_id=None, live=False) -> bytes | None:
+    def video_sample(self, session, key: bool, data: bytes) -> None:
+        if session is not self.native:
+            return
+        for viewer in self.viewers:
+            if session.cant_display:
+                viewer.restart()
+            else:
+                viewer.push(key, data)
+
+    def frame_decoded(self):
+        """Wake everyone waiting for a picture. Later waiters get a new event."""
+        ready, self.frame_ready = self.frame_ready, asyncio.Event()
+        ready.set()
+
+    async def screenshot(self, *args, **kw) -> bytes | None:
+        picture = await self.picture(*args, **kw)
+        return picture and picture[1]
+
+    async def picture(self, width: int, wait_s: float = 2.0, enhance: bool = False,
+                      crop: tuple | None = None, *, assist_id=None, live=False,
+                      after: float | None = None) -> tuple[float, bytes] | None:
+        """The newest picture and its time.
+
+        Waits for one decoded after this call, or after the time `after`, so
+        Live view can take a picture that landed while it showed the last one.
+        """
         # Only an independent look can open a connection. Browser polling and
         # a delayed assist follow-up cannot undo a player's disconnect.
         if not self.current_view(assist_id):
@@ -434,16 +504,20 @@ class Remote:
             return None
         self.touch()
         session = self.native
-        requested = time.time()
+        requested = time.time() if after is None else min(after, time.time())
         deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             if (session is not self.native or not self.connected() or session.cant_display
                     or not self.current_view(assist_id)):
                 return None
-            if session.frame_time > requested:
+            ready, stamp = self.frame_ready, session.frame_time
+            if stamp > requested:
                 jpg = await self.capture(session, width, 80, enhance, crop)
-                return jpg if self.current_view(assist_id) else None
-            await asyncio.sleep(0.04)
+                return (stamp, jpg) if jpg and self.current_view(assist_id) else None
+            try:
+                await asyncio.wait_for(ready.wait(), 0.04)  # Also recheck the session regularly.
+            except asyncio.TimeoutError:
+                pass
         return None
 
     async def play(self, run, steps: list[dict], frame_every_ms: int, width: int, enhance: bool,
@@ -634,12 +708,18 @@ def _crop_of(value: str | None) -> tuple | None:
 
 async def screen(req):
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
-    jpg = await remote.screenshot(width, enhance=req.query.get("enhance") == "1",
+    try:
+        after = float(req.query["after"])
+    except (KeyError, ValueError):
+        after = None
+    shot = await remote.picture(width, after=after, enhance=req.query.get("enhance") == "1",
                                   crop=_crop_of(req.query.get("crop")),
                                   assist_id=req.headers.get("X-Assist-Id"), live=remote.manual_only or req.query.get("live") == "1")
-    if jpg is None:
+    if shot is None:
         return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
-    return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    stamp, jpg = shot
+    return web.Response(body=jpg, content_type="image/jpeg",
+                        headers={"Cache-Control": "no-store", "X-Frame-Time": repr(stamp)})
 
 
 async def press(req):
@@ -857,6 +937,30 @@ async def ws(req):
     return sock
 
 
+async def ws_video(req):
+    """The PS5's own H.264: one byte, 1 for a key picture, then the data. Never connects."""
+    sock = web.WebSocketResponse(heartbeat=5, compress=False)
+    await sock.prepare(req)
+    viewer = Viewer()
+    remote.viewers.add(viewer)
+
+    async def send():
+        while True:
+            data = await viewer.queue.get()
+            remote.touch()
+            await sock.send_bytes(data)
+
+    sending = asyncio.create_task(send())
+    try:
+        async for _ in sock:  # Ends when the page closes the socket.
+            pass
+    finally:
+        remote.viewers.discard(viewer)
+        sending.cancel()
+        await asyncio.gather(sending, return_exceptions=True)
+    return sock
+
+
 async def on_startup(app):
     app["poller"] = asyncio.create_task(remote.poll())
 
@@ -905,6 +1009,7 @@ def main() -> None:
         web.get("/api/psn/library", psn_library),
         web.get("/api/psn/store", psn_store),
         web.get("/ws", ws),
+        web.get("/ws/video", ws_video),
     ])
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
