@@ -619,6 +619,7 @@ for (const side of ['left', 'right']) {
     assert.deepEqual(shown, names);
     await page.locator('#holdMode').check();
     await page.locator('#mousePlay').check();
+    await page.locator('#gameSetup').selectOption('gta6');
     await page.evaluate(() => scrollTo(0, 0));
     for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
       const box = await control.boundingBox();
@@ -638,11 +639,12 @@ for (const side of ['left', 'right']) {
   });
 }
 
-async function playPage(t) {
+async function playPage(t, setup = 'gta6') {
   const page = await videoPage(t);
   await page.setViewportSize({width: 1366, height: 1000});
   await page.locator('[data-layout="right"]').click();
   await page.locator('#mousePlay').check();
+  await page.locator('#gameSetup').selectOption(setup);
   await sent(page);
   const held = want => page.waitForFunction(want => $('screenbox').classList.contains('captured') === want, want);
   // While the browser holds the pointer, a mouse only reports how far it moved.
@@ -869,6 +871,28 @@ test('Esc, a takeover, a lost picture and Assist all stop Mouse play', async t =
   assert.deepEqual(await sent(page), []);
 });
 
+test('Mouse play fits any game until the player picks a game setup', async t => {
+  const {page, held, move, start, click, mode} = await playPage(t, 'any');
+  const onPicture = () => page.locator('#playPad button:visible').allTextContents();
+  assert.deepEqual(await onPicture(), ['△', '✕', '□', '○', 'R1', 'R2']);
+  await start();
+  for (const roll of [-100, 100]) { await page.mouse.wheel(0, roll); await page.waitForTimeout(300); }
+  await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
+  assert.equal(await mode(), 'LOOK');
+  assert.deepEqual(await sent(page), [], 'the wheel belongs to game setups');
+  await click();
+  await move(0, -70);
+  assert.equal(await mode(), 'WALK');
+  assert.equal(last(await sent(page), 'left').y, -1);
+  await page.mouse.click(600, 400, {button: 'right'});
+  await held(false);
+  await page.locator('#gameSetup').selectOption('gta6');
+  assert.deepEqual((await onPicture()).slice(0, 2), ['Driving', 'Fists']);
+  await page.locator('#drive').click();
+  await page.locator('#gameSetup').selectOption('any');
+  assert.doesNotMatch(await mode(), /drive/, 'leaving the setup leaves driving');
+});
+
 test('Mouse play is off by default, and saves its settings', async t => {
   const page = await videoPage(t);
   assert.equal(await page.locator('#mousePlay').isChecked(), false);
@@ -877,15 +901,21 @@ test('Mouse play is off by default, and saves its settings', async t => {
   assert.equal(await page.evaluate(() => document.pointerLockElement), null);
   assert.deepEqual(await sent(page), []);
   await page.locator('#mousePlay').check();
+  assert.equal(await page.locator('#gameSetup').inputValue(), 'any');
+  await page.locator('#gameSetup').selectOption('gta6');
   await page.locator('#lookSpeed').fill('8');
   await page.locator('#turnHelp').fill('0');
   await page.reload();
   assert.ok(await page.locator('#mousePlay').isChecked());
   assert.deepEqual([await page.locator('#lookSpeed').inputValue(), await page.locator('#turnHelp').inputValue()], ['8', '0']);
+  await page.locator('#gameSetup').selectOption('any');
+  assert.equal(await page.locator('#lookSpeed').inputValue(), '5', 'each setup keeps its own sliders');
+  await page.locator('#gameSetup').selectOption('gta6');
+  assert.equal(await page.locator('#lookSpeed').inputValue(), '8');
   await page.locator('[data-layout="left"]').click();
   await page.locator('#resetLayout').click();
   assert.equal(await page.locator('#mousePlay').isChecked(), false);
-  assert.equal(await page.locator('#turnHelp').inputValue(), '2');
+  assert.deepEqual([await page.locator('#gameSetup').inputValue(), await page.locator('#turnHelp').inputValue()], ['any', '2']);
 });
 
 test('a quick stick drag always sends where the mouse stopped', async t => {

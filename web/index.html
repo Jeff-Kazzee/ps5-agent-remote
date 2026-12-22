@@ -155,6 +155,7 @@
   #compact button.down { background: #345e9c; }
   .settings { border-top: 1px solid var(--line); padding-top: 10px; justify-content: space-between; }
   #compact .settings button { padding: 6px 10px; }
+  #gameSetup { min-height: 40px; padding: 0 8px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 14px; }
   #slots select { width: 100%; margin-top: 4px; color: var(--text); background: var(--panel2);
                   border: 1px solid #65708a; border-radius: 8px; font: inherit; }
   #layoutMessage { color: var(--warn); }
@@ -292,8 +293,8 @@
         <strong id="playMode" role="status"></strong>
         <div id="playStick" aria-hidden="true"><i></i></div>
         <div id="playPad" role="group" aria-label="Mouse play buttons">
-          <button id="drive" aria-pressed="false">Driving</button>
-          <button id="fists" aria-pressed="false">Fists</button>
+          <button id="drive" aria-pressed="false" hidden>Driving</button>
+          <button id="fists" aria-pressed="false" hidden>Fists</button>
           <button data-b="TRIANGLE" aria-label="Triangle">△</button><button data-b="CROSS" aria-label="Cross">✕</button>
           <button data-b="SQUARE" aria-label="Square">□</button><button data-b="CIRCLE" aria-label="Circle">○</button>
           <button data-b="R1">R1</button><button data-b="R2">R2</button>
@@ -301,12 +302,16 @@
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
         <label class="toggle"><input type="checkbox" id="mousePlay" aria-describedby="playHint"> Mouse play</label>
+        <select id="gameSetup" aria-label="Game setup for Mouse play" hidden>
+          <option value="any">Any game</option>
+          <optgroup label="Recommended for one game"><option value="gta6">GTA 6</option></optgroup>
+        </select>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
         <div id="playHelp" hidden>
-          <label>Look speed <input type="range" id="lookSpeed" min="1" max="10" value="7"></label>
-          <label>Turn while walking <input type="range" id="turnHelp" min="0" max="10" value="2"></label>
+          <label>Look speed <input type="range" id="lookSpeed" min="1" max="10"></label>
+          <label>Turn while walking <input type="range" id="turnHelp" min="0" max="10"></label>
           <span id="playHint"></span>
         </div>
       </div>
@@ -660,13 +665,25 @@ document.addEventListener("keyup", (e) => {
 //   Look: moving the mouse turns the camera, and it rests when the mouse does.
 //   Walk: the mouse is the left stick, centered where the hand was at the click. The camera
 //         turns toward the way he walks, because one mouse cannot move both sticks.
+// A setup adds more for one game, only once the player picks it:
 //   Drive: left and right steer, forward is gas, back is brake and reverse.
 //   Aim: the mouse aims and a click shoots. Fists: the mouse moves and a click punches.
-// The Mouse play setup for GTA 6. Only these numbers and names know the game, so another game needs only
-// another set. Distances are mouse pixels from the center. The rest are pushes from 0 to 1.
-const setup = {
-  dead: 12, walkFull: 70, steerFull: 120, pedalFull: 70,
-  walkFrom: 0.4, steerFrom: 0.2, steerCurve: 1.5, pedalFrom: 0.3,
+// Only the setups know a game. Leaving out gas, punch, aim or jump leaves out that control.
+// Distances are mouse pixels from the center. The rest are pushes from 0 to 1.
+const anyGame = {
+  dead: 12, walkFull: 70, walkFrom: 0.4,
+  // Camera speeds in degrees a second, and the right stick push that should give each. Games differ,
+  // so this is a middle guess that Look speed can correct.
+  camera: [[1, .25], [30, .5], [90, .8], [180, 1]],
+  sliders: {lookSpeed: 5, turnHelp: 2},
+  hints: {
+    LOOK: "Click: walk. Right-click: buttons. Esc: stop.",
+    WALK: "Click: stop. Right-click: buttons. Esc: stop.",
+  },
+};
+const setups = {any: anyGame, gta6: {
+  ...anyGame,
+  steerFull: 120, pedalFull: 70, steerFrom: 0.2, steerCurve: 1.5, pedalFrom: 0.3,
   gas: "R2", brake: "L2", stopBrakeMs: 800,
   // The game asks for one press to run and another to sprint. Letting the stick rest drops back to a walk.
   sprint: "L3", sprintPresses: 2, sprintGapMs: 250, walkRestMs: 250,
@@ -674,10 +691,19 @@ const setup = {
   // The page keeps the aim button down, so the player never has to.
   aim: "L2", aimSpeed: 0.5, shoot: "R2", burstMs: 400, swapWeapon: "TRIANGLE", cover: "R1",
   punch: "SQUARE", block: "CROSS",
-  // Camera speeds in degrees a second, and the right stick push that gave each on a real PS5. Games
-  // ignore small pushes and speed up sharply near the end, so a plain scale feels dead, then wild.
+  // Measured on a real PS5. The game ignores small pushes and speeds up sharply near the end.
   camera: [[1, .36], [2, .41], [6, .48], [10, .55], [19, .62], [58, .8], [170, 1]],
-};
+  sliders: {lookSpeed: 6, turnHelp: 7},
+  hints: {
+    LOOK: "Click: walk. Wheel up: jump, click: aim. Right-click: buttons.",
+    WALK: "Click: stop. Wheel up: jump, down: sprint, click: aim.",
+    SPRINT: "Click: stop. Wheel up: jump, down: walk, click: aim.",
+    AIM: "Click: fire. Wheel up: swap gun, down: cover, click: done.",
+    FISTS: "Click: punch. Wheel up: block, click: done.",
+    DRIVE: "Click: brake. Right-click: buttons.",
+  },
+}};
+let setup = anyGame, tuned = {};  // tuned: the player's own slider positions for each setup.
 let fighting = false, fists = false, shooting = false, shootUntil = 0;
 let sprinting = false, pressesLeft = 0, pressAt = 0, restUntil = 0, rolledAt = 0;
 let walking = false, driving = false, brakeUntil = 0, playFrame = 0, playedAt = 0;
@@ -725,23 +751,26 @@ function centerHand() {
   pressesLeft = restUntil = shootUntil = 0;
   handX = handY = owedX = owedY = 0;
 }
-const playHints = {
-  LOOK: "Click: walk. Wheel up: jump, click: aim. Right-click: buttons.",
-  WALK: "Click: stop. Wheel up: jump, down: sprint, click: aim.",
-  SPRINT: "Click: stop. Wheel up: jump, down: walk, click: aim.",
-  AIM: "Click: fire. Wheel up: swap gun, down: cover, click: done.",
-  FISTS: "Click: punch. Wheel up: block, click: done.",
-  DRIVE: "Click: brake. Right-click: buttons.",
-};
 function showPlay() {
   $("screenbox").classList.toggle("mouseplay", $("mousePlay").checked);
-  $("playHelp").hidden = !$("mousePlay").checked;
+  $("playHelp").hidden = $("gameSetup").hidden = !$("mousePlay").checked;
+  $("drive").hidden = !setup.gas;
+  $("fists").hidden = !setup.punch;
   $("drive").setAttribute("aria-pressed", String(driving));
   $("fists").setAttribute("aria-pressed", String(fists));
   const mode = driving ? "DRIVE" : fighting ? fists ? "FISTS" : "AIM"
     : sprinting ? "SPRINT" : walking || movement ? "WALK" : "LOOK";
   $("playMode").textContent = mouseHeld() ? mode : "Click the picture to " + (driving ? "drive" : "look");
-  $("playHint").textContent = mouseHeld() ? playHints[mode] : "Click the picture to play. Esc stops everything.";
+  $("playHint").textContent = mouseHeld() ? setup.hints[mode] : "Click the picture to play. Esc stops everything.";
+}
+function chooseSetup(name) {
+  if (!Object.hasOwn(setups, name)) name = "any";
+  setup = setups[name];
+  $("gameSetup").value = name;
+  const sliders = {...setup.sliders, ...tuned[name]};
+  for (const id in setup.sliders) $(id).value = sliders[id];  // A slider keeps it in range.
+  driving = fists = false;
+  showPlay();
 }
 // Forget without sending, for when everything has been released already.
 function forgetPlay() {
@@ -858,7 +887,7 @@ $("screenbox").addEventListener("mousedown", e => {
   if (e.target.closest("#playPad") || pressedBy !== "mouse" || !canPlay()) return;
   if (!mouseHeld()) return takeMouse();
   if (e.button === 2) return stopPlaying();
-  if (e.button === 1 && !driving) {
+  if (e.button === 1 && setup.aim && !driving) {
     fighting = !fighting;
     walking = false;
     if (movement) setMovement(null);
@@ -889,7 +918,7 @@ $("screenbox").addEventListener("wheel", e => {
   // One roll reports many steps, so wait for the wheel to rest before taking another.
   const rolling = performance.now() < rolledAt + 200;
   rolledAt = performance.now();
-  if (rolling || driving || !e.deltaY) return;
+  if (!setup.jump || rolling || driving || !e.deltaY) return;
   const up = e.deltaY < 0;
   if (fighting) {
     if (fists) { if (up) btn(setup.block, "tap"); }
@@ -926,7 +955,15 @@ $("mousePlay").addEventListener("change", () => {
   showPlay();
   saveLayout();
 });
-for (const id of ["lookSpeed", "turnHelp"]) $(id).addEventListener("change", () => saveLayout());
+$("gameSetup").addEventListener("change", () => {
+  releaseLocalInputs();
+  chooseSetup($("gameSetup").value);
+  saveLayout();
+});
+for (const id of ["lookSpeed", "turnHelp"]) $(id).addEventListener("change", () => {
+  tuned[$("gameSetup").value] = {lookSpeed: $("lookSpeed").value, turnHelp: $("turnHelp").value};
+  saveLayout();
+});
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
 const layoutKey = "ps5-remote-layout";
@@ -987,7 +1024,7 @@ function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
       side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked,
-      mousePlay: $("mousePlay").checked, lookSpeed: $("lookSpeed").value, turnHelp: $("turnHelp").value
+      mousePlay: $("mousePlay").checked, gameSetup: $("gameSetup").value, tuned
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -1001,8 +1038,8 @@ function restoreLayout() {
   $("holdMode").checked = prefs.holdMode === true;
   $("holdPanel").hidden = !$("holdMode").checked;
   $("mousePlay").checked = prefs.mousePlay === true;
-  for (const id of ["lookSpeed", "turnHelp"]) if (prefs[id]) $(id).value = prefs[id];  // A slider keeps it in range.
-  showPlay();
+  tuned = {...prefs.tuned};
+  chooseSetup(prefs.gameSetup);
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -1016,13 +1053,14 @@ $("resetLayout").addEventListener("click", () => {
   $("holdMode").checked = false;
   $("holdPanel").hidden = true;
   $("mousePlay").checked = false;
-  for (const id of ["lookSpeed", "turnHelp"]) $(id).value = $(id).defaultValue;
-  showPlay();
+  tuned = {};
+  chooseSetup("any");
   for (const slot of slots) slot.value = "";
   renderPins();
   editPins(false);
   saveLayout();
 });
+chooseSetup("any");
 restoreLayout();
 
 // Virtual sticks.

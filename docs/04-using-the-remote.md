@@ -64,20 +64,49 @@ Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
-aim, simultaneous stick control or timed combinations. To walk, look and
-drive with one hand, see [Mouse play](#mouse-play). Game compatibility
+aim, simultaneous stick control or timed combinations. To walk and look
+with one hand, see [Mouse play](#mouse-play). Game compatibility
 has not been verified on hardware.
 
 ## Mouse play
 
-Walk, look around and drive with one mouse and one hand. No button has to be
-held down. Turn on **Live view**, then **Mouse play** below it, and click the
-picture. The pointer disappears and the picture shows what the mouse does:
+Walk and look around with one mouse and one hand, in any game that walks with
+the left stick and looks with the right. No button has to be held down. Turn on
+**Live view**, then **Mouse play** below it, and click the picture. The pointer
+disappears and the picture shows what the mouse does:
 
 - **LOOK:** move the mouse to turn the camera. It rests when the mouse rests.
 - **WALK:** left-click, then push the mouse the way you want to go: forward,
   back or sideways. Push further to go faster. The camera turns toward the way
   you walk. Left-click again to stop at once and look around.
+
+A small stick on the picture shows where the mouse is pushing. It stays where
+you leave it, so your hand can rest while you walk.
+
+**To press a button,** right-click. Everything lets go and the pointer comes
+back, with common buttons on the picture. Click the picture to play again.
+
+**Esc** stops everything. The browser may ignore the next click for about a
+second after that. Losing the picture or an Assist request also stops you.
+
+- **Look speed:** raise it to turn further with less hand movement.
+- **Turn while walking:** lower it if the camera swings too much, or set it to
+  zero if the game turns the camera well enough by itself.
+
+You cannot walk one way while looking another. It needs a mouse, not a
+touchscreen. The camera speeds for **Any game** are a general guess and have
+not been tried on a PS5.
+
+### Game setups
+
+The list beside **Mouse play** starts at **Any game**. A game setup adds
+controls and speeds made for one game, and nothing from it shows until you
+choose it. Each setup keeps its own slider positions.
+
+#### GTA 6
+
+Recommended for Grand Theft Auto VI. It adds these to walking and looking:
+
 - **SPRINT:** while walking, roll the wheel down once. Do it again
   to drop back to a walk and save stamina, without stopping. The picture shows
   whether sprint is on, but it cannot see when the game slows you down by
@@ -94,33 +123,17 @@ picture. The pointer disappears and the picture shows what the mouse does:
   brake and then reverse. Left-click straightens the wheel, lets go of the gas
   and brakes for a moment.
 
-A small stick on the picture shows where the mouse is pushing. It stays where
-you leave it, so your hand can rest while you walk or drive.
-
-**To press a button,** right-click. Everything lets go and the pointer comes
-back, with common buttons on the picture. Click the picture to play again.
-
 **To get in a car,** right-click, click **△**, then click **Driving**. To get
 out, do the same again. The page cannot see whether you are in a car, so check
 the word at the top of the picture.
 
-**Esc** stops everything. The browser may ignore the next click for about a
-second after that. Losing the picture or an Assist request also stops you.
+You cannot walk while aiming a gun, and there is no reload click yet. Aiming
+needs a mouse with a wheel button.
 
-- **Look speed:** raise it to turn further with less hand movement.
-- **Turn while walking:** lower it if the camera swings too much, or set it to
-  zero if the game turns the camera well enough by itself.
+Looking, walking, stopping, sprinting and jumping worked on a real PS5.
+Driving and fighting have not been tried on one yet.
 
-You cannot walk one way while looking another, or walk while aiming a gun. It
-needs a mouse with a wheel button to aim, not a touchscreen. There is no reload
-click yet.
-
-Its speeds were measured in Grand Theft Auto VI, so other games may feel faster
-or slower. Looking, walking and stopping worked there on a
-real PS5. Driving, sprinting, jumping and fighting have not been
-tried on one yet.
-
-Suggested settings in Grand Theft Auto VI, from
+Suggested settings in the game, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
 
 | Setting | Choose | Why |
