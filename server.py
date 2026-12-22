@@ -93,7 +93,7 @@ class Viewer:
     """
 
     def __init__(self):
-        self.queue: asyncio.Queue[bytes] = asyncio.Queue(4)
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue(30)  # Half a second, so a burst fits.
         self.waiting = True
 
     def restart(self) -> None:
@@ -104,7 +104,7 @@ class Viewer:
 
     def push(self, key: bool, data: bytes) -> None:
         if self.queue.full():
-            self.restart()  # Old video is worse than a skip.
+            self.restart()  # The page stopped keeping up.
         if key:
             self.waiting = False
         if not self.waiting:

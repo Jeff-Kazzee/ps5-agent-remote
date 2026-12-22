@@ -558,12 +558,12 @@ test('Live view plays the original video and stops asking for photos', async t =
 });
 
 for (const reason of ['decoder error', 'silence', 'closed socket', 'slow decoder']) {
-  const returns = ['decoder error', 'silence'].includes(reason);
+  const returns = reason !== 'closed socket';
   test('Live view falls back to photos after ' + reason + (returns ? ', then returns to video' : ''), async t => {
     const page = await videoPage(t);
     await page.evaluate(reason => {
-      if (reason === 'slow decoder') decoder.decodeQueueSize = 31;
-      else clearInterval(feeding);
+      clearInterval(feeding);
+      if (reason === 'slow decoder') { decoder.decodeQueueSize = 61; sample(true); }
       if (reason === 'decoder error') decoder.error(new Error('broken'));
       if (reason === 'closed socket') videos[0].close();
     }, reason);
@@ -581,6 +581,18 @@ for (const reason of ['decoder error', 'silence', 'closed socket', 'slow decoder
     assert.equal(await page.evaluate(() => videos.length), 1);
   });
 }
+
+test('Live view stays on photos when the decoder keeps failing', async t => {
+  const page = await videoPage(t);
+  for (let i = 0; i < 3; i++) {
+    await page.locator('#video').waitFor({state: 'visible'});
+    await page.evaluate(() => { decoder.error(new Error('broken')); });
+  }
+  await page.locator('#screen').waitFor({state: 'visible'});
+  await page.waitForTimeout(300);  // Key pictures are still coming.
+  assert.equal(await page.locator('#video').isVisible(), false);
+  assert.equal(await page.evaluate(() => videos[0].readyState), 3);
+});
 
 test('Disconnect clears the original video and ignores late pictures', async t => {
   const page = await videoPage(t);
@@ -633,6 +645,7 @@ test('a quick stick drag always sends where the mouse stopped', async t => {
   await pad.evaluate(el => {
     const {x, y} = el.getBoundingClientRect();
     for (const dx of [80, 100, 119]) el.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: x + dx, clientY: y + 60}));
+    el.dispatchEvent(new PointerEvent('pointerup', {pointerId: 2}));  // Another finger lifts.
   });
   await page.waitForTimeout(100);
   const frames = await sent(page);
