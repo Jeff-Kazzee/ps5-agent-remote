@@ -871,10 +871,80 @@ test('Esc, a takeover, a lost picture and Assist all stop Mouse play', async t =
   assert.deepEqual(await sent(page), []);
 });
 
+test('Mouse play moves through menus with the wheel and two clicks', async t => {
+  const {page, held, start, mode} = await playPage(t, 'any');
+  const taps = async () => (await sent(page)).filter(m => m.button).map(m => m.button + ' ' + m.action);
+  await page.locator('#padOptions').click();
+  assert.equal(await mode(), 'MENUS');
+  assert.deepEqual(await taps(), ['OPTIONS press', 'OPTIONS release']);
+  await page.mouse.move(600, 300);
+  await page.mouse.wheel(0, 100); await page.mouse.wheel(0, 100);
+  await page.waitForTimeout(500);
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(100);
+  await page.mouse.click(600, 300);
+  await page.mouse.click(600, 300, {button: 'right'});
+  assert.deepEqual(await taps(), ['DOWN tap', 'DOWN tap', 'UP tap', 'CROSS tap', 'CIRCLE tap']);
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+  await page.locator('#cursor').click();
+  const box = await page.locator('#screenbox').boundingBox();
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2);
+  let now = await sent(page);
+  assert.ok(last(now, 'left').x > 0.9 && Math.abs(last(now, 'left').y) < 0.05, JSON.stringify(now));
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(last(await sent(page), 'left').phase, 'end', 'the middle rests');
+  await page.mouse.move(box.x + 20, box.y + 40);
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.equal(await mode(), 'MENUS');
+  await page.locator('#menus').click();
+  await held(true);
+  assert.equal(await mode(), 'LOOK');
+});
+
+test('Mouse play keeps a weapon wheel open until a click takes one', async t => {
+  const {page, held, start, move, click, mode} = await playPage(t);
+  const box = await page.locator('#screenbox').boundingBox();
+  const right = () => page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2);
+  const roll = async y => { await page.mouse.wheel(0, y); await page.waitForTimeout(300); };
+  await start();
+  await roll(100);
+  await held(false);
+  assert.equal(await mode(), 'WEAPONS');
+  let now = plain(await sent(page));
+  assert.deepEqual(now, [{type: 'button', button: 'L1', action: 'press'}]);
+  await right();
+  now = await sent(page);
+  assert.ok(last(now, 'right').x > 0.99);
+  await roll(100);
+  assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'R2', action: 'tap'}]);
+  await click();
+  await held(true);
+  now = await sent(page);
+  assert.deepEqual(now.map(m => m.button || m.stick + ' ' + m.phase), ['L1', 'right end'], 'the button goes first');
+  assert.equal(now[0].action, 'release');
+  assert.equal(await mode(), 'LOOK');
+  // Right-click also takes it, and leaves the pointer free.
+  await page.mouse.click(600, 300, {button: 'right'});
+  await held(false);
+  await page.locator('#wheels button', {hasText: 'Radio'}).click();
+  assert.equal(await mode(), 'RADIO');
+  await page.mouse.click(600, 300, {button: 'right'});
+  await page.waitForTimeout(250);
+  assert.match(await mode(), /look/);
+  // Escape and a lost picture let go.
+  await page.locator('#wheels button', {hasText: 'Weapons'}).click();
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  await page.locator('#wheels button', {hasText: 'Weapons'}).click();
+  await page.evaluate(() => hidePicture('gone'));
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+});
+
 test('Mouse play fits any game until the player picks a game setup', async t => {
   const {page, held, move, start, click, mode} = await playPage(t, 'any');
   const onPicture = () => page.locator('#playPad button:visible').allTextContents();
-  assert.deepEqual(await onPicture(), ['△', '✕', '□', '○', 'R1', 'R2']);
+  assert.deepEqual(await onPicture(), ['Menus', 'Options', '△', '✕', '□', '○', 'R1', 'R2']);
   await start();
   for (const roll of [-100, 100]) { await page.mouse.wheel(0, roll); await page.waitForTimeout(300); }
   await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
@@ -887,7 +957,7 @@ test('Mouse play fits any game until the player picks a game setup', async t => 
   await page.mouse.click(600, 400, {button: 'right'});
   await held(false);
   await page.locator('#gameSetup').selectOption('gta6');
-  assert.deepEqual((await onPicture()).slice(0, 2), ['Driving', 'Fists']);
+  assert.deepEqual((await onPicture()).slice(2, 8), ['Driving', 'Fists', 'Weapons', 'Radio', 'Partner', 'Places']);
   await page.locator('#drive').click();
   await page.locator('#gameSetup').selectOption('any');
   assert.doesNotMatch(await mode(), /drive/, 'leaving the setup leaves driving');

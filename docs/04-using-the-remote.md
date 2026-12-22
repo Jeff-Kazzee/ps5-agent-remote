@@ -86,6 +86,18 @@ you leave it, so your hand can rest while you walk.
 **To press a button,** right-click. Everything lets go and the pointer comes
 back, with common buttons on the picture. Click the picture to play again.
 
+**To use menus,** right-click and choose **Menus**, or press **Options** there to
+open the game's own menu. The pointer stays visible and nothing is held:
+
+- Roll the wheel to move up and down the list.
+- Left-click the picture to choose, which presses Cross. Right-click to go back,
+  which presses Circle.
+- The arrows, **L1**, **R1**, **△** and **□** are on the picture. L1 and R1 often
+  change tabs.
+- **Cursor** is for maps and free cursors. Point away from the middle of
+  the picture to push the left stick that way, and at the middle to rest.
+- **Play** goes back to looking and walking.
+
 **Esc** stops everything. The browser may ignore the next click for about a
 second after that. Losing the picture or an Assist request also stops you.
 
@@ -123,6 +135,14 @@ Recommended for Grand Theft Auto VI. It adds these to walking and looking:
   brake and then reverse. Left-click straightens the wheel, lets go of the gas
   and brakes for a moment.
 
+- **Weapons:** while standing still and looking, roll the wheel down. The page
+  keeps L1 down for you, so the weapon wheel stays open. Point at a weapon and
+  left-click to take it and play on. Roll the wheel for more in the same slot,
+  and click **R1** on the picture for items. Right-click also takes what is
+  highlighted, but leaves the pointer free.
+- **Radio, Partner and Places:** right-click, then choose one. They stay open and
+  work the same way.
+
 **To get in a car,** right-click, click **△**, then click **Driving**. To get
 out, do the same again. The page cannot see whether you are in a car, so check
 the word at the top of the picture.
@@ -131,7 +151,9 @@ You cannot walk while aiming a gun, and there is no reload click yet. Aiming
 needs a mouse with a wheel button.
 
 Looking, walking, stopping, sprinting and jumping worked on a real PS5.
-Driving and fighting have not been tried on one yet.
+Driving, fighting, menus and the wheels that stay open have not been tried on
+one yet. Published guides confirm the right stick for weapons, but not for the
+other three.
 
 Suggested settings in the game, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
