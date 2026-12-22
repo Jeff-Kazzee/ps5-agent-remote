@@ -693,11 +693,58 @@ test('picture steering stops on Escape, takeover and a lost picture, and waits t
     await point(0.7, 0);  // Still over the picture.
     assert.deepEqual(await sent(page), [], reason);
     await point(1.5, 1.5);
-    await sent(page);
+    await point(0.7, 0);  // Only a click starts it again.
+    assert.deepEqual(await sent(page), [], reason);
   }
-  await point(0.8, 0);
   await click();
   assert.deepEqual(await sent(page), [], 'no picture, no input');
+});
+
+test('an Assist request and a stalled video each stop the walk and the turn', async t => {
+  const {page, point, click} = await steeringPage(t);
+  const start = async () => {
+    await point(0, 0);
+    await click();
+    await point(0.8, 0);
+    await sent(page);
+  };
+  await start();
+  await page.evaluate(() => sockets.at(-1).onmessage({data: JSON.stringify({
+    type: 'assist', view: {phase: 'waiting', version: 1, request_id: 'a', title: 'Terraria', message: ''}})}));
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'right', phase: 'end', x: 0, y: 0}, walk(false)]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  await page.evaluate(() => renderAssist({phase: 'idle', version: 2, title: '', message: ''}));
+  await start();
+  await page.evaluate(() => { clearInterval(feeding); decoder.error(new Error('broken')); });
+  assert.deepEqual(plain(await sent(page)), [{type: 'release_all'}]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+});
+
+test('standing still, the camera stops following once the mouse leaves', async t => {
+  const {page, point, click} = await steeringPage(t);
+  await point(0, 0);
+  await click();
+  await click();
+  await sent(page);
+  await point(0.8, 0);
+  assert.equal((await sent(page)).at(-1).stick, 'right');
+  await point(1.5, 0);
+  assert.equal((await sent(page)).at(-1).phase, 'end');
+  await point(0.8, 0);
+  await point(0.6, 0);
+  assert.deepEqual(await sent(page), []);
+});
+
+test('a tap on a touchscreen walks without leaving the camera turning', async t => {
+  const {page} = await steeringPage(t);
+  const box = await page.locator('#screenbox').boundingBox();
+  const touch = await page.context().newCDPSession(page);
+  const x = box.x + box.width * 0.9, y = box.y + box.height / 2;
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await page.locator('#held', {hasText: 'Move Up'}).waitFor();
+  await page.waitForTimeout(60);
+  assert.deepEqual(plain(await sent(page)), [walk(true)]);
 });
 
 test('picture steering is off by default, stays out of Assist, and saves only the choice', async t => {
@@ -707,6 +754,10 @@ test('picture steering is off by default, stays out of Assist, and saves only th
   await page.locator('#screenbox').click({position: {x: 20, y: 20}});
   assert.deepEqual(await sent(page), []);
   await page.locator('#steer').check();
+  await page.locator('#screenbox').hover({position: {x: 20, y: 20}});
+  await page.locator('#screenbox').hover({position: {x: 40, y: 20}});
+  await page.waitForTimeout(60);
+  assert.deepEqual(await sent(page), [], 'crossing the picture cannot take over from an agent');
   for (const phase of ['waiting', 'active']) {
     await page.evaluate(phase => { assistView = {phase, version: 1}; }, phase);
     await page.locator('#screenbox').click({position: {x: 20, y: 20}});

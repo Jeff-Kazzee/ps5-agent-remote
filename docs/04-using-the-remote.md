@@ -79,12 +79,16 @@ Walk and turn the camera at the same time with one mouse. Turn on
   the further out you point. Point inside the box to go straight.
 - **Press a button:** move off the picture. The camera stops turning and you
   keep walking.
-- **Stop everything:** press **Esc** or **Release all**. The camera waits until
-  you click the picture, or leave it and come back.
+- **Look around while standing still:** click twice, then point.
+- **Stop everything:** press **Esc** or **Release all**.
+
+The camera follows the mouse only after you click the picture. It stops
+following on **Esc**, or when you move off the picture while standing still.
+On a touchscreen, tap to walk or stop, and drag to turn.
 
 The camera also turns while the pointer crosses the picture on its way to a
-button. Walking stops if the picture is lost. Steering does nothing during
-Assist. Only the on or off choice is saved.
+button. Walking stops if the picture is lost or an Assist request arrives,
+and steering does nothing during Assist. Only the on or off choice is saved.
 
 It works with any game that moves with the left stick and looks with the right
 stick. If turning feels too fast or slow, change the camera sensitivity in the

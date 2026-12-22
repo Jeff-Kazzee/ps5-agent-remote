@@ -281,7 +281,7 @@
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
-        <span id="steerHint" hidden>Click the picture to walk, and click again to stop. Point outside the center box to turn. Esc stops everything.</span>
+        <span id="steerHint" hidden>Click the picture to walk, and click again to stop. Point outside the center box to turn. Click twice to only look around. Esc stops everything.</span>
       </div>
     </section>
     <section class="card" id="compact" aria-label="One-handed controls" hidden>
@@ -405,6 +405,7 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
+  if (view.phase === "waiting") stopSteering();  // The picture stops answering, so nothing may stay pushed.
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
@@ -480,7 +481,7 @@ function send(o) {
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
 let movement = null, pendingHold = null, draggingLeft = false;
-let looking = false, lookPaused = true, lookFrame = 0;
+let looking = false, lookArmed = false, pointerOver = false, lookFrame = 0;
 function btn(button, action) {
   if (!heldButtons.has(button)) send({ type: "button", button, action });
 }
@@ -547,7 +548,7 @@ function clearLocalInputs() {
   heldButtons.clear();
   movement = null;
   stopLooking();
-  lookPaused = true;
+  lookArmed = false;
   showHolds();
   activePointers.clear();
   pressedKeys.clear();
@@ -657,11 +658,18 @@ function endLooking() {
   stopLooking();
   if (wasLooking) send({type: "stick", stick: "right", phase: "end", x: 0, y: 0});
 }
+function stopSteering() {
+  if (!$("steer").checked) return;
+  lookArmed = false;
+  endLooking();
+  if (movement) setMovement(null);
+  showHolds();
+}
 let lookX, lookY;  // The newest pointer position. Each screen refresh sends at most one.
 function look(e) {
   lookX = e.clientX;
   lookY = e.clientY;
-  if (lookPaused || lookFrame || !canSteer()) return;
+  if (!lookArmed || !pointerOver || lookFrame || !canSteer()) return;
   lookFrame = requestAnimationFrame(() => {
     lookFrame = 0;
     if (!canSteer()) return;
@@ -674,11 +682,15 @@ function look(e) {
     looking = true;
   });
 }
-// After a release or takeover, the camera waits for the pointer to come back or a click.
-// Entering alone doesn't turn it, because the page can shift under a still pointer.
-$("screenbox").addEventListener("pointerenter", () => { lookPaused = false; });
+// Only a click starts the camera following the pointer. Otherwise a mouse just crossing
+// the picture would take over from an agent. Leaving while standing still ends it.
+$("screenbox").addEventListener("pointerenter", () => { pointerOver = true; });
 $("screenbox").addEventListener("pointermove", look);
-$("screenbox").addEventListener("pointerleave", endLooking);
+$("screenbox").addEventListener("pointerleave", () => {
+  pointerOver = false;
+  if (!movement) lookArmed = false;
+  endLooking();
+});
 $("screenbox").addEventListener("pointercancel", () => { pendingHold = null; endLooking(); });
 $("screenbox").addEventListener("pointerdown", e => {
   pendingHold = canSteer() && e.button === 0 ? $("screenbox") : null;
@@ -689,8 +701,8 @@ $("screenbox").addEventListener("click", e => {
   if (!canSteer() || draggingLeft) return;
   setMovement(movement ? null : "Up");
   showHolds();
-  lookPaused = false;
-  look(e);
+  lookArmed = true;
+  look(e);  // Does nothing after a tap on a touchscreen, where no pointer remains.
 });
 $("steer").addEventListener("change", () => {
   releaseLocalInputs();
@@ -915,6 +927,8 @@ async function tick() {
 let liveTimer, expiry, liveRequest;
 const pictureShown = () => $("screen").hasAttribute("src") || !$("video").classList.contains("hidden");
 function hidePicture(message) {
+  // Nobody should keep walking without a picture. No message means video is replacing photos.
+  if (message && $("steer").checked && (movement || looking)) releaseLocalInputs(true);
   $("video").classList.add("hidden");
   const img = $("screen");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
@@ -930,8 +944,6 @@ function stopLive(message) {
   liveRequest?.abort();
   liveRequest = null;
   $("live").checked = false;
-  // Nobody should keep walking without a picture.
-  if ($("steer").checked && (movement || looking)) releaseLocalInputs(true);
   hidePicture(message);
 }
 // Play the PS5's own video. The browser decodes it, on the graphics card if it can.
