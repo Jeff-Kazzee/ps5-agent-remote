@@ -78,12 +78,18 @@ picture. The pointer disappears and the picture shows what the mouse does:
 - **WALK:** left-click, then push the mouse the way you want to go: forward,
   back or sideways. Push further to go faster. The camera turns toward the way
   you walk. Left-click again to stop at once and look around.
-- **SPRINT:** while walking, roll the wheel down or click it once. Do it again
+- **SPRINT:** while walking, roll the wheel down once. Do it again
   to drop back to a walk and save stamina, without stopping. The picture shows
   whether sprint is on, but it cannot see when the game slows you down by
   itself.
 - **Jump:** roll the wheel up, while walking, sprinting or standing. This
   presses Cross, so it also climbs.
+- **AIM:** click the wheel to aim, and click it again to stop. The page keeps
+  L2 down for you. Move the mouse to aim, and left-click to fire a short burst.
+  Roll the wheel up to swap weapons, or down to take or leave cover.
+- **FISTS:** right-click and choose **Fists** first. Then a wheel click locks on
+  to someone near you, the mouse moves you, a left-click punches, and rolling up
+  blocks. Choose **Fists** again to go back to a gun.
 - **DRIVE:** left and right steer. Push forward for gas, and pull back to
   brake and then reverse. Left-click straightens the wheel, lets go of the gas
   and brakes for a moment.
@@ -105,12 +111,13 @@ second after that. Losing the picture or an Assist request also stops you.
 - **Turn while walking:** lower it if the camera swings too much, or set it to
   zero if the game turns the camera well enough by itself.
 
-You cannot walk one way while looking another, and there is no aiming mode yet.
-Aim and shoot with the buttons. It needs a mouse, not a touchscreen.
+You cannot walk one way while looking another, or walk while aiming a gun. It
+needs a mouse with a wheel button to aim, not a touchscreen. There is no reload
+click yet.
 
 Its speeds were measured in Grand Theft Auto VI, so other games may feel faster
 or slower. Looking, walking and stopping worked there on a
-real PS5. Driving, sprinting and jumping have not been
+real PS5. Driving, sprinting, jumping and fighting have not been
 tried on one yet.
 
 Suggested settings in Grand Theft Auto VI, from
@@ -119,7 +126,9 @@ Suggested settings in Grand Theft Auto VI, from
 | Setting | Choose | Why |
 |---|---|---|
 | Movement Speed | Jog | Move quickly without clicking the stick |
-| Aiming | Press | Aim without holding L2 |
+| Aiming | Hold | The page holds L2 for you |
+| Lock-On Time | 8 | Stay locked on longer |
+| Shooting Assist | On | Less precise aiming |
 | Interact | Press | Interact without holding L2 |
 | Targeting | Lock-On | Less precise aiming |
 

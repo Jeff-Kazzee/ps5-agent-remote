@@ -733,12 +733,10 @@ test('Mouse play jumps and sprints with the wheel, without stopping', async t =>
   await page.waitForTimeout(300);
   assert.equal(await mode(), 'SPRINT');
   assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'CROSS', action: 'tap'}]);
-  await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
-  await page.waitForTimeout(400);
+  await wheel(100);
   assert.equal(await mode(), 'WALK');
   assert.deepEqual((await sent(page)).map(m => [m.stick, m.phase]), [['left', 'end'], ['left', 'start']]);
-  await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
-  await page.waitForTimeout(400);
+  await wheel(100);
   assert.deepEqual(buttons(await sent(page)), [['L3', 'tap'], ['L3', 'tap']]);
   await click();
   assert.equal(await mode(), 'LOOK');
@@ -751,6 +749,52 @@ test('Mouse play jumps and sprints with the wheel, without stopping', async t =>
   await sent(page);
   await wheel(-100);
   assert.deepEqual(await sent(page), [], 'the wheel does nothing in a car');
+});
+
+test('Mouse play aims, shoots and punches without holding anything', async t => {
+  const {page, held, move, start, click, mode} = await playPage(t);
+  const wheelClick = async () => {
+    await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
+    await page.waitForTimeout(60);
+  };
+  const buttons = messages => messages.filter(m => m.button).map(m => [m.button, m.action]);
+  await start();
+  await click();
+  await move(0, -70);
+  await sent(page);
+  await wheelClick();
+  assert.equal(await mode(), 'AIM');
+  let now = await sent(page);
+  assert.equal(last(now, 'left').phase, 'end', 'aiming stops the walk');
+  assert.deepEqual(buttons(now), [['L2', 'press']]);
+  await move(20, 0);
+  now = await sent(page);
+  assert.ok(last(now, 'right').x > 0.3 && !last(now, 'left'));
+  await click();
+  await page.waitForTimeout(500);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'press'], ['R2', 'release']], 'one click is one burst');
+  await page.mouse.wheel(0, -100); await page.waitForTimeout(300);
+  await page.mouse.wheel(0, 100); await page.waitForTimeout(300);
+  assert.deepEqual(buttons(await sent(page)), [['TRIANGLE', 'tap'], ['R1', 'tap']]);
+  await click();
+  await page.mouse.click(600, 400, {button: 'right'});
+  await held(false);
+  assert.deepEqual(buttons(await sent(page)).slice(-2).sort(), [['L2', 'release'], ['R2', 'release']]);
+  await page.locator('#fists').click();
+  await start();
+  await wheelClick();
+  assert.equal(await mode(), 'FISTS');
+  await move(0, -70);
+  await click();
+  now = await sent(page);
+  assert.equal(last(now, 'left').y, -1);
+  assert.equal(last(now, 'right'), undefined);
+  assert.deepEqual(buttons(now), [['L2', 'press'], ['SQUARE', 'tap']]);
+  await wheelClick();
+  assert.equal(await mode(), 'LOOK');
+  now = await sent(page);
+  assert.equal(last(now, 'left').phase, 'end');
+  assert.deepEqual(buttons(now), [['L2', 'release']]);
 });
 
 test('Mouse play drives with steering and gas together, then brakes on a click', async t => {
