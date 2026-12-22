@@ -50,7 +50,11 @@ Dragging the Standard left stick takes over from fixed movement.
 
 Use **Hold L1**, **Hold R1**, **Hold L2** or **Hold R2** to toggle a shoulder
 button or trigger. Read the Held line or check marks to see active choices.
-Use Tab and Enter or Space for the same actions. System actions cannot latch.
+With Click to hold enabled, the held list and **Release all** stay at the
+top as you scroll, on your chosen side. Press **Esc** to release all
+holds without moving focus. During Assist, **Stop and take
+over** takes priority. Use Tab and Enter or Space for the same actions.
+System actions cannot latch.
 Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 

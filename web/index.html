@@ -166,7 +166,18 @@
   #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
   #held { overflow-wrap: anywhere; }
-  #releaseHolds { border-color: var(--warn); }
+  #holdBar { display: none; }
+  main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar {
+    display: flex; align-items: center; gap: 12px; justify-content: space-between;
+    position: sticky; top: 0; z-index: 4; padding: 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    width: min(100%, 364px); justify-self: center; min-width: 0;
+  }
+  main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
+  main:has([data-side="right"]) #holdBar { justify-self: end; }
+  html:has(#holdMode:checked) { scroll-padding-top: 106px; }
+  #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
+  #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
   #standard #holds { max-width: 360px; margin: auto; }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
@@ -184,6 +195,10 @@
 </head>
 <body>
 <main>
+  <div id="holdBar">
+    <strong id="held" role="status" aria-atomic="true">Held: none</strong>
+    <button id="releaseHolds" aria-keyshortcuts="Escape">Release all</button>
+  </div>
   <header class="card">
     <div class="cover" id="cover">▶</div>
     <div class="np">
@@ -284,11 +299,9 @@
 
   <section class="card" id="standard">
     <div id="holds">
-      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel"> Click to hold</label>
+      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel holdBar"> Click to hold</label>
       <div id="holdPanel" hidden>
-        <strong id="held" role="status" aria-atomic="true">Held: none</strong>
-        <button id="releaseHolds">Release all</button>
-        <span>Left stick · click again to stop</span>
+        <span>Left stick · click again to stop · Esc releases all holds</span>
         <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
         <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
       </div>
@@ -351,6 +364,7 @@ function manualHeaders() {
 }
 function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
+  const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
@@ -360,6 +374,13 @@ function renderAssist(view) {
   $("assistControl").textContent = view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
+  // A hidden button drops focus to the page, where Enter means Cross.
+  if (view.phase === "idle" && $("assistBox").contains(focused)) {
+    $("live").focus();
+  } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
+             (view.phase !== "waiting" && focused === $("cancelRequest"))) {
+    $("assistControl").focus();
+  }
 }
 function stopAssist() {
   if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
@@ -373,7 +394,11 @@ $("assistControl").addEventListener("pointercancel", forgetConsent);
 $("assistControl").addEventListener("click", e => {
   if (!assistView || (e.detail && e.pointerId !== assistPointer)) return;
   assistPointer = null;
-  if (assistView?.phase === "ended") { $("assistBox").hidden = true; return; }
+  if (assistView?.phase === "ended") {
+    $("assistBox").hidden = true;
+    $("live").focus();
+    return;
+  }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
   if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
@@ -421,6 +446,7 @@ function btn(button, action) {
 }
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
+  $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
@@ -530,6 +556,10 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
+    releaseLocalInputs(true);
+    return;
+  }
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
