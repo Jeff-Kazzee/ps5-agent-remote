@@ -179,7 +179,6 @@
   #holdPanel button { min-height: 48px; padding: 6px; }
   #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
-  @media (min-width: 981px) { #view .choices { grid-template-columns: repeat(4,minmax(0,1fr)); } }
   #held { overflow-wrap: anywhere; }
   #holdBar { display: none; }
   main:where(:has(:is(#holdMode, #steer):checked):not(:has(#assistControl.stop))) #holdBar {
@@ -193,6 +192,22 @@
   html:has(:is(#holdMode, #steer):checked) { scroll-padding-top: 106px; }
   #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
   #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
+  /* Beside the picture, fit everything needed in play on a laptop screen. */
+  @media (min-width: 981px) {
+    main:has([data-side]) { padding-block: 8px; gap: 8px; }
+    main:has([data-side]) header { grid-row: 1; padding: 8px 16px; }
+    main:has([data-side]) :is(.cover, .np .label) { display: none; }
+    main:has([data-side]) :is(#holdBar, .layout) { grid-row: 2; grid-column: 1; }
+    main:has([data-side="left"]) .layout { justify-self: end; }
+    main:has([data-side="right"]) .layout { justify-self: start; }
+    [data-side] .card { padding: 12px; }
+    [data-side] .screen { width: min(100%, max(480px, (100vh - 380px - var(--hint, 0px)) * 16 / 9)); margin: auto; }
+    [data-side] .screen.steer { --hint: 28px; }  /* Room for the line of help under it. */
+    #view #holds { margin-top: 4px; grid-template-columns: auto 1fr; align-items: center; }
+    #view #holdPanel { display: contents; }
+    #view #holdPanel[hidden] { display: none; }
+    #view .choices { grid-column: 1 / -1; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  }
   #standard #holds { max-width: 360px; margin: auto; }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
@@ -781,19 +796,25 @@ restoreLayout();
 // Virtual sticks.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
   const knob = pad.querySelector(".knob"); const which = pad.dataset.stick;
-  let last;
+  let last, later;
   const move = (e) => {
     const r = pad.getBoundingClientRect(); const rad = r.width / 2;
     let x = (e.clientX - r.left - rad) / rad, y = (e.clientY - r.top - rad) / rad;
     const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
     knob.style.transform = `translate(${x * 38}px, ${y * 38}px)`;
-    const now = performance.now();
-    if (e.type === "pointerdown" || now - last > 40) {
-      last = now;
-      send({ type: "stick", stick: which, phase: e.type === "pointerdown" ? "start" : "move", x, y });
-    }
+    const update = (phase) => {
+      last = performance.now();
+      send({ type: "stick", stick: which, phase, x, y });
+    };
+    clearTimeout(later);
+    if (e.type === "pointerdown") return update("start");
+    // At most one every 40 ms, but always the last one, where the mouse stops.
+    const wait = last + 40 - performance.now();
+    if (wait <= 0) update("move");
+    else later = setTimeout(() => { if (activePointers.get(end) === e.pointerId) update("move"); }, wait);
   };
   const end = (e) => {
+    clearTimeout(later);
     if (activePointers.get(end) !== e.pointerId) return;
     activePointers.delete(end);
     if (which === "left") draggingLeft = false;
