@@ -78,6 +78,12 @@ picture. The pointer disappears and the picture shows what the mouse does:
 - **WALK:** left-click, then push the mouse the way you want to go: forward,
   back or sideways. Push further to go faster. The camera turns toward the way
   you walk. Left-click again to stop at once and look around.
+- **SPRINT:** while walking, roll the wheel down or click it once. Do it again
+  to drop back to a walk and save stamina, without stopping. The picture shows
+  whether sprint is on, but it cannot see when the game slows you down by
+  itself.
+- **Jump:** roll the wheel up, while walking, sprinting or standing. This
+  presses Cross, so it also climbs.
 - **DRIVE:** left and right steer. Push forward for gas, and pull back to
   brake and then reverse. Left-click straightens the wheel, lets go of the gas
   and brakes for a moment.
@@ -104,7 +110,8 @@ Aim and shoot with the buttons. It needs a mouse, not a touchscreen.
 
 Its speeds were measured in Grand Theft Auto VI, so other games may feel faster
 or slower. Looking, walking and stopping worked there on a
-real PS5. Driving has not been tried on one yet.
+real PS5. Driving, sprinting and jumping have not been
+tried on one yet.
 
 Suggested settings in Grand Theft Auto VI, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):

@@ -715,6 +715,44 @@ test('Mouse play walks any way the mouse points, and one click stops', async t =
   assert.equal(await page.evaluate(() => document.pointerLockElement), null);
 });
 
+test('Mouse play jumps and sprints with the wheel, without stopping', async t => {
+  const {page, held, move, start, click, mode} = await playPage(t);
+  const wheel = async y => { await page.mouse.wheel(0, y); await page.waitForTimeout(400); };
+  const buttons = messages => messages.filter(m => m.button).map(m => [m.button, m.action]);
+  await start();
+  await click();
+  await wheel(100);
+  assert.deepEqual(await sent(page), [], 'nobody sprints while standing');
+  await move(0, -70);
+  await sent(page);
+  await wheel(100);
+  assert.equal(await mode(), 'SPRINT');
+  assert.deepEqual(plain(await sent(page)), Array(2).fill({type: 'button', button: 'L3', action: 'tap'}));
+  await page.mouse.wheel(0, -100);  // One roll reports many steps, and is still one jump.
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(300);
+  assert.equal(await mode(), 'SPRINT');
+  assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'CROSS', action: 'tap'}]);
+  await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
+  await page.waitForTimeout(400);
+  assert.equal(await mode(), 'WALK');
+  assert.deepEqual((await sent(page)).map(m => [m.stick, m.phase]), [['left', 'end'], ['left', 'start']]);
+  await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
+  await page.waitForTimeout(400);
+  assert.deepEqual(buttons(await sent(page)), [['L3', 'tap'], ['L3', 'tap']]);
+  await click();
+  assert.equal(await mode(), 'LOOK');
+  await click();
+  assert.equal(await mode(), 'WALK', 'stopping ends the sprint');
+  await page.mouse.click(600, 400, {button: 'right'});
+  await held(false);
+  await page.locator('#drive').click();
+  await held(true);
+  await sent(page);
+  await wheel(-100);
+  assert.deepEqual(await sent(page), [], 'the wheel does nothing in a car');
+});
+
 test('Mouse play drives with steering and gas together, then brakes on a click', async t => {
   const {page, held, move, start, click, mode} = await playPage(t);
   await page.locator('#drive').click();
