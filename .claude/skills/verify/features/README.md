@@ -35,7 +35,7 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 | `GET /api/debug` | none | 7 |
 | `POST /api/sign-in` | none | 6 |
 | `POST /api/link` | none | 6 |
-| `GET /api/screen.jpg` | `ps5_look` tests | 2, 3 |
+| `GET /api/screen.jpg` | `ps5_look` tests, `Live view updates smoothly` browser test, `test_picture.py` | 2, 3 |
 | `POST /api/assist` | `test_assist_observations_and_single_use_picture` | `AssistTests`, browser Stop regression |
 | `POST /api/press` | `ps5_press` tests, probe route check | 7. The page sends presses over `/ws`, not this route |
 | `POST /api/text` | `ps5_type` tests, probe route check | 2, 7 |

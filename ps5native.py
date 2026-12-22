@@ -230,7 +230,12 @@ class NativeSession:
             frame = self._frame
         if frame is None:
             return None
-        img = frame.to_image()
+        size = {}
+        if not crop and frame.width > max_width:
+            # Shrinking inside the decoder's converter is several times faster than in PIL.
+            size = {"width": max_width, "height": round(frame.height * max_width / frame.width),
+                    "interpolation": "LANCZOS"}
+        img = frame.to_image(**size)
         if crop:
             x, y, w, h = (max(0.0, min(1.0, v)) for v in crop)
             box = (int(x * img.width), int(y * img.height),
@@ -240,7 +245,7 @@ class NativeSession:
         if enhance:
             img = ImageOps.autocontrast(img, cutoff=1)
             img = img.point(lambda v: int(255 * (v / 255) ** 0.6))
-        if img.width != max_width and (crop or img.width > max_width):
+        if crop and img.width != max_width:
             img = img.resize((max_width, round(img.height * max_width / img.width)), Image.LANCZOS)
         out = io.BytesIO()
         img.save(out, "JPEG", quality=quality)

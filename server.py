@@ -443,7 +443,7 @@ class Remote:
             if session.frame_time > requested:
                 jpg = await self.capture(session, width, 80, enhance, crop)
                 return jpg if self.current_view(assist_id) else None
-            await asyncio.sleep(0.04)
+            await asyncio.sleep(0.005)  # Below one 60 FPS frame, so Live view stays smooth.
         return None
 
     async def play(self, run, steps: list[dict], frame_every_ms: int, width: int, enhance: bool,

@@ -468,3 +468,35 @@ test('Stop stays reachable beside progress while scrolling to manual controls', 
     }));
   }
 });
+
+test('Live view updates smoothly, one request at a time, without blinking', async t => {
+  const page = await remote(t);
+  const result = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 960; canvas.height = 540;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
+    const original = window.fetch, screen = document.querySelector('#screen');
+    let open = 0, most = 0, shown = 0, blinks = 0, watching = true;
+    window.fetch = async (url, options) => {
+      if (!url.startsWith('/api/screen.jpg')) return original(url, options);
+      most = Math.max(most, ++open);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      open--;
+      return new Response(blob);
+    };
+    screen.addEventListener('load', () => shown++);
+    const watch = () => {
+      if (shown && !screen.complete) blinks++;
+      if (watching) requestAnimationFrame(watch);
+    };
+    watch();
+    document.querySelector('#live').click();
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    watching = false;
+    return {most, shown, blinks};
+  });
+  assert.equal(result.most, 1);
+  assert.equal(result.blinks, 0);
+  // 30 a second is the target. Leave room for a busy test machine, and cap it.
+  assert.ok(result.shown >= 20 && result.shown <= 65, `${result.shown} pictures in 2 s`);
+});
