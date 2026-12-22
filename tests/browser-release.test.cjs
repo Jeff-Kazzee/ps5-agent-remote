@@ -618,11 +618,13 @@ for (const side of ['left', 'right']) {
     const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
     assert.deepEqual(shown, names);
     await page.locator('#holdMode').check();
-    await page.locator('#steer').check();
-    await page.evaluate(() => scrollTo(0, 0));
-    for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
-      const box = await control.boundingBox();
-      assert.ok(box.y >= 0 && box.y + box.height <= 788, await control.evaluate(el => el.outerHTML));
+    for (const setup of ['#steer', '#mouseLook']) {
+      await page.locator(setup).check();
+      await page.evaluate(() => scrollTo(0, 0));
+      for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
+        const box = await control.boundingBox();
+        assert.ok(box.y >= 0 && box.y + box.height <= 788, setup + await control.evaluate(el => el.outerHTML));
+      }
     }
     for (const which of ['left', 'right']) {
       const stick = page.locator('#compact [data-stick="' + which + '"]');
@@ -811,6 +813,111 @@ test('picture steering is off by default, stays out of Assist, and saves only th
   await page.locator('[data-layout="left"]').click();
   await page.locator('#resetLayout').click();
   assert.equal(await page.locator('#steer').isChecked(), false);
+});
+
+async function mouseLookPage(t) {
+  const page = await videoPage(t);
+  await page.setViewportSize({width: 1366, height: 1000});
+  await page.locator('[data-layout="right"]').click();
+  await page.locator('#mouseLook').check();
+  await sent(page);
+  const held = want => page.waitForFunction(want => !!document.pointerLockElement === want, want);
+  // Real movement is relative while the browser holds the pointer.
+  const move = (x, y) => page.evaluate(([x, y]) => $('screenbox').dispatchEvent(
+    new MouseEvent('mousemove', {movementX: x, movementY: y})), [x, y]);
+  const look = async () => {
+    await page.locator('#screenbox').click({position: {x: 60, y: 60}});
+    await held(true);
+  };
+  return {page, held, move, look};
+}
+
+test('mouse look turns while the mouse moves, then rests, and left-click walks', async t => {
+  const {page, held, move, look} = await mouseLookPage(t);
+  await look();
+  assert.deepEqual(await sent(page), [], 'the first click only takes the mouse');
+  await move(40, 0);
+  await page.waitForTimeout(900);
+  const turn = await sent(page);
+  assert.deepEqual([turn[0].stick, turn[0].phase, turn.at(-1).phase], ['right', 'start', 'end']);
+  assert.ok(turn.slice(0, -1).every(m => m.x > 0.35 && m.x <= 1 && m.y === 0), JSON.stringify(turn));
+  await move(-9000, 9000);  // A wild flick must not leave the camera spinning.
+  await page.waitForTimeout(1500);
+  const flick = await sent(page);
+  assert.ok(flick[0].x < 0 && flick[0].y > 0 && Math.hypot(flick[0].x, flick[0].y) <= 1.0001);
+  assert.equal(flick.at(-1).phase, 'end');
+  await page.mouse.down(); await page.mouse.up();
+  await move(40, 0);
+  await page.waitForTimeout(60);
+  const both = await sent(page);
+  assert.deepEqual(plain(both)[0], walk(true));
+  assert.ok(both.some(m => m.stick === 'right'));
+  await page.mouse.click(600, 400, {button: 'right'});
+  await held(false);
+  assert.equal(await page.locator('#held').textContent(), 'Held: Move Up', 'walking continues with the mouse free');
+  await sent(page);
+  await page.locator('#compact [data-b="CROSS"]').click();
+  assert.deepEqual((await sent(page)).map(m => m.action), ['press', 'release']);
+});
+
+test('mouse look walk buttons pick a direction and take the mouse', async t => {
+  const {page, held} = await mouseLookPage(t);
+  await page.locator('[data-walk="Left"]').click();
+  await held(true);
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'start', x: -1, y: 0}]);
+  assert.equal(await page.locator('[data-walk="Left"]').getAttribute('aria-pressed'), 'true');
+  await page.mouse.down(); await page.mouse.up();
+  assert.deepEqual(plain(await sent(page)), [walk(false)]);
+});
+
+test('Esc, a takeover, a lost picture and Assist all stop mouse look', async t => {
+  const {page, held, move, look} = await mouseLookPage(t);
+  const stops = {
+    browserEsc: () => page.evaluate(() => document.exitPointerLock()),  // Chrome keeps this Esc from the page.
+    esc: () => page.keyboard.press('Escape'),
+    takeover: () => page.evaluate(() => sockets.at(-1).reset(inputSeq)),
+    picture: () => page.evaluate(() => hidePicture('Waiting for a fresh picture…')),
+  };
+  for (const [name, stop] of Object.entries(stops)) {
+    await look();
+    await page.mouse.down(); await page.mouse.up();
+    await move(200, 0);
+    await page.waitForTimeout(40);
+    await stop();
+    await held(false);
+    await page.waitForTimeout(60);
+    assert.equal(await page.locator('#held').textContent(), 'Held: none', name);
+    if (name !== 'takeover') assert.equal((await sent(page)).at(-1).type, 'release_all', name);
+    await sent(page);
+    await move(200, 0);
+    await page.waitForTimeout(60);
+    assert.deepEqual(await sent(page), [], name);
+    if (name === 'picture') await page.evaluate(() => { $('video').classList.remove('hidden'); $('screenmsg').classList.add('hidden'); });
+    await page.waitForTimeout(100);
+  }
+  await look();
+  await page.evaluate(() => renderAssist({phase: 'waiting', version: 99, title: 'Game', message: ''}));
+  await held(false);
+  await sent(page);
+  await page.locator('#screenbox').click({position: {x: 60, y: 60}});
+  await page.waitForTimeout(60);
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+  assert.deepEqual(await sent(page), []);
+});
+
+test('mouse look and picture steering replace each other, and the choice is saved', async t => {
+  const {page} = await mouseLookPage(t);
+  await page.locator('#lookSpeed').fill('8');
+  await page.reload();
+  assert.ok(await page.locator('#mouseLook').isChecked());
+  assert.equal(await page.locator('#lookSpeed').inputValue(), '8');
+  await page.locator('#steer').check();
+  assert.equal(await page.locator('#mouseLook').isChecked(), false);
+  await page.locator('#mouseLook').check();
+  assert.equal(await page.locator('#steer').isChecked(), false);
+  await page.locator('#resetLayout').click();
+  assert.equal(await page.locator('#mouseLook').isChecked(), false);
+  assert.equal(await page.locator('#lookSpeed').inputValue(), '5');
 });
 
 test('a quick stick drag always sends where the mouse stopped', async t => {

@@ -65,7 +65,7 @@ and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
 aim or timed combinations. To move and look together, see
-[Steer on picture](#steer-on-picture). Game compatibility
+[Steer on picture](#steer-on-picture) or [Mouse look](#mouse-look). Game compatibility
 has not been verified on hardware.
 
 ## Steer on picture
@@ -103,6 +103,30 @@ Suggested settings to try in Grand Theft Auto VI, from
 | Movement Speed | Run | Run without clicking the stick |
 | Aiming | Press | Aim without holding L2 |
 | Targeting | Lock-On | Less precise aiming |
+
+## Mouse look
+
+Move the mouse to turn the camera, as in a PC game. Turn on **Live view**,
+then **Mouse look** below it. It replaces Steer on picture while it is on.
+
+- **Look:** click the picture once. The pointer disappears and the mouse
+  turns the camera. When the mouse rests, the camera rests.
+- **Walk:** left-click to walk forward, and again to stop. No button has to be
+  held down.
+- **Walk another way:** click an arrow on the picture. That also starts
+  looking.
+- **Press a button:** right-click to get the pointer back. You keep walking.
+  Click the picture to look again.
+- **Stop everything:** press **Esc**. The browser may ignore the next click
+  for about a second after that.
+
+Raise **Look speed** to turn further with less hand movement. A controller
+stick limits how fast the camera can turn, so after a quick flick it can take
+a moment to catch up. If your hand tires from repeated movement, try Steer on
+picture, which can hold a turn while the mouse rests.
+
+Looking needs a mouse. On a touchscreen only the arrows work. Mouse look has
+not been tried on a real PS5 yet.
 
 ## Assist Mode
 
