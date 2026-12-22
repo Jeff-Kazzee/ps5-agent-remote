@@ -96,12 +96,15 @@ class Viewer:
         self.queue: asyncio.Queue[bytes] = asyncio.Queue(4)
         self.waiting = True
 
+    def restart(self) -> None:
+        """Drop what is queued. Later samples build on it, so wait for a key picture."""
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.waiting = True
+
     def push(self, key: bool, data: bytes) -> None:
         if self.queue.full():
-            # Old video is worse than a skip, and later samples build on the lost ones.
-            while not self.queue.empty():
-                self.queue.get_nowait()
-            self.waiting = True
+            self.restart()  # Old video is worse than a skip.
         if key:
             self.waiting = False
         if not self.waiting:
@@ -289,7 +292,7 @@ class Remote:
                     pass  # The server is shutting down.
             session.on_video = on_video
             for viewer in self.viewers:
-                viewer.waiting = True
+                viewer.restart()
             self.native = session
             if not await asyncio.to_thread(session.wait_connected, 20):
                 if self.native is not session:
@@ -468,10 +471,13 @@ class Remote:
         return None
 
     def video_sample(self, session, key: bool, data: bytes) -> None:
-        if session is not self.native or session.cant_display:
+        if session is not self.native:
             return
         for viewer in self.viewers:
-            viewer.push(key, data)
+            if session.cant_display:
+                viewer.restart()
+            else:
+                viewer.push(key, data)
 
     def frame_decoded(self):
         """Wake everyone waiting for a picture. Later waiters get a new event."""

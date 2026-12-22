@@ -488,9 +488,11 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         sample(False, b"broken")
         sample(True, b"fresh")
         self.assertEqual(received(), [b"\x01fresh"])
+        sample(False, b"just before protected content")
         self.pad.cant_display = True
         sample(True, b"protected")
         self.pad.cant_display = False
+        sample(False, b"builds on protected")
         self.remote.video_sample(Controller(), True, b"old session")
         self.assertEqual(received(), [])
 
