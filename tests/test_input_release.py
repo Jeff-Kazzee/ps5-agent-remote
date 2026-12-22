@@ -469,8 +469,6 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=0))
 
     async def test_video_viewer_starts_and_recovers_on_a_key_picture(self):
-        asked = []
-        self.pad.request_key = lambda: asked.append(1)
         viewer = server.Viewer()
         self.remote.viewers.add(viewer)
 
@@ -480,8 +478,7 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         def received():
             return [viewer.queue.get_nowait() for _ in range(viewer.queue.qsize())]
         sample(False, b"late")
-        sample(False, b"late")
-        self.assertEqual((received(), len(asked)), ([], 1))  # One request, not one per sample.
+        self.assertEqual(received(), [])
         sample(True, b"key")
         sample(False, b"next")
         self.assertEqual(received(), [b"\x01key", b"\x00next"])

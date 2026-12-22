@@ -40,6 +40,7 @@ async function remote(t, context = browser) {
 const button = (root, name) => root.getByRole('button', { name, exact: true });
 const layout = (page, name) => button(page.getByRole('group', { name: 'Controller layout' }), name);
 const compact = (page, key) => page.locator(`#compact [data-b="${key}"]`);
+const favorite = (page, key) => page.locator(`#pins [data-b="${key}"]`);
 const commands = async page => {
   const messages = await page.evaluate(() => window.commands.splice(0));
   return messages.map(item => {
@@ -103,20 +104,20 @@ test('keyboard configuration never sends game input, including Enter on a button
   await button(page, 'Done').press('Enter');
   assert.deepEqual(await commands(page), []);
   await page.reload();
-  await compact(page, key).click();
+  await favorite(page, key).click();
   assert.deepEqual(await commands(page), pressRelease(key));
   await button(page, 'Edit favorites').press('Enter');
   await slot.press('Home');
-  assert.ok(await compact(page, key).isHidden());
+  assert.ok(await favorite(page, key).isHidden());
   assert.deepEqual(await commands(page), [{type: 'release_all'}]);
   await slot.press('ArrowDown');
   await button(page, 'Done').press('Space');
   await button(page, 'Reset layout').press('Enter');
   assert.equal(await layout(page, 'Left').getAttribute('aria-pressed'), 'true');
-  assert.ok(await compact(page, key).isHidden());
+  assert.ok(await favorite(page, key).isHidden());
   assert.deepEqual(await commands(page), []);
   await page.reload();
-  assert.ok(await compact(page, key).isHidden());
+  assert.ok(await favorite(page, key).isHidden());
   await button(page.locator('#compact'), 'Home').press('Enter');
   assert.deepEqual(await commands(page), ['/api/action/home']);
 });
@@ -128,20 +129,22 @@ test('favorites can be pinned and removed, and the controls fit narrow screens',
   const slot = page.getByRole('combobox', { name: 'Favorite 4', exact: true });
   await slot.selectOption('R1');
   await button(page, 'Done').click();
-  await compact(page, 'R1').click();
+  await favorite(page, 'R1').click();
   assert.deepEqual(await commands(page), pressRelease('R1'));
   for (const width of [360, 640, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    for (const key of ['UP', 'DOWN', 'LEFT', 'RIGHT', 'CROSS', 'CIRCLE', 'OPTIONS', 'R1']) {
+    for (const key of ['UP', 'DOWN', 'LEFT', 'RIGHT', 'CROSS', 'CIRCLE', 'OPTIONS']) {
       const box = await compact(page, key).boundingBox();
       assert.ok(box.width >= 44 && box.height >= 44, `${key} at ${width}px`);
     }
+    const pin = await favorite(page, 'R1').boundingBox();
+    assert.ok(pin.width >= 44 && pin.height >= 44, `favorite at ${width}px`);
   }
   await button(page, 'Edit favorites').click();
   await slot.selectOption('');
   await button(page, 'Done').click();
-  assert.ok(await compact(page, 'R1').isHidden());
+  assert.ok(await favorite(page, 'R1').isHidden());
   assert.deepEqual(await commands(page), [{type: 'release_all'}]);
 });
 
@@ -152,11 +155,11 @@ test('reset releases a pressed favorite before removing its button', async t => 
   await page.getByRole('combobox', { name: 'Favorite 1', exact: true }).selectOption('L1');
   await button(page, 'Done').click();
   await button(page, 'Reset layout').focus();
-  await compact(page, 'L1').hover();
+  await favorite(page, 'L1').hover();
   await page.mouse.down();
   await page.keyboard.press('Enter');
   await page.mouse.up();
-  assert.ok(await compact(page, 'L1').isHidden());
+  assert.ok(await favorite(page, 'L1').isHidden());
   assert.deepEqual(await commands(page), [pressRelease('L1')[0], {type: 'release_all'}]);
 });
 
@@ -205,7 +208,8 @@ test('both presets at actual 200% Chrome page zoom', async t => {
 });
 
 async function checkPresets(page, t) {
-  const keys = ['UP', 'RIGHT', 'DOWN', 'LEFT', 'CROSS', 'CIRCLE', 'OPTIONS'];
+  const keys = ['UP', 'RIGHT', 'DOWN', 'LEFT', 'CROSS', 'CIRCLE', 'OPTIONS', 'L3', 'R3', 'L2', 'L1', 'R1', 'R2',
+    'SQUARE', 'TRIANGLE', 'SHARE', 'PS', 'TOUCHPAD'];
   for (const side of ['Left', 'Right']) {
     await layout(page, side).click();
     assert.deepEqual(await commands(page), []);
@@ -227,7 +231,7 @@ async function checkPresets(page, t) {
     await layout(page, side).press('Space');
     assert.deepEqual(await commands(page), []);
     const visited = new Set();
-    for (let n = 0; n < 24 && visited.size < targets.length; n++) {
+    for (let n = 0; n < 40 && visited.size < targets.length; n++) {
       await page.keyboard.press('Tab');
       const id = await page.evaluate(() => {
         const el = document.activeElement;
@@ -280,7 +284,7 @@ async function checkPresets(page, t) {
     assert.deepEqual(await commands(page), [{type:'release_all'}]);
     assert.equal(await page.locator('#held').textContent(), 'Held: none');
     await page.locator('#holdMode').uncheck();
-    t.diagnostic(side + ' width ' + width + ', 8 actions, smallest dimension ' + Math.min(...sizes));
+    t.diagnostic(side + ' width ' + width + ', ' + targets.length + ' actions, smallest dimension ' + Math.min(...sizes));
   }
 }
 

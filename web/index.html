@@ -90,6 +90,7 @@
 
   /* Keep the picture and one-handed controls together, ahead of the feed. */
   [hidden] { display: none !important; }
+  html { scroll-padding-bottom: 8px; }  /* Room for the focus ring. */
   :focus-visible { outline: 3px solid #9ac5ff; outline-offset: 3px; }
   main, .top, .side, .card, .inline input, .feed .row { min-width: 0; }
   .card { overflow-wrap: anywhere; }
@@ -118,7 +119,11 @@
   .actions [data-b="CROSS"] { background: #1b3665; border-color: #547ecc; }
   .actions [data-b="CROSS"] span { color: #a6caff; }
   .actions [data-b="CIRCLE"] span { color: var(--circle); }
-  .utilities, #slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .utilities { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #compact #sticks button { min-width: 44px; }
+  #compact #more button, #compact .utilities button { padding: 4px; }
   #compact .utilities button { min-height: 52px; }
   #pins { grid-template-columns: repeat(auto-fit,minmax(72px,1fr)); }
   #pins:empty { display: none; }
@@ -165,6 +170,7 @@
   #holdPanel button { min-height: 48px; padding: 6px; }
   #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
+  @media (min-width: 981px) { #view .choices { grid-template-columns: repeat(4,minmax(0,1fr)); } }
   #held { overflow-wrap: anywhere; }
   #holdBar { display: none; }
   main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar {
@@ -243,7 +249,7 @@
     <button id="cancelRequest">Cancel request</button>
   </section>
   <div class="top" id="top">
-    <section class="card">
+    <section class="card" id="view">
       <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
@@ -265,9 +271,16 @@
           <button data-b="CIRCLE" aria-label="Circle, back"><span aria-hidden="true">○</span>Back</button>
         </div>
       </div>
+      <div id="more">
+        <button data-b="L2">L2</button><button data-b="L1">L1</button>
+        <button data-b="R1">R1</button><button data-b="R2">R2</button>
+        <button data-b="SQUARE" aria-label="Square">□</button><button data-b="TRIANGLE" aria-label="Triangle">△</button>
+        <button data-b="SHARE">Create</button><button data-b="PS">PS</button>
+      </div>
       <div class="utilities">
         <button data-act="home">Home</button>
         <button data-b="OPTIONS">Options</button>
+        <button data-b="TOUCHPAD">Touchpad</button>
       </div>
       <div id="pins"></div>
       <div class="settings">
@@ -318,11 +331,11 @@
         </div>
       </div>
 
-      <div class="center">
+      <div class="center" id="center">
         <div class="row"><button class="small" data-b="SHARE">Create</button><button class="small" data-b="OPTIONS">Options ☰</button></div>
         <button class="touch" data-b="TOUCHPAD">Touchpad</button>
         <button class="ps" data-b="PS" title="Tap for Control Center. Hold for Home.">PS</button>
-        <div class="sticks">
+        <div class="sticks" id="sticks">
           <div><div class="stick" data-stick="left"><div class="knob"></div></div><div class="cap">L stick · <button class="small" data-b="L3" style="padding:2px 8px">L3</button></div></div>
           <div><div class="stick" data-stick="right"><div class="knob"></div></div><div class="cap">R stick · <button class="small" data-b="R3" style="padding:2px 8px">R3</button></div></div>
         </div>
@@ -629,8 +642,13 @@ function showLayout(side) {
   if (standard) delete $("top").dataset.side;
   else $("top").dataset.side = side;
   $("compact").hidden = standard;
-  if (standard) $("standard").prepend($("holds"));
-  else $("pins").after($("holds"));
+  if (standard) {
+    $("standard").prepend($("holds"));
+    $("center").append($("sticks"));
+  } else {
+    $("view").append($("holds"));
+    $("more").before($("sticks"));
+  }
   $("standard").hidden = $("standardHome").hidden = !standard;
   for (const el of layouts) el.setAttribute("aria-pressed", String(el.dataset.layout === side));
   editPins(false);
@@ -803,69 +821,70 @@ function stopLive(message) {
   $("live").checked = false;
   hidePicture(message);
 }
-// Play the PS5's own video. The browser decodes it, on the graphics card if it
-// can. Photos (frame() below) work everywhere, so they fill in before and after:
-// started() runs on the first picture, and this returns when the video is over.
-async function playVideo(signal, connected, started) {
+// Play the PS5's own video. The browser decodes it, on the graphics card if it can.
+// It can start only on a key picture, which may take minutes to come in a running
+// session. Photos (frame() below) fill in: playing(true) says video took over, and
+// playing(false) that it stopped. This keeps listening, so video can come back.
+function playVideo(signal, playing) {
   if (!window.VideoDecoder) return;
   const canvas = $("video"), context = canvas.getContext("2d", { alpha: false, desynchronized: true });
-  let decoder, latest, codec, count = 0, hardwareAcceleration = "no-preference";
-  let finish, silence;
-  const failed = new Promise(resolve => { finish = resolve; });
-  // The PS5 may never send a key picture into a running session. Stop asking then.
-  connected.then(() => { silence ??= setTimeout(finish, 5000); });
+  let decoder, latest, codec, silence, on = false, count = 0, errors = 0, hardwareAcceleration = "no-preference";
+  const stop = () => {
+    clearTimeout(silence);
+    if (decoder && decoder.state !== "closed") decoder.close();
+    latest?.close();
+    decoder = latest = codec = null;
+    if (on && !signal.aborted) playing(false);
+    on = false;
+  };
+  const close = () => { socket.onmessage = null; socket.close(); stop(); };
+  const failed = () => ++errors < 3 ? stop() : close();  // Try again at the next key picture.
   const draw = () => {
-    if (!latest) return;
-    if (!signal.aborted) {
-      if (canvas.width !== latest.displayWidth || canvas.height !== latest.displayHeight) {
-        canvas.width = latest.displayWidth;
-        canvas.height = latest.displayHeight;
-      }
-      context.drawImage(latest, 0, 0);
-      if (canvas.classList.contains("hidden")) started();
-      canvas.classList.remove("hidden");
-      $("screenmsg").classList.add("hidden");
+    if (!latest || signal.aborted) return;
+    if (canvas.width !== latest.displayWidth || canvas.height !== latest.displayHeight) {
+      canvas.width = latest.displayWidth;
+      canvas.height = latest.displayHeight;
     }
+    context.drawImage(latest, 0, 0);
     latest.close();
     latest = null;
+    if (on) return;
+    on = true;
+    playing(true);
+    canvas.classList.remove("hidden");
+    $("screenmsg").classList.add("hidden");
   };
   const output = picture => {
     if (!latest) requestAnimationFrame(draw);
     latest?.close();  // Only the newest picture matters.
     latest = picture;
     clearTimeout(silence);
-    silence = setTimeout(finish, 2000);
+    silence = setTimeout(stop, 2000);
   };
   const socket = new WebSocket(`ws://${location.host}/ws/video`);
   socket.binaryType = "arraybuffer";
-  socket.onclose = socket.onerror = finish;
-  signal.addEventListener("abort", finish);
+  socket.onclose = stop;
+  signal.addEventListener("abort", close);
   const hardware = VideoDecoder.isConfigSupported({ codec: "avc1.640028", hardwareAcceleration: "prefer-hardware" })
     .then(result => { if (result.supported) hardwareAcceleration = "prefer-hardware"; }, () => {});
   socket.onmessage = async e => {
     await hardware;
     if (signal.aborted || socket.readyState !== 1) return;
     const key = new Uint8Array(e.data, 0, 1)[0] === 1, data = new Uint8Array(e.data, 1);
+    if (!key && !decoder) return;
+    // This PC cannot keep up, and video cannot skip ahead. Photos can.
+    if (decoder?.decodeQueueSize > 30) return close();
     try {
       if (key) {
         // The SPS comes first: a start code, its type, then the profile and level.
         const wanted = "avc1." + [...data.subarray(5, 8)].map(b => b.toString(16).padStart(2, "0")).join("");
-        decoder ??= new VideoDecoder({ output, error: finish });
+        decoder ??= new VideoDecoder({ output, error: failed });
         if (wanted !== codec) decoder.configure({ codec: wanted, hardwareAcceleration, optimizeForLatency: true });
         codec = wanted;
       }
-      // This PC cannot keep up, and video cannot skip ahead. Photos can.
-      if (decoder?.decodeQueueSize > 30) return finish();
-      decoder?.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: count++, data }));
-    } catch { finish(); }
+      decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: count++, data }));
+    } catch { failed(); }
   };
-  await failed;
-  clearTimeout(silence);
-  socket.onmessage = null;
-  socket.close();
-  if (decoder && decoder.state !== "closed") decoder.close();
-  latest?.close();
-  latest = null;
 }
 async function frame(signal, after = "") {
   if (signal.aborted) return;
@@ -904,13 +923,18 @@ $("live").addEventListener("change", async () => {
   hidePicture("Connecting…");
   liveRequest = new AbortController();
   const { signal } = liveRequest;
+  let photos, video = false;
+  const showPhotos = () => {
+    photos = new AbortController();
+    frame(AbortSignal.any([signal, photos.signal]));
+  };
   // Listen before connecting, because a new session opens with a key picture.
-  let connected;
-  const photos = new AbortController();
-  const video = playVideo(signal, new Promise(resolve => { connected = resolve; }), () => {
-    photos.abort();
+  playVideo(signal, playing => {
+    video = playing;
+    photos?.abort();
     clearTimeout(expiry);
-    hidePicture("");
+    hidePicture(playing ? "" : "Waiting for a fresh picture…");
+    if (!playing) showPhotos();
   });
   if (!lastState?.connected) {
     try {
@@ -924,12 +948,7 @@ $("live").addEventListener("change", async () => {
       return;
     }
   }
-  connected();
-  if (!photos.signal.aborted) frame(AbortSignal.any([signal, photos.signal]));
-  await video;
-  if (signal.aborted || !photos.signal.aborted) return;
-  hidePicture("Waiting for a fresh picture…");
-  frame(signal);
+  if (!video) showPhotos();
 });
 window.addEventListener("pagehide", () => stopLive("Live view is off."));
 tick(); setInterval(tick, 2000);

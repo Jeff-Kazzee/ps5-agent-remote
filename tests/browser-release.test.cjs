@@ -80,7 +80,7 @@ test('stick drags distinguish fresh input from in-flight motion', async t => {
 
 test('hiding the page and leaving it clear pointer holds once', async t => {
   const page = await remote(t);
-  await page.locator('[data-b="R2"]').hover();
+  await page.locator('.remote [data-b="R2"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -194,11 +194,11 @@ test('page lifecycle events cancel pending taps even after keyup', async t => {
 
 test('layout hook releases before removal and ignores old presses after focus changes', async t => {
   const page = await remote(t);
-  await page.locator('[data-b="L1"]').hover();
+  await page.locator('.remote [data-b="L1"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     releaseLocalInputs();
-    document.querySelector('[data-b="L1"]').remove();
+    document.querySelector('.remote [data-b="L1"]').remove();
     releaseLocalInputs();
   });
   await page.mouse.up();
@@ -557,19 +557,28 @@ test('Live view plays the original video and stops asking for photos', async t =
     [{codec: 'avc1.640028', hardwareAcceleration: 'prefer-hardware', optimizeForLatency: true}]);
 });
 
-for (const reason of ['decoder error', 'closed socket', 'silence', 'slow decoder']) {
-  test('Live view falls back to photos after ' + reason, async t => {
+for (const reason of ['decoder error', 'silence', 'closed socket', 'slow decoder']) {
+  const returns = ['decoder error', 'silence'].includes(reason);
+  test('Live view falls back to photos after ' + reason + (returns ? ', then returns to video' : ''), async t => {
     const page = await videoPage(t);
     await page.evaluate(reason => {
+      if (reason === 'slow decoder') decoder.decodeQueueSize = 31;
+      else clearInterval(feeding);
       if (reason === 'decoder error') decoder.error(new Error('broken'));
       if (reason === 'closed socket') videos[0].close();
-      if (reason === 'silence') clearInterval(feeding);
-      if (reason === 'slow decoder') decoder.decodeQueueSize = 31;
     }, reason);
     await page.locator('#screen').waitFor({state: 'visible', timeout: 4000});
     assert.equal(await page.locator('#video').isVisible(), false);
     assert.equal(await page.locator('#live').isChecked(), true);
-    assert.deepEqual(await page.evaluate(() => [decoder.state, videos[0].readyState]), ['closed', 3]);
+    assert.deepEqual(await page.evaluate(() => [decoder.state, videos[0].readyState]), ['closed', returns ? 1 : 3]);
+    if (!returns) return;
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { sample(false); });  // Not a place to start.
+    assert.equal(await page.locator('#screen').isVisible(), true);
+    await page.evaluate(() => playing());
+    await page.locator('#video').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#screen').isVisible(), false);
+    assert.equal(await page.evaluate(() => videos.length), 1);
   });
 }
 
@@ -587,3 +596,27 @@ test('Disconnect clears the original video and ignores late pictures', async t =
   assert.equal(await page.evaluate(() => window.photos), photos);
   assert.equal(await page.evaluate(() => decoder.state), 'closed');
 });
+
+for (const side of ['left', 'right']) {
+  test(side + ' layout keeps both sticks and every button beside the picture', async t => {
+    const page = await remote(t);
+    await page.setViewportSize({width: 1366, height: 1000});
+    const names = await page.locator('#standard [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
+    await page.locator('[data-layout="' + side + '"]').click();
+    const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
+    assert.deepEqual(shown, names);
+    for (const which of ['left', 'right']) {
+      const stick = page.locator('#compact [data-stick="' + which + '"]');
+      const box = await stick.boundingBox();
+      assert.ok(box.y > 0 && box.y + box.height < 1000);
+      await stick.hover({position: {x: 95, y: 60}});
+      await page.mouse.down();
+      await page.mouse.up();
+      const frames = await sent(page);
+      assert.ok(frames[0].stick === which && frames[0].phase === 'start' && frames[0].x > 0);
+      assert.equal(frames.at(-1).phase, 'end');
+    }
+    await page.locator('[data-layout="standard"]').click();
+    assert.equal(await page.locator('#standard [data-stick]:visible').count(), 2);
+  });
+}

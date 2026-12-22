@@ -7,8 +7,9 @@ Start the server with `start.cmd` and open http://127.0.0.1:8765.
 - **Top bar:** what the PS5 is running, its power state, and whether the
   remote is connected.
 - **Screen:** tick **Live view** to see the PS5 screen move, at up to 60
-  pictures a second. The page plays the PS5's original video. If your browser
-  cannot play it, the page shows a fast series of photos instead, by itself.
+  pictures a second. The page plays the PS5's original video. When that is not
+  available, it shows a fast series of photos instead, by itself. If you turn
+  Live view on again partway through, photos can show for a while first.
   Both always show the newest picture. Sound stays on the TV. Turning it off or
   disconnecting clears the picture. If no fresh frame arrives or the video
   is protected, the picture disappears. Check the connection and enable
@@ -34,7 +35,8 @@ Live view, and closes after 15 minutes without input.
 Under **Controller layout**, choose **Left** or **Right** to put the
 controls on the side you can reach most easily. On the PS5 Home screen,
 use the D-pad to move, **Cross (✕)** to select and **Circle (○)** to go
-back. **Home** and **Options** are in the same group. Choose **Standard**
+back. Both sticks and every other button are in the same group, beside the
+picture, and **Click to hold** is under the picture. Choose **Standard**
 to return to the default layout.
 
 Choose **Edit favorites** and pick a button in any of the four lists.
@@ -49,7 +51,7 @@ controller. Choose **Move Right**, then click Cross. Releasing Cross leaves
 the left stick pointing right. Choose **Move Right** again to center it,
 choose another direction to replace it, or press **Release all**. These
 directions are full-strength left-stick movements, separate from the D-pad.
-Dragging the Standard left stick takes over from fixed movement.
+Dragging the left stick takes over from fixed movement.
 
 Use **Hold L1**, **Hold R1**, **Hold L2** or **Hold R2** to toggle a shoulder
 button or trigger. Read the Held line or check marks to see active choices.

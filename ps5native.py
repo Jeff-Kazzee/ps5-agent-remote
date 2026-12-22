@@ -125,7 +125,6 @@ class NativeSession:
         self.on_frame = None  # Called on the decoder thread after each new picture.
         self.on_video = None  # Called on a libchiaki thread with (is key picture, H.264).
         self._stream = h264.Stream()
-        self._want_key = False
         self._frame_lock = threading.Lock()
         self._buttons = 0
         self._l2 = self._r2 = 0
@@ -168,14 +167,7 @@ class NativeSession:
             # Decoder fell behind. Drop the backlog and ask for a fresh keyframe.
             self._drain()
             return 0
-        if self._want_key:
-            self._want_key = False
-            return 0
         return 1
-
-    def request_key(self) -> None:
-        """Report the next sample as failed, so the PS5 sends a fresh key picture."""
-        self._want_key = True
 
     def _on_event(self, etype, code, text, _user) -> None:
         msg = text.decode(errors="replace") if text else ""

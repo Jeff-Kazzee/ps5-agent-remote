@@ -86,14 +86,17 @@ async def notify_reset(sock, seq):
 
 
 class Viewer:
-    """One page playing the PS5's own video. It starts, and restarts, on a key picture."""
+    """One page playing the PS5's own video. It starts, and restarts, on a key picture.
+
+    The PS5 sends one when a session starts and then only now and then. Reporting
+    a sample as failed does not bring one. It only loses pictures.
+    """
 
     def __init__(self):
         self.queue: asyncio.Queue[bytes] = asyncio.Queue(4)
         self.waiting = True
 
-    def push(self, key: bool, data: bytes) -> bool:
-        """Queue one sample. False means it now needs a new key picture."""
+    def push(self, key: bool, data: bytes) -> None:
         if self.queue.full():
             # Old video is worse than a skip, and later samples build on the lost ones.
             while not self.queue.empty():
@@ -103,7 +106,6 @@ class Viewer:
             self.waiting = False
         if not self.waiting:
             self.queue.put_nowait(bytes([key]) + data)
-        return not self.waiting
 
 
 class Remote:
@@ -125,7 +127,6 @@ class Remote:
         self._connecting: asyncio.Task | None = None
         self.frame_ready = asyncio.Event()
         self.viewers: set[Viewer] = set()
-        self.key_asked = 0.0
         self.activity: deque[dict] = deque(maxlen=60)
 
     def note(self, source: str, text: str) -> None:
@@ -469,11 +470,8 @@ class Remote:
     def video_sample(self, session, key: bool, data: bytes) -> None:
         if session is not self.native or session.cant_display:
             return
-        started = [viewer.push(key, data) for viewer in self.viewers]
-        # Repeat the request, since the reply can be lost, but give the PS5 time to answer.
-        if not all(started) and time.monotonic() - self.key_asked > 0.5:
-            self.key_asked = time.monotonic()
-            session.request_key()
+        for viewer in self.viewers:
+            viewer.push(key, data)
 
     def frame_decoded(self):
         """Wake everyone waiting for a picture. Later waiters get a new event."""
