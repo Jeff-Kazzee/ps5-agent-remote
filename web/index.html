@@ -783,7 +783,6 @@ async function tick() {
 
 // Each activation owns its requests. A late response cannot restore a
 // picture after Disconnect, socket loss or a new Live view activation.
-const FRAME_MS = 1000 / 30;
 let liveTimer, expiry, liveRequest;
 function hidePicture(message) {
   const img = $("screen");
@@ -802,11 +801,10 @@ function stopLive(message) {
   $("live").checked = false;
   hidePicture(message);
 }
-async function frame(signal) {
+async function frame(signal, after = "") {
   if (signal.aborted) return;
-  const started = performance.now();
   try {
-    const r = await fetch(`/api/screen.jpg?live=1&w=960&t=${Date.now()}`, {
+    const r = await fetch(`/api/screen.jpg?live=1&w=960&after=${after}`, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
     });
     if (!r.ok || r.headers.get("content-type") !== "image/jpeg") throw Error();
@@ -828,8 +826,9 @@ async function frame(signal) {
     $("screenmsg").classList.add("hidden");
     clearTimeout(expiry);
     expiry = setTimeout(() => hidePicture("Waiting for a fresh picture…"), 2000);
-    // Ask again only after this picture arrives, so a slow PC cannot build a backlog.
-    liveTimer = setTimeout(() => frame(signal), Math.max(0, FRAME_MS - (performance.now() - started)));
+    // Ask again only once this picture is up. The server skips to the newest one,
+    // so a slow PC shows fewer pictures and never falls behind.
+    liveTimer = setTimeout(() => frame(signal, r.headers.get("X-Frame-Time") || ""));
   } catch {
     if (!signal.aborted) stopLive("No fresh picture. Check the connection and turn Live view on again.");
   }

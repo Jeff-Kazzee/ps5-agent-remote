@@ -102,6 +102,7 @@ class Remote:
         self.manual_keys = {}
         self.browser_releases = {}
         self._connecting: asyncio.Task | None = None
+        self.frame_ready = asyncio.Event()
         self.activity: deque[dict] = deque(maxlen=60)
 
     def note(self, source: str, text: str) -> None:
@@ -247,6 +248,14 @@ class Remote:
             if self._connecting is not job:
                 session.stop()
                 return False
+            loop = asyncio.get_running_loop()
+
+            def on_frame():
+                try:
+                    loop.call_soon_threadsafe(self.frame_decoded)
+                except RuntimeError:
+                    pass  # The server is shutting down.
+            session.on_frame = on_frame
             self.native = session
             if not await asyncio.to_thread(session.wait_connected, 20):
                 if self.native is not session:
@@ -424,8 +433,23 @@ class Remote:
             return jpg
         return None
 
-    async def screenshot(self, width: int, wait_s: float = 2.0, enhance: bool = False,
-                         crop: tuple | None = None, *, assist_id=None, live=False) -> bytes | None:
+    def frame_decoded(self):
+        """Wake everyone waiting for a picture. Later waiters get a new event."""
+        ready, self.frame_ready = self.frame_ready, asyncio.Event()
+        ready.set()
+
+    async def screenshot(self, *args, **kw) -> bytes | None:
+        picture = await self.picture(*args, **kw)
+        return picture and picture[1]
+
+    async def picture(self, width: int, wait_s: float = 2.0, enhance: bool = False,
+                      crop: tuple | None = None, *, assist_id=None, live=False,
+                      after: float | None = None) -> tuple[float, bytes] | None:
+        """The newest picture and its time.
+
+        Waits for one decoded after this call, or after the time `after`, so
+        Live view can take a picture that landed while it showed the last one.
+        """
         # Only an independent look can open a connection. Browser polling and
         # a delayed assist follow-up cannot undo a player's disconnect.
         if not self.current_view(assist_id):
@@ -434,16 +458,20 @@ class Remote:
             return None
         self.touch()
         session = self.native
-        requested = time.time()
+        requested = time.time() if after is None else min(after, time.time())
         deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             if (session is not self.native or not self.connected() or session.cant_display
                     or not self.current_view(assist_id)):
                 return None
-            if session.frame_time > requested:
+            ready, stamp = self.frame_ready, session.frame_time
+            if stamp > requested:
                 jpg = await self.capture(session, width, 80, enhance, crop)
-                return jpg if self.current_view(assist_id) else None
-            await asyncio.sleep(0.005)  # Below one 60 FPS frame, so Live view stays smooth.
+                return (stamp, jpg) if jpg and self.current_view(assist_id) else None
+            try:
+                await asyncio.wait_for(ready.wait(), 0.04)  # Also recheck the session regularly.
+            except asyncio.TimeoutError:
+                pass
         return None
 
     async def play(self, run, steps: list[dict], frame_every_ms: int, width: int, enhance: bool,
@@ -634,12 +662,18 @@ def _crop_of(value: str | None) -> tuple | None:
 
 async def screen(req):
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
-    jpg = await remote.screenshot(width, enhance=req.query.get("enhance") == "1",
+    try:
+        after = float(req.query["after"])
+    except (KeyError, ValueError):
+        after = None
+    shot = await remote.picture(width, after=after, enhance=req.query.get("enhance") == "1",
                                   crop=_crop_of(req.query.get("crop")),
                                   assist_id=req.headers.get("X-Assist-Id"), live=remote.manual_only or req.query.get("live") == "1")
-    if jpg is None:
+    if shot is None:
         return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
-    return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    stamp, jpg = shot
+    return web.Response(body=jpg, content_type="image/jpeg",
+                        headers={"Cache-Control": "no-store", "X-Frame-Time": repr(stamp)})
 
 
 async def press(req):

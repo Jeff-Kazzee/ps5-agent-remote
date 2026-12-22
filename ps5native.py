@@ -120,6 +120,7 @@ class NativeSession:
         self.samples = 0
         self.frames_lost = 0
         self._frame = None
+        self.on_frame = None  # Called on the decoder thread after each new picture.
         self._frame_lock = threading.Lock()
         self._buttons = 0
         self._l2 = self._r2 = 0
@@ -128,7 +129,9 @@ class NativeSession:
         self._connected_evt = threading.Event()
         self._q: queue.Queue[bytes | None] = queue.Queue(maxsize=120)
         self._decoder = av.CodecContext.create("h264", "r")
-        self._decoder.thread_type = "AUTO"
+        # Frame threads hold back one picture per CPU core. Slice threads add no delay.
+        self._decoder.thread_type = "SLICE"
+        self._decoder.flags |= av.codec.context.Flags.low_delay
         self._worker = threading.Thread(target=self._decode_loop, name="ps5-decode", daemon=True)
         self._worker.start()
         # Keep ctypes callback objects alive for the life of the session.
@@ -215,8 +218,11 @@ class NativeSession:
             if frames:
                 with self._frame_lock:
                     self._frame = frames[-1]
-                    self.frame_time = time.time()
+                    # Windows can report one time for two pictures. Keep every time distinct.
+                    self.frame_time = max(time.time(), self.frame_time + 1e-6)
                     self.frames += 1
+                if self.on_frame:
+                    self.on_frame()
 
     def jpeg(self, max_width: int = 1280, quality: int = 80, enhance: bool = False,
              crop: tuple[float, float, float, float] | None = None) -> bytes | None:

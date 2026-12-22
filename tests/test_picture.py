@@ -3,12 +3,15 @@ import io
 import sys
 import threading
 import unittest
+from fractions import Fraction
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import av
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ps5native
 from ps5native import NativeSession
 
 
@@ -36,6 +39,29 @@ class PictureTests(unittest.TestCase):
         image = self.picture(960, crop=(0.5, 0, 0.5, 0.5))
         self.assertEqual(image.size, (960, 540))
         self.assertGreater(image.getpixel((20, 270))[2], 150)
+
+
+class DelayTests(unittest.TestCase):
+    def test_every_picture_is_ready_before_the_next_one_arrives(self):
+        encoder = av.CodecContext.create("libx264", "w")
+        encoder.width, encoder.height, encoder.pix_fmt = 320, 180, "yuv420p"
+        encoder.time_base = Fraction(1, 60)
+        encoder.options = {"preset": "ultrafast", "tune": "zerolatency"}
+        packets = [bytes(p) for _ in range(5) for p in encoder.encode(av.VideoFrame(320, 180, "yuv420p"))]
+        for target, new in ((ps5native, {"dll": MagicMock()}), (ps5native.time, {"time": lambda: 100.0})):
+            patcher = patch.multiple(target, **new)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        session = NativeSession("", b"", b"", b"")
+        self.addCleanup(session.stop)
+        decoded = threading.Semaphore(0)
+        session.on_frame = decoded.release
+        times = []
+        for packet in packets:
+            session._q.put(packet)
+            self.assertTrue(decoded.acquire(timeout=5), "the decoder held a picture back")
+            times.append(session.frame_time)
+        self.assertEqual(sorted(set(times)), times)  # Distinct even on a coarse clock.
 
 
 if __name__ == "__main__":
