@@ -72,8 +72,17 @@
   .top { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
   @media (max-width: 980px) { .top { grid-template-columns: 1fr; } }
   .screen { aspect-ratio: 16/9; width: 100%; border-radius: 12px; background: #05070b center/contain no-repeat;
-            display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden; }
+            display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden;
+            position: relative; }
   .screen img, .screen canvas { width: 100%; height: 100%; object-fit: contain; }
+  /* The box marks where the pointer goes straight. Its size matches steerAxis() below. */
+  .screen.steer { cursor: crosshair; touch-action: none; }
+  .screen.steer:has(#screenmsg.hidden)::after {
+    content: ""; position: absolute; width: 16%; height: 32%; pointer-events: none;
+    border: 2px solid var(--rest, #ffffff73); border-radius: 12px; box-shadow: 0 0 0 1px #0007;
+  }
+  .screen.walking { --rest: var(--ok); }
+  #steerHint { flex-basis: 100%; color: var(--dim); font-size: 13px; }
   .bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
   .bar > input { flex: 1; min-width: 135px; }
   .toggle { display: flex; gap: 6px; align-items: center; min-height: 44px; color: var(--text); }
@@ -173,7 +182,7 @@
   @media (min-width: 981px) { #view .choices { grid-template-columns: repeat(4,minmax(0,1fr)); } }
   #held { overflow-wrap: anywhere; }
   #holdBar { display: none; }
-  main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar {
+  main:where(:has(:is(#holdMode, #steer):checked):not(:has(#assistControl.stop))) #holdBar {
     display: flex; align-items: center; gap: 12px; justify-content: space-between;
     position: sticky; top: 0; z-index: 4; padding: 8px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
@@ -181,7 +190,7 @@
   }
   main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
   main:has([data-side="right"]) #holdBar { justify-self: end; }
-  html:has(#holdMode:checked) { scroll-padding-top: 106px; }
+  html:has(:is(#holdMode, #steer):checked) { scroll-padding-top: 106px; }
   #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
   #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
   #standard #holds { max-width: 360px; margin: auto; }
@@ -250,12 +259,14 @@
   </section>
   <div class="top" id="top">
     <section class="card" id="view">
-      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
+      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen" draggable="false"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
+        <label class="toggle"><input type="checkbox" id="steer" aria-describedby="steerHint"> Steer on picture</label>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
+        <span id="steerHint" hidden>Click the picture to walk, and click again to stop. Point outside the center box to turn. Esc stops everything.</span>
       </div>
     </section>
     <section class="card" id="compact" aria-label="One-handed controls" hidden>
@@ -454,21 +465,30 @@ function send(o) {
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
 let movement = null, pendingHold = null, draggingLeft = false;
+let looking = false, lookPaused = true, lookFrame = 0;
 function btn(button, action) {
   if (!heldButtons.has(button)) send({ type: "button", button, action });
 }
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
   $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
+  $("screenbox").classList.toggle("walking", Boolean(movement));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
   }
 }
-function holdControl(group, name, axes) {
+const moves = {Up: [0,-1], Down: [0,1], Left: [-1,0], Right: [1,0]};
+function setMovement(name) {
+  movement = name;
+  const [x, y] = name ? moves[name] : [0, 0];
+  send({type: "stick", stick: "left", phase: name ? "start" : "end", x, y});
+}
+function holdControl(group, name) {
+  const moving = name in moves;
   const el = document.createElement("button");
   el.dataset.hold = name;
-  el.textContent = (axes ? "Move " : "Hold ") + name;
+  el.textContent = (moving ? "Move " : "Hold ") + name;
   el.addEventListener("pointerdown", e => {
     pendingHold = canSend() && e.button === 0 ? el : null;
   });
@@ -477,11 +497,9 @@ function holdControl(group, name, axes) {
     if (e.detail && pendingHold !== el) return;
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
-    if (axes) {
+    if (moving) {
       if (draggingLeft) return;
-      movement = movement === name ? null : name;
-      const [x, y] = movement ? axes : [0, 0];
-      send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
+      setMovement(movement === name ? null : name);
     } else {
       const down = !heldButtons.delete(name);
       if (down) heldButtons.add(name);
@@ -491,9 +509,7 @@ function holdControl(group, name, axes) {
   });
   $(group).append(el);
 }
-for (const [name, axes] of Object.entries({Up: [0,-1], Down: [0,1], Left: [-1,0], Right: [1,0]})) {
-  holdControl("moves", name, axes);
-}
+for (const name in moves) holdControl("moves", name);
 for (const name of ["L1", "R1", "L2", "R2"]) holdControl("shoulders", name);
 showHolds();
 $("holdMode").addEventListener("change", () => {
@@ -515,6 +531,8 @@ function clearLocalInputs() {
   pendingHold = null;
   heldButtons.clear();
   movement = null;
+  stopLooking();
+  lookPaused = true;
   showHolds();
   activePointers.clear();
   pressedKeys.clear();
@@ -569,7 +587,7 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
+  if (e.key === "Escape" && !e.isComposing && (movement || looking || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
   }
@@ -596,6 +614,73 @@ document.addEventListener("keyup", (e) => {
   if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
   if (e.key === " ") pendingSpace = null;
   releaseKey(e.code || e.key);
+});
+
+// Steer on picture. One mouse drives both sticks: a click starts or stops walking,
+// and the pointer's place on the picture turns the camera, faster further out.
+// A stick sets turning speed, so a resting pointer can hold a turn.
+function showSteering() {
+  $("screenbox").classList.toggle("steer", $("steer").checked);
+  $("steerHint").hidden = !$("steer").checked;
+}
+// Pointing must never take over from Assist, or act on a picture nobody can see.
+const canSteer = () => $("steer").checked && canSend() && pictureShown() &&
+  !["waiting", "active"].includes(assistView?.phase);
+// v runs from -1 to 1 across the picture. Past the center box, start at 0.15,
+// because games ignore a barely tilted stick.
+function steerAxis(v, rest) {
+  const t = Math.min(1, (Math.abs(v) - rest) / (0.95 - rest));
+  return t > 0 ? Math.sign(v) * (0.15 + 0.85 * t * t) : 0;
+}
+function stopLooking() {
+  cancelAnimationFrame(lookFrame);
+  lookFrame = 0;
+  looking = false;
+}
+function endLooking() {
+  const wasLooking = looking;
+  stopLooking();
+  if (wasLooking) send({type: "stick", stick: "right", phase: "end", x: 0, y: 0});
+}
+let lookX, lookY;  // The newest pointer position. Each screen refresh sends at most one.
+function look(e) {
+  lookX = e.clientX;
+  lookY = e.clientY;
+  if (lookPaused || lookFrame || !canSteer()) return;
+  lookFrame = requestAnimationFrame(() => {
+    lookFrame = 0;
+    if (!canSteer()) return;
+    const r = $("screenbox").getBoundingClientRect();
+    let x = steerAxis((lookX - r.left) / r.width * 2 - 1, 0.16);
+    let y = steerAxis((lookY - r.top) / r.height * 2 - 1, 0.32);
+    const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+    if (!x && !y) return endLooking();
+    send({type: "stick", stick: "right", phase: looking ? "move" : "start", x, y});
+    looking = true;
+  });
+}
+// After a release or takeover, the camera waits for the pointer to come back or a click.
+// Entering alone doesn't turn it, because the page can shift under a still pointer.
+$("screenbox").addEventListener("pointerenter", () => { lookPaused = false; });
+$("screenbox").addEventListener("pointermove", look);
+$("screenbox").addEventListener("pointerleave", endLooking);
+$("screenbox").addEventListener("pointercancel", () => { pendingHold = null; endLooking(); });
+$("screenbox").addEventListener("pointerdown", e => {
+  pendingHold = canSteer() && e.button === 0 ? $("screenbox") : null;
+});
+$("screenbox").addEventListener("click", e => {
+  if (pendingHold !== $("screenbox")) return;
+  pendingHold = null;
+  if (!canSteer() || draggingLeft) return;
+  setMovement(movement ? null : "Up");
+  showHolds();
+  lookPaused = false;
+  look(e);
+});
+$("steer").addEventListener("change", () => {
+  releaseLocalInputs();
+  showSteering();
+  saveLayout();
 });
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
@@ -656,7 +741,8 @@ function showLayout(side) {
 function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
-      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked
+      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked,
+      steer: $("steer").checked
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -669,6 +755,8 @@ function restoreLayout() {
   if (!prefs || !["standard", "left", "right"].includes(prefs.side) || !Array.isArray(prefs.favorites)) return;
   $("holdMode").checked = prefs.holdMode === true;
   $("holdPanel").hidden = !$("holdMode").checked;
+  $("steer").checked = prefs.steer === true;
+  showSteering();
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -681,6 +769,8 @@ $("editPins").addEventListener("click", () => editPins($("slots").hidden));
 $("resetLayout").addEventListener("click", () => {
   $("holdMode").checked = false;
   $("holdPanel").hidden = true;
+  $("steer").checked = false;
+  showSteering();
   for (const slot of slots) slot.value = "";
   renderPins();
   editPins(false);
@@ -819,6 +909,8 @@ function stopLive(message) {
   liveRequest?.abort();
   liveRequest = null;
   $("live").checked = false;
+  // Nobody should keep walking without a picture.
+  if ($("steer").checked && (movement || looking)) releaseLocalInputs(true);
   hidePicture(message);
 }
 // Play the PS5's own video. The browser decodes it, on the graphics card if it can.

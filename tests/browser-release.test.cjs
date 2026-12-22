@@ -620,3 +620,99 @@ for (const side of ['left', 'right']) {
     assert.equal(await page.locator('#standard [data-stick]:visible').count(), 2);
   });
 }
+
+async function steeringPage(t) {
+  const page = await videoPage(t);
+  await page.setViewportSize({width: 1366, height: 1000});
+  await page.locator('[data-layout="right"]').click();
+  await sent(page);
+  await page.locator('#steer').check();
+  await page.waitForTimeout(100);
+  // x and y run from -1 to 1 across the picture.
+  const point = async (x, y) => {
+    const box = await page.locator('#screenbox').boundingBox();
+    await page.mouse.move(box.x + box.width * (x + 1) / 2, box.y + box.height * (y + 1) / 2);
+    await page.waitForTimeout(60);  // Pointing is sent on the next screen refresh.
+  };
+  const click = async () => { await page.mouse.down(); await page.mouse.up(); };
+  return {page, point, click};
+}
+const plain = messages => messages.map(({seq, ...rest}) => rest);
+const walk = on => ({type: 'stick', stick: 'left', phase: on ? 'start' : 'end', x: 0, y: on ? -1 : 0});
+
+test('one mouse walks and turns at once on the picture', async t => {
+  const {page, point, click} = await steeringPage(t);
+  assert.deepEqual(await sent(page), [], 'turning it on moves nothing');
+  await point(0, 0);
+  await click();
+  assert.deepEqual(plain(await sent(page)), [walk(true)]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: Move Up');
+  assert.ok(await page.locator('#holdBar').isVisible());
+  await point(0.5, 0.2);
+  const [gentle] = await sent(page);
+  assert.equal(gentle.phase, 'start');
+  assert.ok(gentle.stick === 'right' && gentle.x > 0.15 && gentle.x < 0.6 && gentle.y === 0);
+  await point(0.97, 0);
+  const fast = (await sent(page)).at(-1);
+  assert.deepEqual([fast.phase, fast.x, fast.y], ['move', 1, 0]);
+  await point(-0.6, -0.8);
+  const corner = (await sent(page)).at(-1);
+  assert.ok(corner.x < 0 && corner.y < 0 && Math.hypot(corner.x, corner.y) <= 1.0001);
+  await point(0, 0);  // The newest position must win, or the camera keeps turning.
+  assert.deepEqual(plain(await sent(page)).at(-1), {type: 'stick', stick: 'right', phase: 'end', x: 0, y: 0});
+  await point(-0.6, 0);
+  await sent(page);
+  await page.locator('#compact [data-b="CROSS"]').click();
+  const crossing = plain(await sent(page));
+  assert.deepEqual(crossing.at(-3), {type: 'stick', stick: 'right', phase: 'end', x: 0, y: 0});
+  assert.deepEqual(crossing.slice(-2).map(m => m.button + ' ' + m.action), ['CROSS press', 'CROSS release']);
+  assert.equal(await page.locator('#held').textContent(), 'Held: Move Up');
+  await point(0, 0);
+  await sent(page);
+  await click();
+  assert.deepEqual(plain(await sent(page)), [walk(false)]);
+});
+
+test('picture steering stops on Escape, takeover and a lost picture, and waits to resume', async t => {
+  const {page, point, click} = await steeringPage(t);
+  for (const reason of ['escape', 'reset', 'live']) {
+    await point(0, 0);
+    await click();
+    await point(0.8, 0);
+    await sent(page);
+    if (reason === 'escape') await page.keyboard.press('Escape');
+    if (reason === 'reset') await page.evaluate(() => sockets.at(-1).reset(inputSeq));
+    if (reason === 'live') await page.evaluate(() => stopLive('No picture'));
+    assert.equal(await page.locator('#held').textContent(), 'Held: none', reason);
+    assert.deepEqual(plain(await sent(page)), reason === 'reset' ? [] : [{type: 'release_all'}], reason);
+    await point(0.7, 0);  // Still over the picture.
+    assert.deepEqual(await sent(page), [], reason);
+    await point(1.5, 1.5);
+    await sent(page);
+  }
+  await point(0.8, 0);
+  await click();
+  assert.deepEqual(await sent(page), [], 'no picture, no input');
+});
+
+test('picture steering is off by default, stays out of Assist, and saves only the choice', async t => {
+  const page = await videoPage(t);
+  assert.equal(await page.locator('#steer').isChecked(), false);
+  await sent(page);
+  await page.locator('#screenbox').click({position: {x: 20, y: 20}});
+  assert.deepEqual(await sent(page), []);
+  await page.locator('#steer').check();
+  for (const phase of ['waiting', 'active']) {
+    await page.evaluate(phase => { assistView = {phase, version: 1}; }, phase);
+    await page.locator('#screenbox').click({position: {x: 20, y: 20}});
+    await page.waitForTimeout(60);
+    assert.deepEqual(await sent(page), [], phase);
+  }
+  await page.reload();
+  assert.ok(await page.locator('#steer').isChecked());
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  assert.deepEqual(await sent(page), []);
+  await page.locator('[data-layout="left"]').click();
+  await page.locator('#resetLayout').click();
+  assert.equal(await page.locator('#steer').isChecked(), false);
+});

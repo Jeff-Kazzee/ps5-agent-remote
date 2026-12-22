@@ -64,8 +64,40 @@ Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
-aim, simultaneous stick control or timed combinations. Game compatibility
+aim or timed combinations. To move and look together, see
+[Steer on picture](#steer-on-picture). Game compatibility
 has not been verified on hardware.
+
+## Steer on picture
+
+Walk and turn the camera at the same time with one mouse. Turn on
+**Live view**, then **Steer on picture** below it.
+
+- **Walk:** click the picture. Click again to stop. This pushes the left
+  stick forward, so in most 3D games you walk where the camera looks.
+- **Turn:** point away from the box in the center. The camera turns faster
+  the further out you point. Point inside the box to go straight.
+- **Press a button:** move off the picture. The camera stops turning and you
+  keep walking.
+- **Stop everything:** press **Esc** or **Release all**. The camera waits until
+  you click the picture, or leave it and come back.
+
+The camera also turns while the pointer crosses the picture on its way to a
+button. Walking stops if the picture is lost. Steering does nothing during
+Assist. Only the on or off choice is saved.
+
+It works with any game that moves with the left stick and looks with the right
+stick. If turning feels too fast or slow, change the camera sensitivity in the
+game. No game has been tested with it on a real PS5 yet.
+
+Suggested settings to try in Grand Theft Auto VI, from
+[SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
+
+| Setting | Choose | Why |
+|---|---|---|
+| Movement Speed | Run | Run without clicking the stick |
+| Aiming | Press | Aim without holding L2 |
+| Targeting | Lock-On | Less precise aiming |
 
 ## Assist Mode
 
