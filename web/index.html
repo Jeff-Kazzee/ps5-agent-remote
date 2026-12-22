@@ -75,8 +75,9 @@
             display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden; }
   .screen img { width: 100%; height: 100%; object-fit: contain; }
   .bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
-  .bar input { flex: 1; min-width: 160px; }
-  .toggle { display: flex; gap: 6px; align-items: center; color: var(--dim); font-size: 13px; }
+  .bar > input { flex: 1; min-width: 135px; }
+  .toggle { display: flex; gap: 6px; align-items: center; min-height: 44px; color: var(--text); }
+  .toggle input { width: 20px; height: 20px; margin: 0; }
   .feed { max-height: 260px; overflow: auto; display: grid; gap: 4px; font-size: 13px; }
   .feed .row { display: flex; gap: 8px; } .feed .t { color: var(--dim); flex: none; width: 62px; }
   .feed .agent { color: var(--tri); } .feed .ui { color: var(--dim); }
@@ -86,10 +87,118 @@
   .results .g { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; background: var(--panel2); border-radius: 8px; }
   .results .g span:last-child { color: var(--dim); white-space: nowrap; }
   .owned { color: var(--ok) !important; }
+
+  /* Keep the picture and one-handed controls together, ahead of the feed. */
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 3px solid #9ac5ff; outline-offset: 3px; }
+  main, .top, .side, .card, .inline input, .feed .row { min-width: 0; }
+  .card { overflow-wrap: anywhere; }
+  .layout, .layout div, .settings { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .layout { gap: 16px; }
+  main:has([data-side="right"]) .layout { justify-content: end; }
+  .layout button, #compact button, #compact select { min-height: 44px; padding: 8px 14px; }
+  .layout [aria-pressed="true"] { color: #10172b; background: #a6caff; font-weight: 700; }
+  .top[data-side] { grid-template-columns: minmax(0, 1fr) 364px; align-items: start; }
+  .top[data-side="left"] { grid-template-columns: 364px minmax(0, 1fr); }
+  [data-side="left"] #compact { grid-column: 1; grid-row: 1; }
+  [data-side] .side { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #compact { width: min(100%, 364px); display: grid; gap: 10px; }
+  .cluster { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+  [data-side="right"] .cluster { grid-template-columns: 2fr 3fr; }
+  [data-side="right"] .actions { grid-column: 1; grid-row: 1; }
+  .directions, .actions, .utilities, #pins, #slots { display: grid; gap: 8px; }
+  .directions { grid-template-columns: repeat(3, 1fr); align-self: center; }
+  #compact .directions button { padding: 0; min-width: 44px; aspect-ratio: 1; font-size: 22px; }
+  .directions [data-b="UP"], .directions [data-b="DOWN"] { grid-column: 2; }
+  .directions [data-b="LEFT"] { grid-column: 1; }
+  .directions [data-b="RIGHT"] { grid-column: 3; }
+  .actions { grid-template-rows: 1fr 1fr; }
+  .actions button { font-size: 16px; font-weight: 600; }
+  .actions span { display: block; font-size: 24px; line-height: 1.15; }
+  .actions [data-b="CROSS"] { background: #1b3665; border-color: #547ecc; }
+  .actions [data-b="CROSS"] span { color: #a6caff; }
+  .actions [data-b="CIRCLE"] span { color: var(--circle); }
+  .utilities, #slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #compact .utilities button { min-height: 52px; }
+  #pins { grid-template-columns: repeat(auto-fit,minmax(72px,1fr)); }
+  #pins:empty { display: none; }
+  #compact #pins button { padding: 4px; }
+  #compact button:hover { border-color: #a6caff; }
+  #compact button.down { background: #345e9c; }
+  .settings { border-top: 1px solid var(--line); padding-top: 10px; justify-content: space-between; }
+  #compact .settings button { padding: 6px 10px; }
+  #slots select { width: 100%; margin-top: 4px; color: var(--text); background: var(--panel2);
+                  border: 1px solid #65708a; border-radius: 8px; font: inherit; }
+  #layoutMessage { color: var(--warn); }
+  #layoutMessage:empty { display: none; }
+  @media (min-width: 620px) and (max-width: 820px) {
+    main { padding: 10px; gap: 10px; }
+    .top[data-side] { grid-template-columns: minmax(0, 1fr) 308px; gap: 10px; }
+    .top[data-side="left"] { grid-template-columns: 308px minmax(0, 1fr); }
+    .top[data-side] .card { padding: 10px; }
+    [data-side] .side { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 619px) {
+    .top[data-side], [data-side] .side { grid-template-columns: minmax(0, 1fr); }
+    [data-side="left"] #compact { grid-row: auto; }
+    [data-side="right"] #compact { justify-self: end; }
+  }
+  @media (max-width: 540px) {
+    main { padding: 8px; gap: 10px; }
+    .top, .side { gap: 10px; }
+    .card { padding: 10px; }
+    header.card { gap: 8px; }
+    .cover { display: none; }
+    .pills { max-width: 46%; }
+    .layout { gap: 6px; }
+    .layout div { width: 100%; }
+    .layout button { flex: 1; padding: 8px; }
+    .inline { flex-wrap: wrap; }
+    .inline input { flex-basis: 100%; }
+    .sticks { gap: 12px; }
+  }
+  #holds { display: grid; gap: 8px; min-width: 0; }
+  #holds label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+  #holds input { width: 22px; height: 22px; }
+  #holdPanel { display: grid; gap: 8px; }
+  #holdPanel .choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  #holdPanel button { min-height: 48px; padding: 6px; }
+  #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
+  #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
+  #held { overflow-wrap: anywhere; }
+  #holdBar { display: none; }
+  main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar {
+    display: flex; align-items: center; gap: 12px; justify-content: space-between;
+    position: sticky; top: 0; z-index: 4; padding: 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    width: min(100%, 364px); justify-self: center; min-width: 0;
+  }
+  main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
+  main:has([data-side="right"]) #holdBar { justify-self: end; }
+  html:has(#holdMode:checked) { scroll-padding-top: 106px; }
+  #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
+  #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
+  #standard #holds { max-width: 360px; margin: auto; }
+  #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+  #assistStatus { margin: 6px 0; }
+  #assistBox button { min-height: 48px; white-space: normal; }
+  #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
+  #assistBox:has(.stop) {
+    position: sticky; top: 0; z-index: 5; background: var(--panel);
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
+  }
+  #assistBox:has(.stop) #assistStatus { grid-column: 1; }
+  #assistBox:has(.stop) .stop { grid-column: 2; grid-row: 1 / 3; }
+  html:has(#assistControl.stop) { scroll-padding-top: 152px; }
+  #assistControl.stop { background: #ffdc9b; }
 </style>
 </head>
 <body>
 <main>
+  <div id="holdBar">
+    <strong id="held" role="status" aria-atomic="true">Held: none</strong>
+    <button id="releaseHolds" aria-keyshortcuts="Escape">Release all</button>
+  </div>
   <header class="card">
     <div class="cover" id="cover">▶</div>
     <div class="np">
@@ -118,15 +227,54 @@
     <div class="msg" id="setupmsg"></div>
   </section>
 
-  <div class="top">
+  <div class="layout" role="group" aria-label="Controller layout">
+    <strong>Controller layout</strong>
+    <div>
+      <button data-layout="standard" aria-pressed="true">Standard</button>
+      <button data-layout="left" aria-pressed="false">Left</button>
+      <button data-layout="right" aria-pressed="false">Right</button>
+    </div>
+  </div>
+  <div id="layoutMessage" role="status"></div>
+  <section id="assistBox" aria-label="Assist Mode" hidden>
+    <strong id="assistTitle"></strong>
+    <div id="assistStatus" role="status" aria-atomic="true"></div>
+    <button id="assistControl">Start Assist</button>
+    <button id="cancelRequest">Cancel request</button>
+  </section>
+  <div class="top" id="top">
     <section class="card">
-      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg">Turn on Live view to see the PS5 screen</span></div>
+      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div class="bar">
-        <label class="toggle"><input type="checkbox" id="live" style="width:auto"> Live view</label>
-        <button class="small" data-act="home">⌂ Home</button>
-        <input id="typetext" placeholder="Type into the PS5 keyboard (select a search box first)">
+        <label class="toggle"><input type="checkbox" id="live"> Live view</label>
+        <button class="small" data-act="home" id="standardHome">⌂ Home</button>
+        <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
       </div>
+    </section>
+    <section class="card" id="compact" aria-label="One-handed controls" hidden>
+      <div class="cluster">
+        <div class="directions" role="group" aria-label="D-pad">
+          <button data-b="UP" aria-label="D-pad up">▲</button>
+          <button data-b="LEFT" aria-label="D-pad left">◀</button>
+          <button data-b="RIGHT" aria-label="D-pad right">▶</button>
+          <button data-b="DOWN" aria-label="D-pad down">▼</button>
+        </div>
+        <div class="actions">
+          <button data-b="CROSS" aria-label="Cross, select"><span aria-hidden="true">✕</span>Select</button>
+          <button data-b="CIRCLE" aria-label="Circle, back"><span aria-hidden="true">○</span>Back</button>
+        </div>
+      </div>
+      <div class="utilities">
+        <button data-act="home">Home</button>
+        <button data-b="OPTIONS">Options</button>
+      </div>
+      <div id="pins"></div>
+      <div class="settings">
+        <button id="editPins" aria-controls="slots" aria-expanded="false">Edit favorites</button>
+        <button id="resetLayout">Reset layout</button>
+      </div>
+      <div id="slots" hidden></div>
     </section>
     <div class="side">
       <section class="card">
@@ -149,7 +297,15 @@
     </div>
   </div>
 
-  <section class="card">
+  <section class="card" id="standard">
+    <div id="holds">
+      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel holdBar"> Click to hold</label>
+      <div id="holdPanel" hidden>
+        <span>Left stick · click again to stop · Esc releases all holds</span>
+        <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
+        <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
+      </div>
+    </div>
     <div class="remote">
       <div class="center">
         <div class="shoulders" style="width:210px">
@@ -198,60 +354,374 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws;
+let ws, inputSeq, manualKey, assistView, assistPointer;
+function forgetConsent() {
+  assistPointer = null;
+  if (pendingSpace === $("assistControl")) pendingSpace = null;
+}
+function manualHeaders() {
+  return manualKey ? {"X-Manual-Key": manualKey} : {};
+}
+function renderAssist(view) {
+  if (!view || (assistView && view.version <= assistView.version)) return;
+  const focused = document.activeElement;
+  if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
+  assistView = view;
+  $("assistBox").hidden = view.phase === "idle";
+  $("assistTitle").textContent = "Assist Mode · " + view.title;
+  $("assistStatus").textContent = view.message;
+  $("cancelRequest").hidden = view.phase !== "waiting";
+  $("assistControl").textContent = view.phase === "waiting" ? "Start Assist" :
+    view.phase === "active" ? "Stop and take over" : "Dismiss";
+  $("assistControl").classList.toggle("stop", view.phase === "active");
+  // A hidden button drops focus to the page, where Enter means Cross.
+  if (view.phase === "idle" && $("assistBox").contains(focused)) {
+    $("live").focus();
+  } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
+             (view.phase !== "waiting" && focused === $("cancelRequest"))) {
+    $("assistControl").focus();
+  }
+}
+function stopAssist() {
+  if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
+  send({type: "assist_stop", request_id: assistView.request_id});
+}
+$("cancelRequest").addEventListener("click", stopAssist);
+$("assistControl").addEventListener("pointerdown", e => {
+  assistPointer = canSend() && e.button === 0 ? e.pointerId : null;
+});
+$("assistControl").addEventListener("pointercancel", forgetConsent);
+$("assistControl").addEventListener("click", e => {
+  if (!assistView || (e.detail && e.pointerId !== assistPointer)) return;
+  assistPointer = null;
+  if (assistView?.phase === "ended") {
+    $("assistBox").hidden = true;
+    $("live").focus();
+    return;
+  }
+  if (assistView?.phase === "active") { stopAssist(); return; }
+  if (assistView.phase !== "waiting") return;
+  if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
+    $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
+    return;
+  }
+  releaseLocalInputs();
+  send({type: "assist_start", request_id: assistView.request_id});
+});
 function connectWs() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onclose = () => setTimeout(connectWs, 1000);
+  inputSeq = 0;
+  manualKey = null;
+  assistView = null;
+  const socket = new WebSocket(`ws://${location.host}/ws`);
+  ws = socket;
+  socket.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (socket !== ws) return;
+    if (msg.type === "manual") manualKey = msg.key;
+    if (msg.type === "assist") renderAssist(msg.view);
+    // An old reset must not swallow the keyup for a newer press.
+    if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
+  };
+  socket.onclose = () => {
+    if (socket !== ws) return;
+    clearLocalInputs();
+    stopLive("Remote disconnected. Live view is off.");
+    if (assistView) $("assistStatus").textContent = "Disconnected. Check the remote before continuing.";
+    setTimeout(connectWs, 1000);
+  };
 }
 connectWs();
-const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
-const btn = (b, action) => send({ type: "button", button: b, action });
-
-// On-screen buttons: press on pointer down, release on pointer up, so holds work (hold PS for Home).
-document.querySelectorAll("[data-b]").forEach((el) => {
-  const b = el.dataset.b;
-  let held = false;
-  el.addEventListener("pointerdown", (e) => { e.preventDefault(); held = true; el.classList.add("down"); btn(b, "press"); });
-  const up = () => { if (!held) return; held = false; el.classList.remove("down"); btn(b, "release"); };
-  el.addEventListener("pointerup", up); el.addEventListener("pointerleave", up); el.addEventListener("pointercancel", up);
+const canSend = () => ws.readyState === 1 && !document.hidden;
+let sentSinceReset = false;
+function send(o) {
+  if (ws.readyState !== 1) return;
+  sentSinceReset = o.type !== "release_all";
+  ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
+}
+// Keep ordinary presses independent of the separate persistent controls.
+const heldButtons = new Set();
+let movement = null, pendingHold = null, draggingLeft = false;
+function btn(button, action) {
+  if (!heldButtons.has(button)) send({ type: "button", button, action });
+}
+function showHolds() {
+  const names = movement ? ["Move " + movement] : [];
+  $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
+  $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
+  for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
+    el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
+  }
+}
+function holdControl(group, name, axes) {
+  const el = document.createElement("button");
+  el.dataset.hold = name;
+  el.textContent = (axes ? "Move " : "Hold ") + name;
+  el.addEventListener("pointerdown", e => {
+    pendingHold = canSend() && e.button === 0 ? el : null;
+  });
+  el.addEventListener("pointercancel", () => { pendingHold = null; });
+  el.addEventListener("click", e => {
+    if (e.detail && pendingHold !== el) return;
+    pendingHold = null;
+    if (!canSend() || !$("holdMode").checked) return;
+    if (axes) {
+      if (draggingLeft) return;
+      movement = movement === name ? null : name;
+      const [x, y] = movement ? axes : [0, 0];
+      send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
+    } else {
+      const down = !heldButtons.delete(name);
+      if (down) heldButtons.add(name);
+      send({type: "button", button: name, action: down ? "press" : "release"});
+    }
+    showHolds();
+  });
+  $(group).append(el);
+}
+for (const [name, axes] of Object.entries({Up: [0,-1], Down: [0,1], Left: [-1,0], Right: [1,0]})) {
+  holdControl("moves", name, axes);
+}
+for (const name of ["L1", "R1", "L2", "R2"]) holdControl("shoulders", name);
+showHolds();
+$("holdMode").addEventListener("change", () => {
+  releaseLocalInputs();
+  $("holdPanel").hidden = !$("holdMode").checked;
+  saveLayout();
 });
+$("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
+
+// Invalidate old pointer moves and keyups as well as clearing the display.
+const activePointers = new Map();
+const pressedKeys = new Map();
+let pendingSpace = null;
+function clearLocalInputs() {
+  forgetConsent();
+  draggingLeft = false;
+  pendingSpace = null;
+  sentSinceReset = false;
+  pendingHold = null;
+  heldButtons.clear();
+  movement = null;
+  showHolds();
+  activePointers.clear();
+  pressedKeys.clear();
+  document.querySelectorAll("[data-b].down").forEach(el => el.classList.remove("down"));
+  document.querySelectorAll(".stick .knob").forEach(knob => knob.style.transform = "");
+}
+// Also call before a layout change removes or hides any active control.
+function releaseLocalInputs(force = false) {
+  forgetConsent();
+  pendingHold = null;
+  pendingSpace = null;
+  // Even a completed click can still be queued during connection startup.
+  if (!force && !sentSinceReset && !activePointers.size && !pressedKeys.size) return;
+  clearLocalInputs();
+  send({ type: "release_all" });
+}
+// Even when no key is down, a tap may still be waiting on a connection.
+const leavePage = () => releaseLocalInputs(true);
+window.addEventListener("blur", leavePage);
+window.addEventListener("pagehide", leavePage);
+document.addEventListener("visibilitychange", () => { if (document.hidden) leavePage(); });
+
+function bindButton(el) {
+  const b = el.dataset.b;
+  const up = (e) => {
+    if (activePointers.get(up) !== e.pointerId) return;
+    activePointers.delete(up);
+    el.classList.remove("down");
+    btn(b, "release");
+  };
+  el.addEventListener("pointerdown", (e) => {
+    if (!canSend() || e.button !== 0 || activePointers.has(up)) return;
+    e.preventDefault();
+    activePointers.set(up, e.pointerId);
+    el.classList.add("down");
+    btn(b, "press");
+  });
+  el.addEventListener("pointerup", up); el.addEventListener("pointerleave", up); el.addEventListener("pointercancel", up);
+  el.addEventListener("click", (e) => {
+    if (e.detail !== 0 || !canSend()) return;
+    btn(b, "tap");
+  });
+}
+document.querySelectorAll("[data-b]").forEach(bindButton);
 
 const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
   t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
+// Chrome activates a focused button on Space *release*. Invalidate that
+// pending activation on takeover without blocking assistive clicks or Stop.
+const controllerSpace = (e) => e.key === " " && e.target.matches(
+  '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+);
 document.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT") return;
+  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
+    releaseLocalInputs(true);
+    return;
+  }
+  if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
+  if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
+    e.preventDefault();
+    return;
+  }
+  if (!canSend() || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
   e.preventDefault(); if (e.repeat) return;
-  document.querySelector(`[data-b="${b}"]`)?.classList.add("down"); btn(b, "press");
+  pressedKeys.set(e.code || e.key, b);
+  document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.add("down"));
+  btn(b, "press");
 });
+function releaseKey(code) {
+  const b = pressedKeys.get(code);
+  if (!b) return;
+  pressedKeys.delete(code);
+  document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.remove("down"));
+  btn(b, "release");
+}
 document.addEventListener("keyup", (e) => {
-  if (e.target.tagName === "INPUT") return;
-  const b = keyFor(e); if (!b) return;
-  document.querySelector(`[data-b="${b}"]`)?.classList.remove("down"); btn(b, "release");
+  if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
+  if (e.key === " ") pendingSpace = null;
+  releaseKey(e.code || e.key);
 });
+
+// Persist layout choices only. Favorites are extra buttons, never system actions.
+const layoutKey = "ps5-remote-layout";
+const layouts = document.querySelectorAll("[data-layout]");
+const favorites = { SQUARE: "Square", TRIANGLE: "Triangle", L1: "L1", R1: "R1",
+  L2: "L2", R2: "R2", L3: "L3", R3: "R3", PS: "PS", SHARE: "Create", TOUCHPAD: "Touchpad" };
+const slots = Array.from({length: 4}, (_, i) => {
+  const label = document.createElement("label");
+  label.textContent = "Favorite " + (i + 1);
+  const select = document.createElement("select");
+  select.add(new Option("None", ""));
+  for (const [key, name] of Object.entries(favorites)) select.add(new Option(name, key));
+  select.addEventListener("change", () => { renderPins(); saveLayout(); });
+  label.append(select);
+  $("slots").append(label);
+  return select;
+});
+function renderPins() {
+  releaseLocalInputs();
+  $("pins").replaceChildren();
+  const chosen = slots.map(slot => slot.value);
+  for (const slot of slots) {
+    for (const option of slot.options) {
+      option.disabled = !!option.value && option.value !== slot.value && chosen.includes(option.value);
+    }
+    if (!slot.value) continue;
+    const pin = document.createElement("button");
+    pin.dataset.b = slot.value;
+    pin.textContent = favorites[slot.value];
+    bindButton(pin);
+    $("pins").append(pin);
+  }
+}
+function editPins(open) {
+  $("slots").hidden = !open;
+  $("editPins").setAttribute("aria-expanded", String(open));
+  $("editPins").textContent = open ? "Done" : "Edit favorites";
+  if (open) slots[0].focus();
+}
+function showLayout(side) {
+  releaseLocalInputs();
+  const standard = side === "standard";
+  if (standard) delete $("top").dataset.side;
+  else $("top").dataset.side = side;
+  $("compact").hidden = standard;
+  if (standard) $("standard").prepend($("holds"));
+  else $("pins").after($("holds"));
+  $("standard").hidden = $("standardHome").hidden = !standard;
+  for (const el of layouts) el.setAttribute("aria-pressed", String(el.dataset.layout === side));
+  editPins(false);
+}
+function saveLayout() {
+  try {
+    localStorage.setItem(layoutKey, JSON.stringify({
+      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked
+    }));
+    $("layoutMessage").textContent = "";
+  } catch {
+    $("layoutMessage").textContent = "This browser couldn't save your layout. You can still use it on this page.";
+  }
+}
+function restoreLayout() {
+  let prefs;
+  try { prefs = JSON.parse(localStorage.getItem(layoutKey)); } catch { return; }
+  if (!prefs || !["standard", "left", "right"].includes(prefs.side) || !Array.isArray(prefs.favorites)) return;
+  $("holdMode").checked = prefs.holdMode === true;
+  $("holdPanel").hidden = !$("holdMode").checked;
+  slots.forEach((slot, i) => {
+    const key = prefs.favorites[i];
+    if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
+  });
+  renderPins();
+  showLayout(prefs.side);
+}
+for (const el of layouts) el.addEventListener("click", () => { showLayout(el.dataset.layout); saveLayout(); });
+$("editPins").addEventListener("click", () => editPins($("slots").hidden));
+$("resetLayout").addEventListener("click", () => {
+  $("holdMode").checked = false;
+  $("holdPanel").hidden = true;
+  for (const slot of slots) slot.value = "";
+  renderPins();
+  editPins(false);
+  saveLayout();
+});
+restoreLayout();
 
 // Virtual sticks.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
   const knob = pad.querySelector(".knob"); const which = pad.dataset.stick;
-  let active = false, last = 0;
+  let last;
   const move = (e) => {
     const r = pad.getBoundingClientRect(); const rad = r.width / 2;
     let x = (e.clientX - r.left - rad) / rad, y = (e.clientY - r.top - rad) / rad;
     const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
     knob.style.transform = `translate(${x * 38}px, ${y * 38}px)`;
-    const now = performance.now(); if (now - last > 40) { last = now; send({ type: "stick", stick: which, x, y }); }
+    const now = performance.now();
+    if (e.type === "pointerdown" || now - last > 40) {
+      last = now;
+      send({ type: "stick", stick: which, phase: e.type === "pointerdown" ? "start" : "move", x, y });
+    }
   };
-  pad.addEventListener("pointerdown", (e) => { active = true; pad.setPointerCapture(e.pointerId); move(e); });
-  pad.addEventListener("pointermove", (e) => active && move(e));
-  const end = () => { if (!active) return; active = false; knob.style.transform = ""; send({ type: "stick", stick: which, x: 0, y: 0 }); };
+  const end = (e) => {
+    if (activePointers.get(end) !== e.pointerId) return;
+    activePointers.delete(end);
+    if (which === "left") draggingLeft = false;
+    knob.style.transform = "";
+    send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
+  };
+  pad.addEventListener("pointerdown", (e) => {
+    if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
+    e.preventDefault();
+    if (which === "left" && movement) {
+      movement = null;
+      showHolds();
+    }
+    if (which === "left") draggingLeft = true;
+    activePointers.set(end, e.pointerId);
+    pad.setPointerCapture(e.pointerId);
+    move(e);
+  });
+  pad.addEventListener("pointermove", (e) => activePointers.get(end) === e.pointerId && move(e));
   pad.addEventListener("pointerup", end); pad.addEventListener("pointercancel", end);
+  pad.addEventListener("lostpointercapture", end);
+  // Chrome can cancel pending capture before got/lostpointercapture fires.
+  pad.addEventListener("pointerleave", (e) => {
+    if (!pad.hasPointerCapture(e.pointerId)) end(e);
+  });
 });
 
 document.querySelectorAll("[data-act]").forEach((el) =>
   el.addEventListener("click", async () => {
-    const j = await (await fetch(`/api/action/${el.dataset.act}`, { method: "POST" })).json();
-    if (j.state) render(j.state);
+    if (el.dataset.act === "disconnect") {
+      releaseLocalInputs(true);
+      stopLive("Disconnected. Live view is off.");
+    }
+    const version = ++stateVersion;
+    const j = await (await fetch(`/api/action/${el.dataset.act}`, { method: "POST", headers: manualHeaders() })).json();
+    if (j.state && version === stateVersion) render(j.state);
     if (!j.ok && j.error) $("msg").textContent = j.error;
   }));
 
@@ -271,10 +741,11 @@ $("linkbtn").addEventListener("click", async () => {
   $("setupmsg").textContent = r.ok ? "Linked. The remote is ready." : r.error;
 });
 
-let lastState = null;
+let lastState = null, stateVersion = 0;
 function render(s) {
   lastState = s;
-  $("app").textContent = s.power === "on" ? (s.app || "Home screen") : s.power === "standby" ? "Rest mode" : "Not found";
+  renderAssist(s.assist);
+  $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");
   p.textContent = s.power === "on" ? "PS5 on" : s.power === "standby" ? "PS5 resting" : "PS5 offline";
@@ -284,35 +755,98 @@ function render(s) {
   l.className = "pill " + (!s.linked ? "bad" : s.connected ? "ok" : "warn");
   $("setup").classList.toggle("hidden", !!s.linked || !s.reachable);
   $("msg").textContent = s.protected_content
-    ? "The PS5 is hiding protected video content from Remote Play, so the picture is black. Press Home to bring it back."
+    ? "Protected content. No picture is available."
     : (s.message || "");
 }
 async function tick() {
-  try { render(await (await fetch("/api/state")).json()); } catch {}
-}
-tick(); setInterval(tick, 2000);
-
-// Live screen. Polls a JPEG while the box is checked.
-let liveTimer = null;
-async function frame() {
+  const socket = ws, seq = inputSeq, version = ++stateVersion;
   try {
-    const r = await fetch(`/api/screen.jpg?w=960&t=${Date.now()}`);
-    if (r.ok && r.headers.get("content-type") === "image/jpeg") {
-      const url = URL.createObjectURL(await r.blob());
-      const img = $("screen"); const old = img.src; img.src = url; img.classList.remove("hidden");
-      $("screenmsg").classList.add("hidden"); if (old.startsWith("blob:")) URL.revokeObjectURL(old);
-    } else {
-      const j = await r.json().catch(() => ({})); $("screenmsg").textContent = j.error || "No picture yet.";
-      $("screenmsg").classList.remove("hidden");
+    const response = await fetch("/api/state", { signal: AbortSignal.timeout(1800) });
+    if (!response.ok) throw Error();
+    const state = await response.json();
+    if (version !== stateVersion || socket !== ws) return;
+    if (lastState?.connected && !state.connected) {
+      if (seq === inputSeq) releaseLocalInputs(true);
+      stopLive("Remote disconnected. Live view is off.");
+    } else if (state.protected_content && $("live").checked) {
+      stopLive("Protected content. Live view is off.");
     }
-  } catch {}
-  if ($("live").checked) liveTimer = setTimeout(frame, 700);
+    render(state);
+  } catch {
+    if (version === stateVersion && socket === ws) {
+      stopLive("Connection unknown. Live view is off.");
+      $("link").textContent = "Connection unknown";
+      $("link").className = "pill warn";
+    }
+  }
 }
-$("live").addEventListener("change", () => { clearTimeout(liveTimer); if ($("live").checked) { $("screenmsg").textContent = "Connecting..."; frame(); } });
+
+// Each activation owns its requests. A late response cannot restore a
+// picture after Disconnect, socket loss or a new Live view activation.
+let liveTimer, expiry, liveRequest;
+function hidePicture(message) {
+  const img = $("screen");
+  if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  img.removeAttribute("src");
+  img.classList.add("hidden");
+  $("screenmsg").textContent = message;
+  $("screenmsg").classList.remove("hidden");
+}
+function stopLive(message) {
+  if (assistView?.phase === "active") stopAssist();
+  clearTimeout(liveTimer);
+  clearTimeout(expiry);
+  liveRequest?.abort();
+  liveRequest = null;
+  $("live").checked = false;
+  hidePicture(message);
+}
+async function frame(signal) {
+  if (signal.aborted) return;
+  try {
+    const r = await fetch(`/api/screen.jpg?live=1&w=960&t=${Date.now()}`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+    });
+    if (!r.ok || r.headers.get("content-type") !== "image/jpeg") throw Error();
+    const blob = await r.blob();
+    if (signal.aborted) return;
+    const img = $("screen");
+    if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(blob);
+    img.classList.remove("hidden");
+    $("screenmsg").classList.add("hidden");
+    clearTimeout(expiry);
+    expiry = setTimeout(() => hidePicture("Waiting for a fresh picture…"), 2000);
+    liveTimer = setTimeout(() => frame(signal), 700);
+  } catch {
+    if (!signal.aborted) stopLive("No fresh picture. Check the connection and turn Live view on again.");
+  }
+}
+$("live").addEventListener("change", async () => {
+  if (!$("live").checked) return stopLive("Live view is off.");
+  hidePicture("Connecting…");
+  liveRequest = new AbortController();
+  const { signal } = liveRequest;
+  if (!lastState?.connected) {
+    try {
+      const r = await fetch("/api/action/connect", { method: "POST", signal, headers: manualHeaders() });
+      const result = await r.json();
+      if (signal.aborted) return;
+      if (!result.ok) throw Error();
+      if (result.state) render(result.state);
+    } catch {
+      if (!signal.aborted) stopLive("Could not connect. Live view is off.");
+      return;
+    }
+  }
+  frame(signal);
+});
+window.addEventListener("pagehide", () => stopLive("Live view is off."));
+tick(); setInterval(tick, 2000);
 
 async function sendText() {
   const text = $("typetext").value; if (!text) return;
-  const r = await (await fetch("/api/text", { method: "POST", headers: { "Content-Type": "application/json" },
+  const r = await (await fetch("/api/text", { method: "POST", headers: { ...manualHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text, submit: true }) })).json();
   $("msg").textContent = r.ok ? (r.hint || "Sent.") : r.error; if (r.ok) $("typetext").value = "";
 }

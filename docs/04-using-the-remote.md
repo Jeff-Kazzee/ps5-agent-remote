@@ -6,8 +6,10 @@ Start the server with `start.cmd` and open http://127.0.0.1:8765.
 
 - **Top bar:** what the PS5 is running, its power state, and whether the
   remote is connected.
-- **Screen:** tick **Live view** to see the PS5 screen, updated a few times
-  a second. Untick it when you don't need it to save CPU.
+- **Screen:** tick **Live view** to see the PS5 screen. Turning it off or
+  disconnecting clears the picture. If no fresh frame arrives or the video
+  is protected, the picture disappears. Check the connection and enable
+  **Live view** again to retry.
 - **Type box:** select a search box on the PS5 first (press ✕ on it so the
   PS5 keyboard opens), then type here and press Enter. Your text replaces
   the keyboard's contents and submits.
@@ -16,17 +18,72 @@ Start the server with `start.cmd` and open http://127.0.0.1:8765.
   Agent actions have a 🤖.
 - **PlayStation Network:** type a game name, then **My library** or
   **Store**. Store results show the price, or **Owned**.
-- **Controller:** every button. Hold a button to hold it on the console
-  (for example hold **PS** to open Home). Drag inside the round pads to move
-  the sticks.
+- **Controller:** choose **Standard** for all buttons and both sticks.
+  Hold a button to hold it on the console. Drag inside the round pads to
+  move the sticks.
 - **Power on / Rest mode / Connect / Disconnect.**
 
 The Remote Play connection opens on the first button press, screenshot or
 Live view, and closes after 15 minutes without input.
 
+## One-handed controls
+
+Under **Controller layout**, choose **Left** or **Right** to put the
+controls on the side you can reach most easily. On the PS5 Home screen,
+use the D-pad to move, **Cross (✕)** to select and **Circle (○)** to go
+back. **Home** and **Options** are in the same group. Choose **Standard**
+to return to the default layout.
+
+Choose **Edit favorites** and pick a button in any of the four lists.
+Choose **None** to remove a favorite. **Done** closes the editor.
+**Reset layout** clears all four favorites and keeps your chosen side.
+Changes save immediately in this browser if local storage is available.
+
+## Click to hold
+
+Ordinary controls work as before. Enable **Click to hold** in the active
+controller. Choose **Move Right**, then click Cross. Releasing Cross leaves
+the left stick pointing right. Choose **Move Right** again to center it,
+choose another direction to replace it, or press **Release all**. These
+directions are full-strength left-stick movements, separate from the D-pad.
+Dragging the Standard left stick takes over from fixed movement.
+
+Use **Hold L1**, **Hold R1**, **Hold L2** or **Hold R2** to toggle a shoulder
+button or trigger. Read the Held line or check marks to see active choices.
+With Click to hold enabled, the held list and **Release all** stay at the
+top as you scroll, on your chosen side. Press **Esc** to release all
+holds without moving focus. During Assist, **Stop and take
+over** takes priority. Use Tab and Enter or Space for the same actions.
+System actions cannot latch.
+Leaving the page, switching tabs or layouts, losing focus or connection,
+and resetting clear holds. Only the preference is saved.
+
+Try simple movement and individual actions. This does not provide precision
+aim, simultaneous stick control or timed combinations. Game compatibility
+has not been verified on hardware.
+
+## Assist Mode
+
+On **Games**, start one tile to the left of an installed Terraria tile.
+Turn on **Live view** and ask a connected assistant that can read images
+to open Terraria with Assist Mode. Check the requested title beside the
+picture and choose **Start Assist**. The same button becomes **Stop and
+take over**. Click it, activate it with Enter or Space, or press a manual
+controller button to take control. Keep this tab visible. Losing focus
+cancels assistance. Use a second device or a client that can keep working
+while the remote has focus.
+
+The assistant stops at launch. Handle title screens yourself. If it cannot
+verify a picture, read the reason beside the screen and continue manually.
+Requesting Assist disables ordinary agent input until the server restarts. A new Assist
+always needs a new request and player start. The route still needs hardware
+validation.
+
 ## Keyboard shortcuts
 
-Click on the page background first so the shortcuts reach the page.
+Press Tab to move between controls. Enter or Space activates the focused
+button. In a favorites list, use the arrow keys to change the selection.
+Click the page background to use the PS5 shortcuts below.
 
 | Key | Button |
 |---|---|

@@ -1,0 +1,9 @@
+{
+  "name": "ps5-remote-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" },
+  "devDependencies": { "playwright": "1.65.2" }
+}
