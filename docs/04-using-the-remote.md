@@ -64,7 +64,8 @@ Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
-aim, simultaneous stick control or timed combinations. Game compatibility
+aim, simultaneous stick control or timed combinations. To walk, look and
+drive with one hand, see [Mouse play](#mouse-play). Game compatibility
 has not been verified on hardware.
 
 ## Mouse play
