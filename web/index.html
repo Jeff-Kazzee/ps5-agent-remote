@@ -73,7 +73,7 @@
   @media (max-width: 980px) { .top { grid-template-columns: 1fr; } }
   .screen { aspect-ratio: 16/9; width: 100%; border-radius: 12px; background: #05070b center/contain no-repeat;
             display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden; }
-  .screen img { width: 100%; height: 100%; object-fit: contain; }
+  .screen img, .screen canvas { width: 100%; height: 100%; object-fit: contain; }
   .bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
   .bar > input { flex: 1; min-width: 135px; }
   .toggle { display: flex; gap: 6px; align-items: center; min-height: 44px; color: var(--text); }
@@ -244,7 +244,7 @@
   </section>
   <div class="top" id="top">
     <section class="card">
-      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
+      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
@@ -401,7 +401,7 @@ $("assistControl").addEventListener("click", e => {
   }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
-  if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
+  if (!canSend() || !$("live").checked || !pictureShown()) {
     $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
     return;
   }
@@ -784,7 +784,9 @@ async function tick() {
 // Each activation owns its requests. A late response cannot restore a
 // picture after Disconnect, socket loss or a new Live view activation.
 let liveTimer, expiry, liveRequest;
+const pictureShown = () => $("screen").hasAttribute("src") || !$("video").classList.contains("hidden");
 function hidePicture(message) {
+  $("video").classList.add("hidden");
   const img = $("screen");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
   img.removeAttribute("src");
@@ -800,6 +802,70 @@ function stopLive(message) {
   liveRequest = null;
   $("live").checked = false;
   hidePicture(message);
+}
+// Play the PS5's own video. The browser decodes it, on the graphics card if it
+// can. Photos (frame() below) work everywhere, so they fill in before and after:
+// started() runs on the first picture, and this returns when the video is over.
+async function playVideo(signal, connected, started) {
+  if (!window.VideoDecoder) return;
+  const canvas = $("video"), context = canvas.getContext("2d", { alpha: false, desynchronized: true });
+  let decoder, latest, codec, count = 0, hardwareAcceleration = "no-preference";
+  let finish, silence;
+  const failed = new Promise(resolve => { finish = resolve; });
+  // The PS5 may never send a key picture into a running session. Stop asking then.
+  connected.then(() => { silence ??= setTimeout(finish, 5000); });
+  const draw = () => {
+    if (!latest) return;
+    if (!signal.aborted) {
+      if (canvas.width !== latest.displayWidth || canvas.height !== latest.displayHeight) {
+        canvas.width = latest.displayWidth;
+        canvas.height = latest.displayHeight;
+      }
+      context.drawImage(latest, 0, 0);
+      if (canvas.classList.contains("hidden")) started();
+      canvas.classList.remove("hidden");
+      $("screenmsg").classList.add("hidden");
+    }
+    latest.close();
+    latest = null;
+  };
+  const output = picture => {
+    if (!latest) requestAnimationFrame(draw);
+    latest?.close();  // Only the newest picture matters.
+    latest = picture;
+    clearTimeout(silence);
+    silence = setTimeout(finish, 2000);
+  };
+  const socket = new WebSocket(`ws://${location.host}/ws/video`);
+  socket.binaryType = "arraybuffer";
+  socket.onclose = socket.onerror = finish;
+  signal.addEventListener("abort", finish);
+  const hardware = VideoDecoder.isConfigSupported({ codec: "avc1.640028", hardwareAcceleration: "prefer-hardware" })
+    .then(result => { if (result.supported) hardwareAcceleration = "prefer-hardware"; }, () => {});
+  socket.onmessage = async e => {
+    await hardware;
+    if (signal.aborted || socket.readyState !== 1) return;
+    const key = new Uint8Array(e.data, 0, 1)[0] === 1, data = new Uint8Array(e.data, 1);
+    try {
+      if (key) {
+        // The SPS comes first: a start code, its type, then the profile and level.
+        const wanted = "avc1." + [...data.subarray(5, 8)].map(b => b.toString(16).padStart(2, "0")).join("");
+        decoder ??= new VideoDecoder({ output, error: finish });
+        if (wanted !== codec) decoder.configure({ codec: wanted, hardwareAcceleration, optimizeForLatency: true });
+        codec = wanted;
+      }
+      // This PC cannot keep up, and video cannot skip ahead. Photos can.
+      if (decoder?.decodeQueueSize > 30) return finish();
+      decoder?.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: count++, data }));
+    } catch { finish(); }
+  };
+  await failed;
+  clearTimeout(silence);
+  socket.onmessage = null;
+  socket.close();
+  if (decoder && decoder.state !== "closed") decoder.close();
+  latest?.close();
+  latest = null;
 }
 async function frame(signal, after = "") {
   if (signal.aborted) return;
@@ -838,6 +904,14 @@ $("live").addEventListener("change", async () => {
   hidePicture("Connecting…");
   liveRequest = new AbortController();
   const { signal } = liveRequest;
+  // Listen before connecting, because a new session opens with a key picture.
+  let connected;
+  const photos = new AbortController();
+  const video = playVideo(signal, new Promise(resolve => { connected = resolve; }), () => {
+    photos.abort();
+    clearTimeout(expiry);
+    hidePicture("");
+  });
   if (!lastState?.connected) {
     try {
       const r = await fetch("/api/action/connect", { method: "POST", signal, headers: manualHeaders() });
@@ -850,6 +924,11 @@ $("live").addEventListener("change", async () => {
       return;
     }
   }
+  connected();
+  if (!photos.signal.aborted) frame(AbortSignal.any([signal, photos.signal]));
+  await video;
+  if (signal.aborted || !photos.signal.aborted) return;
+  hidePicture("Waiting for a fresh picture…");
   frame(signal);
 });
 window.addEventListener("pagehide", () => stopLive("Live view is off."));

@@ -19,6 +19,8 @@ from pathlib import Path
 import av
 from PIL import Image, ImageOps
 
+import h264
+
 log = logging.getLogger("ps5native")
 
 DLL_PATH = Path(__file__).parent / "native" / "ps5bridge.dll"
@@ -121,6 +123,9 @@ class NativeSession:
         self.frames_lost = 0
         self._frame = None
         self.on_frame = None  # Called on the decoder thread after each new picture.
+        self.on_video = None  # Called on a libchiaki thread with (is key picture, H.264).
+        self._stream = h264.Stream()
+        self._want_key = False
         self._frame_lock = threading.Lock()
         self._buttons = 0
         self._l2 = self._r2 = 0
@@ -154,13 +159,23 @@ class NativeSession:
         self.samples += 1
         self.frames_lost += max(0, frames_lost)
         data = C.string_at(buf, size)
+        prepared = self._stream.prepare(data)
+        if prepared and self.on_video:
+            self.on_video(*prepared)
         try:
             self._q.put_nowait(data)
         except queue.Full:
             # Decoder fell behind. Drop the backlog and ask for a fresh keyframe.
             self._drain()
             return 0
+        if self._want_key:
+            self._want_key = False
+            return 0
         return 1
+
+    def request_key(self) -> None:
+        """Report the next sample as failed, so the PS5 sends a fresh key picture."""
+        self._want_key = True
 
     def _on_event(self, etype, code, text, _user) -> None:
         msg = text.decode(errors="replace") if text else ""

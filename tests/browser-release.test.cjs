@@ -20,9 +20,10 @@ async function remote(t) {
   await page.addInitScript(() => {
     window.commands = [];
     window.sockets = [];
+    window.videos = [];
     window.WebSocket = class {
       readyState = 1;
-      constructor() { sockets.push(this); }
+      constructor(url) { (url.endsWith('/ws/video') ? videos : sockets).push(this); }
       send(data) { commands.push(JSON.parse(data)); }
       close() { this.readyState = 3; this.onclose(); }
       reset(seq) { this.onmessage({ data: JSON.stringify({ type: 'input_reset', seq }) }); }
@@ -502,4 +503,87 @@ test('Live view updates smoothly, one request at a time, without blinking', asyn
   assert.deepEqual(result.asked, ['', '1', '2']);
   // The server paces this at the PS5's rate. Leave room for a busy test machine.
   assert.ok(result.shown >= 40, `${result.shown} pictures in 2 s`);
+});
+
+// A stand-in decoder. Tests send samples and choose when it fails.
+async function videoPage(t) {
+  const page = await remote(t);
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 36;
+    canvas.getContext('2d').fillRect(0, 0, 64, 36);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
+    const original = window.fetch;
+    window.photos = 0;
+    window.fetch = async (url, options) => {
+      if (!url.startsWith('/api/screen.jpg')) return original(url, options);
+      photos++;
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return new Response(blob, {headers: {'X-Frame-Time': String(photos)}});
+    };
+    window.configs = [];
+    window.EncodedVideoChunk = class { constructor(init) { Object.assign(this, init); } };
+    window.VideoDecoder = class {
+      static isConfigSupported = async () => ({supported: true});
+      state = 'unconfigured'; decodeQueueSize = 0;
+      constructor(init) { Object.assign(this, init); window.decoder = this; }
+      configure(config) { configs.push(config); this.state = 'configured'; }
+      decode(chunk) { this.output(new VideoFrame(canvas, {timestamp: chunk.timestamp})); }
+      close() { this.state = 'closed'; }
+    };
+    window.sample = key => videos.at(-1).onmessage?.(
+      {data: new Uint8Array([+key, 0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28, 0]).buffer});
+    window.playing = () => { window.feeding = setInterval(sample, 20, true); };
+  });
+  await page.locator('#live').check();
+  await page.locator('#screen').waitFor({state: 'visible'});  // Photos fill in until video starts.
+  await page.evaluate(() => { sample(false); });
+  assert.equal(await page.locator('#video').isVisible(), false);
+  await page.evaluate(() => playing());
+  await page.locator('#video').waitFor({state: 'visible'});
+  return page;
+}
+
+test('Live view plays the original video and stops asking for photos', async t => {
+  const page = await videoPage(t);
+  assert.equal(await page.locator('#screen').isVisible(), false);
+  assert.equal(await page.locator('#screenmsg').isVisible(), false);
+  assert.equal(await page.evaluate(() => pictureShown()), true);
+  const before = await page.evaluate(() => photos);
+  await page.waitForTimeout(2500);  // Past the photo's own expiry.
+  assert.equal(await page.evaluate(() => photos), before);
+  assert.equal(await page.locator('#video').isVisible(), true);
+  assert.deepEqual(await page.evaluate(() => configs),
+    [{codec: 'avc1.640028', hardwareAcceleration: 'prefer-hardware', optimizeForLatency: true}]);
+});
+
+for (const reason of ['decoder error', 'closed socket', 'silence', 'slow decoder']) {
+  test('Live view falls back to photos after ' + reason, async t => {
+    const page = await videoPage(t);
+    await page.evaluate(reason => {
+      if (reason === 'decoder error') decoder.error(new Error('broken'));
+      if (reason === 'closed socket') videos[0].close();
+      if (reason === 'silence') clearInterval(feeding);
+      if (reason === 'slow decoder') decoder.decodeQueueSize = 31;
+    }, reason);
+    await page.locator('#screen').waitFor({state: 'visible', timeout: 4000});
+    assert.equal(await page.locator('#video').isVisible(), false);
+    assert.equal(await page.locator('#live').isChecked(), true);
+    assert.deepEqual(await page.evaluate(() => [decoder.state, videos[0].readyState]), ['closed', 3]);
+  });
+}
+
+test('Disconnect clears the original video and ignores late pictures', async t => {
+  const page = await videoPage(t);
+  await page.locator('[data-act="disconnect"]').click();
+  await page.locator('#screenmsg').waitFor({state: 'visible'});
+  const photos = await page.evaluate(() => {
+    decoder.decode({timestamp: 0});
+    return window.photos;
+  });
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#video').isVisible(), false);
+  assert.equal(await page.evaluate(() => pictureShown()), false);
+  assert.equal(await page.evaluate(() => window.photos), photos);
+  assert.equal(await page.evaluate(() => decoder.state), 'closed');
 });

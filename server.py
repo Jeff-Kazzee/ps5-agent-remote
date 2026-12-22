@@ -85,6 +85,27 @@ async def notify_reset(sock, seq):
         pass  # A closing socket cannot acknowledge a reset.
 
 
+class Viewer:
+    """One page playing the PS5's own video. It starts, and restarts, on a key picture."""
+
+    def __init__(self):
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue(4)
+        self.waiting = True
+
+    def push(self, key: bool, data: bytes) -> bool:
+        """Queue one sample. False means it now needs a new key picture."""
+        if self.queue.full():
+            # Old video is worse than a skip, and later samples build on the lost ones.
+            while not self.queue.empty():
+                self.queue.get_nowait()
+            self.waiting = True
+        if key:
+            self.waiting = False
+        if not self.waiting:
+            self.queue.put_nowait(bytes([key]) + data)
+        return not self.waiting
+
+
 class Remote:
     def __init__(self, host: str):
         self.host = host
@@ -103,6 +124,8 @@ class Remote:
         self.browser_releases = {}
         self._connecting: asyncio.Task | None = None
         self.frame_ready = asyncio.Event()
+        self.viewers: set[Viewer] = set()
+        self.key_asked = 0.0
         self.activity: deque[dict] = deque(maxlen=60)
 
     def note(self, source: str, text: str) -> None:
@@ -256,6 +279,16 @@ class Remote:
                 except RuntimeError:
                     pass  # The server is shutting down.
             session.on_frame = on_frame
+
+            def on_video(key, data):
+                try:
+                    if self.viewers:
+                        loop.call_soon_threadsafe(self.video_sample, session, key, data)
+                except RuntimeError:
+                    pass  # The server is shutting down.
+            session.on_video = on_video
+            for viewer in self.viewers:
+                viewer.waiting = True
             self.native = session
             if not await asyncio.to_thread(session.wait_connected, 20):
                 if self.native is not session:
@@ -432,6 +465,15 @@ class Remote:
                 and 0 <= time.time() - stamp <= MAX_FRAME_AGE_S):
             return jpg
         return None
+
+    def video_sample(self, session, key: bool, data: bytes) -> None:
+        if session is not self.native or session.cant_display:
+            return
+        started = [viewer.push(key, data) for viewer in self.viewers]
+        # Repeat the request, since the reply can be lost, but give the PS5 time to answer.
+        if not all(started) and time.monotonic() - self.key_asked > 0.5:
+            self.key_asked = time.monotonic()
+            session.request_key()
 
     def frame_decoded(self):
         """Wake everyone waiting for a picture. Later waiters get a new event."""
@@ -891,6 +933,30 @@ async def ws(req):
     return sock
 
 
+async def ws_video(req):
+    """The PS5's own H.264: one byte, 1 for a key picture, then the data. Never connects."""
+    sock = web.WebSocketResponse(heartbeat=5, compress=False)
+    await sock.prepare(req)
+    viewer = Viewer()
+    remote.viewers.add(viewer)
+
+    async def send():
+        while True:
+            data = await viewer.queue.get()
+            remote.touch()
+            await sock.send_bytes(data)
+
+    sending = asyncio.create_task(send())
+    try:
+        async for _ in sock:  # Ends when the page closes the socket.
+            pass
+    finally:
+        remote.viewers.discard(viewer)
+        sending.cancel()
+        await asyncio.gather(sending, return_exceptions=True)
+    return sock
+
+
 async def on_startup(app):
     app["poller"] = asyncio.create_task(remote.poll())
 
@@ -939,6 +1005,7 @@ def main() -> None:
         web.get("/api/psn/library", psn_library),
         web.get("/api/psn/store", psn_store),
         web.get("/ws", ws),
+        web.get("/ws/video", ws_video),
     ])
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)

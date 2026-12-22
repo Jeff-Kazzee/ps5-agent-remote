@@ -468,6 +468,35 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.pad.frame_time -= 10
         self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=0))
 
+    async def test_video_viewer_starts_and_recovers_on_a_key_picture(self):
+        asked = []
+        self.pad.request_key = lambda: asked.append(1)
+        viewer = server.Viewer()
+        self.remote.viewers.add(viewer)
+
+        def sample(key, data):
+            self.remote.video_sample(self.pad, key, data)
+
+        def received():
+            return [viewer.queue.get_nowait() for _ in range(viewer.queue.qsize())]
+        sample(False, b"late")
+        sample(False, b"late")
+        self.assertEqual((received(), len(asked)), ([], 1))  # One request, not one per sample.
+        sample(True, b"key")
+        sample(False, b"next")
+        self.assertEqual(received(), [b"\x01key", b"\x00next"])
+        for _ in range(5):  # The page stopped reading. Drop it all, then restart clean.
+            sample(False, b"old")
+        self.assertEqual(received(), [])
+        sample(False, b"broken")
+        sample(True, b"fresh")
+        self.assertEqual(received(), [b"\x01fresh"])
+        self.pad.cant_display = True
+        sample(True, b"protected")
+        self.pad.cant_display = False
+        self.remote.video_sample(Controller(), True, b"old session")
+        self.assertEqual(received(), [])
+
     async def test_disconnect_during_final_play_encoding_returns_no_frame(self):
         async def drop(fn, *args):
             self.pad.connected = False

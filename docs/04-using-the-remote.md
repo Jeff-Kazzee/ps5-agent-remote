@@ -7,8 +7,9 @@ Start the server with `start.cmd` and open http://127.0.0.1:8765.
 - **Top bar:** what the PS5 is running, its power state, and whether the
   remote is connected.
 - **Screen:** tick **Live view** to see the PS5 screen move, at up to 60
-  pictures a second. It always shows the newest picture, so a slower
-  computer shows fewer of them and does not fall behind. Sound stays on the TV. Turning it off or
+  pictures a second. The page plays the PS5's original video. If your browser
+  cannot play it, the page shows a fast series of photos instead, by itself.
+  Both always show the newest picture. Sound stays on the TV. Turning it off or
   disconnecting clears the picture. If no fresh frame arrives or the video
   is protected, the picture disappears. Check the connection and enable
   **Live view** again to retry.

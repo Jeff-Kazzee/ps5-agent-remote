@@ -85,7 +85,7 @@ home network with a PlayStation Network account signed in.
 - **One session, two drivers.** `server.py` owns the Remote Play session. The page and the agent share it, so they never fight over the console.
 - **A maintained protocol.** [`ps5bridge.dll`](native/bridge.c) is chiaki-ng's libchiaki plus a small C API. chiaki-ng tracks PS5 firmware changes.
 - **A public binary build.** GitHub Actions builds the DLL from a tag with [`tools/build_native.py`](tools/build_native.py). The [release](https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/tag/v0.1.0) publishes its SHA-256.
-- **Video on demand.** `ps5native.py` decodes H.264 with PyAV and keeps only the newest frame for screenshots.
+- **Video on demand.** `ps5native.py` decodes H.264 with PyAV and keeps only the newest frame for screenshots. Live view plays the original H.264 in the browser, and `h264.py` prepares it so the picture is not held back.
 - **No relay.** The build replaces chiaki-ng's internet holepunch code with a stub. The only internet calls are PSN lookups to Sony.
 
 The [HTTP API](docs/06-http-api.md) is open for your own scripts.

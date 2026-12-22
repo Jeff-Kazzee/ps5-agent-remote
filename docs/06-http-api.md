@@ -96,6 +96,15 @@ sequence sent. Start at zero before the first message. Global releases also
 notify idle sockets to cancel pending Space activation. Do not echo a reset
 or replay held input.
 
+### WebSocket `/ws/video`
+
+The PS5's original H.264 video, for Live view. Each binary message is one
+picture. The first byte is `1` for a key picture and `0` for any other. The rest
+is Annex B H.264, and a key picture starts with its SPS and PPS. The first
+message is always a key picture. If the client reads too slowly, the server
+drops the backlog and starts again at the next key picture. This socket does not
+open a Remote Play connection, and sends nothing while the screen is protected.
+
 ## Setup
 
 | Method | Path | Body |
