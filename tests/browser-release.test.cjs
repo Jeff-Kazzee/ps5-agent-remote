@@ -654,6 +654,7 @@ async function playPage(t) {
   const start = async () => {
     await page.locator('#screenbox').click({position: {x: 60, y: 60}});
     await held(true);
+    await move(500, 500);  // The jump to the picture must not turn the camera.
   };
   const click = async () => { await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(60); };
   return {page, held, move, start, click, mode: () => page.locator('#playMode').textContent()};
@@ -719,6 +720,8 @@ test('Mouse play drives with steering and gas together, then brakes on a click',
   await page.locator('#drive').click();
   await held(true);
   assert.equal(await mode(), 'DRIVE');
+  await move(500, 500);
+  assert.deepEqual(await sent(page), []);
   await move(60, -40);
   let now = await sent(page);
   assert.ok(last(now, 'left').x > 0.2 && last(now, 'left').x < 1 && last(now, 'left').y === 0);
@@ -800,7 +803,7 @@ test('Mouse play is off by default, and saves its settings', async t => {
   await page.locator('[data-layout="left"]').click();
   await page.locator('#resetLayout').click();
   assert.equal(await page.locator('#mousePlay').isChecked(), false);
-  assert.equal(await page.locator('#turnHelp').inputValue(), '5');
+  assert.equal(await page.locator('#turnHelp').inputValue(), '2');
 });
 
 test('a quick stick drag always sends where the mouse stopped', async t => {

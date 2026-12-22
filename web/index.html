@@ -216,7 +216,7 @@
     main:has([data-side="right"]) .layout { justify-self: start; }
     [data-side] .card { padding: 12px; }
     [data-side] .screen { width: min(100%, max(480px, (100vh - 380px - var(--hint, 0px)) * 16 / 9)); margin: auto; }
-    [data-side] .screen.mouseplay { --hint: 28px; }  /* Room for the line of help under it. */
+    [data-side] .screen.mouseplay { --hint: 34px; }  /* Room for the line of help under it. */
     #view #holds { margin-top: 4px; grid-template-columns: auto 1fr; align-items: center; }
     #view #holdPanel { display: contents; }
     #view #holdPanel[hidden] { display: none; }
@@ -304,8 +304,8 @@
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
         <div id="playHelp" hidden>
-          <label>Look speed <input type="range" id="lookSpeed" min="1" max="10" value="5"></label>
-          <label>Turn while walking <input type="range" id="turnHelp" min="0" max="10" value="5"></label>
+          <label>Look speed <input type="range" id="lookSpeed" min="1" max="10" value="7"></label>
+          <label>Turn while walking <input type="range" id="turnHelp" min="0" max="10" value="2"></label>
           <span id="playHint">Left-click: walk or look. Right-click: free the mouse. Esc: stop.</span>
         </div>
       </div>
@@ -672,6 +672,7 @@ const setup = {
 };
 let walking = false, driving = false, brakeUntil = 0, playFrame = 0, playedAt = 0;
 let handX = 0, handY = 0;  // Where the hand is from the stick's center.
+let justTaken = false;     // The first movement after taking the mouse can include the jump there.
 let owedX = 0, owedY = 0;  // Degrees the camera still has to turn. A stick can only turn so fast.
 let pushed = {};           // What Mouse play is holding: each stick and trigger, as last sent.
 const mouseHeld = () => document.pointerLockElement === $("screenbox");
@@ -776,6 +777,7 @@ function play(now) {
 }
 $("screenbox").addEventListener("mousemove", e => {
   if (!mouseWanted || !mouseHeld()) return;
+  if (justTaken) { justTaken = false; return; }
   if (driving || walking) {
     handX += e.movementX;
     handY += e.movementY;
@@ -826,6 +828,7 @@ document.addEventListener("pointerlockchange", () => {
   } else if (!mouseWanted) document.exitPointerLock();
   else {
     centerHand();
+    justTaken = true;
     if (driving && movement) setMovement(null);  // The mouse steers now.
     playedAt = performance.now();
     cancelAnimationFrame(playFrame);
@@ -930,7 +933,7 @@ $("resetLayout").addEventListener("click", () => {
   $("holdMode").checked = false;
   $("holdPanel").hidden = true;
   $("mousePlay").checked = false;
-  $("lookSpeed").value = $("turnHelp").value = 5;
+  for (const id of ["lookSpeed", "turnHelp"]) $(id).value = $(id).defaultValue;
   showPlay();
   for (const slot of slots) slot.value = "";
   renderPins();

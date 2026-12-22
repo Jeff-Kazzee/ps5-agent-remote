@@ -103,7 +103,8 @@ You cannot walk one way while looking another, and there is no aiming mode yet.
 Aim and shoot with the buttons. It needs a mouse, not a touchscreen.
 
 Its speeds were measured in Grand Theft Auto VI, so other games may feel faster
-or slower. Mouse play itself has not been tried on a real PS5 yet.
+or slower. Looking, walking and stopping worked there on a
+real PS5. Driving has not been tried on one yet.
 
 Suggested settings in Grand Theft Auto VI, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
