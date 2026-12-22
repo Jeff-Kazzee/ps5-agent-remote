@@ -655,3 +655,53 @@ test('a quick stick drag always sends where the mouse stopped', async t => {
   await page.waitForTimeout(100);
   assert.equal((await sent(page)).at(-1).phase, 'end');  // Nothing late moves it again.
 });
+
+const setShortcuts = (page, names) => page.evaluate(names =>
+  render({ connected: true, linked: true, power: 'on', shortcuts: names }), names);
+
+test('a shortcut runs with one click, and a second click or Escape stops it', async t => {
+  const page = await remote(t);
+  assert.equal(await page.locator('#shortcuts').isVisible(), false);
+  await page.keyboard.down('q');
+  await setShortcuts(page, ['Rifle', 'Map']);
+  await sent(page);
+  await page.getByRole('button', { name: 'Rifle' }).click();
+  assert.deepEqual(await sent(page), [release(2), { type: 'shortcut', name: 'Rifle', seq: 3 }]);
+  await page.keyboard.up('q');
+  await isNeutral(page);
+  await page.getByRole('button', { name: 'Stop Rifle' }).click();
+  assert.deepEqual(await sent(page), [release(4)]);
+  await page.getByRole('button', { name: 'Map' }).click();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await sent(page), [release(5), { type: 'shortcut', name: 'Map', seq: 6 }, release(7)]);
+  await page.getByRole('button', { name: 'Map' }).click();
+  await page.evaluate(() => sockets[0].onmessage({ data: JSON.stringify(
+    { type: 'shortcut', name: 'Rifle', ok: false, error: 'Stopped.' }) }));
+  await page.getByRole('button', { name: 'Stop Map' }).waitFor();  // The old report changes nothing.
+  await page.evaluate(() => sockets[0].onmessage({ data: JSON.stringify(
+    { type: 'shortcut', name: 'Map', ok: true, error: '' }) }));
+  assert.equal(await page.locator('#shortcutStatus').textContent(), 'Map: done.');
+  assert.equal(await page.locator('#shortcutList .running').count(), 0);
+});
+
+test('removing a shortcut never runs it, and a vanishing button never turns Enter into Cross', async t => {
+  const page = await remote(t);
+  await setShortcuts(page, ['<b>Rifle</b>']);
+  assert.equal(await page.locator('#shortcuts b').count(), 0);
+  await page.getByRole('button', { name: 'Remove…' }).click();
+  await sent(page);
+  await page.getByRole('button', { name: 'Remove <b>Rifle</b>' }).focus();
+  await setShortcuts(page, []);
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await sent(page)).filter(c => c.type === 'button' || c.type === 'shortcut'), []);
+  await page.evaluate(() => { window.posts = []; window.fetch = async (url, options) => {
+    if (options?.method === 'POST') posts.push([url, JSON.parse(options.body)]);
+    return Response.json({ ok: true, shortcuts: {} });
+  }; });
+  await setShortcuts(page, ['Rifle']);
+  await page.getByRole('button', { name: 'Remove…' }).click();
+  await page.getByRole('button', { name: 'Remove Rifle' }).click();
+  await page.waitForFunction(() => document.querySelector('#shortcuts').hidden);
+  assert.deepEqual(await page.evaluate(() => posts), [['/api/shortcuts', { name: 'Rifle', steps: [] }]]);
+  assert.deepEqual((await sent(page)).filter(c => c.type === 'shortcut'), []);
+});

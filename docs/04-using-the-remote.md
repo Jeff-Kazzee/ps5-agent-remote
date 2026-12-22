@@ -67,6 +67,23 @@ Try simple movement and individual actions. This does not provide precision
 aim, simultaneous stick control or timed combinations. Game compatibility
 has not been verified on hardware.
 
+## Shortcuts
+
+A shortcut is one saved move for one game, such as holding L1 and pushing
+the right stick to take a weapon. An AI agent works the move out with you
+once ([how](03-agents.md#shortcuts)). After that it is a button under the
+picture, and it runs without the agent.
+
+- **Run:** click it. Nothing has to be held, and anything you were holding
+  lets go first.
+- **Stop:** click it again, press **Esc**, or press any other control.
+- **Remove:** click **Remove…**, then the shortcut. Click **Remove…** again
+  when you are done.
+
+Only the shortcuts for the game that is running are shown. A shortcut
+cannot see the screen, so use it where it was made to be used. They are saved
+on this PC in `.ps5-remote\shortcuts.json` in your user folder.
+
 ## Assist Mode
 
 On **Games**, start one tile to the left of an installed Terraria tile.

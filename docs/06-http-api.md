@@ -21,6 +21,8 @@ isn't open.
 |---|---|---|---|
 | GET | `/api/screen.jpg?w=1280&enhance=1&crop=0.75,0,0.25,0.2` | | Wait up to two seconds for a frame decoded after the request. Reject stale, protected or disconnected pictures with HTTP 503. Add `live=1` to prevent auto-connect. The `X-Frame-Time` header is the picture's time. Send it back as `after` to get the next newer picture without that wait. `w` from 320 to 1920. `enhance=1` brightens dark scenes. `crop` is x,y,w,h as fractions |
 | POST | `/api/play` | `{"steps": [{"left": [1,0], "hold": ["CROSS"], "ms": 400}], "frame_every_ms": 500, "width": 960, "enhance": false}` | Timed controller states, up to 30 s total. Returns `{"frames": [{"t", "jpeg_b64"}]}` (max 12 plus a final frame) |
+| GET | `/api/shortcuts` | | The running game and its saved moves, as `{"game", "shortcuts": {name: steps}}` |
+| POST | `/api/shortcuts` | `{"name": "Rifle", "steps": [...]}` | Save a move for the running game, with steps as in `/api/play`. Empty steps remove it. Presses nothing |
 | POST | `/api/press` | `{"buttons": ["DOWN","CROSS"], "hold_ms": 100, "gap_ms": 250}` | Taps in order |
 | POST | `/api/text` | `{"text": "lofi", "submit": true}` | PS5 keyboard must be open |
 | POST | `/api/action/home` | | Home screen |
@@ -79,6 +81,10 @@ For held buttons and sticks with low delay:
 {"type": "stick", "stick": "left", "phase": "start", "x": 0.0, "y": -1.0, "seq": 3}
 {"type": "release_all", "seq": 4}
 ```
+
+`{"type": "shortcut", "name": "Rifle", "seq": 5}` runs a saved move and takes
+over from anyone else. Any later press or release stops it. The reply is
+`{"type": "shortcut", "name", "ok", "error"}`.
 
 Stick values run from -1.0 to 1.0. Up is negative `y`.
 Send `start` on pointer down, `move` during the drag and `end` at (0, 0)

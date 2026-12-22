@@ -198,6 +198,14 @@
     #view #holdPanel[hidden] { display: none; }
     #view .choices { grid-column: 1 / -1; grid-template-columns: repeat(4,minmax(0,1fr)); }
   }
+  #shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  #shortcutList { display: contents; }
+  #shortcuts button { min-height: 48px; padding: 6px 14px; }
+  #shortcuts [aria-pressed="true"], #shortcutList .running { background: #ffdc9b; color: #10172b; font-weight: bold; }
+  #shortcutStatus { color: var(--dim); font-size: 13px; }
+  @media (min-width: 981px) {
+    [data-side]:has(#shortcuts:not([hidden])) .screen { width: min(100%, max(480px, (100vh - 436px) * 16 / 9)); }
+  }
   #standard #holds { max-width: 360px; margin: auto; }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
@@ -270,6 +278,11 @@
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
+      </div>
+      <div id="shortcuts" role="group" aria-label="Shortcuts for this game" hidden>
+        <div id="shortcutList"></div>
+        <button id="editShortcuts" aria-pressed="false">Remove…</button>
+        <span id="shortcutStatus" role="status"></span>
       </div>
     </section>
     <section class="card" id="compact" aria-label="One-handed controls" hidden>
@@ -446,6 +459,7 @@ function connectWs() {
     if (socket !== ws) return;
     if (msg.type === "manual") manualKey = msg.key;
     if (msg.type === "assist") renderAssist(msg.view);
+    if (msg.type === "shortcut") shortcutDone(msg);
     // An old reset must not swallow the keyup for a newer press.
     if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
   };
@@ -518,6 +532,65 @@ $("holdMode").addEventListener("change", () => {
 $("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
 
 // Invalidate old pointer moves and keyups as well as clearing the display.
+// A shortcut is one saved move, which the server times. Any other press stops it.
+let runningShortcut = null, shortcutsShown = "";
+function markShortcut(name) {
+  runningShortcut = name;
+  for (const el of $("shortcutList").children) {
+    const running = el.dataset.shortcut === name;
+    el.classList.toggle("running", running);
+    el.textContent = (removingShortcuts() ? "Remove " : running ? "Stop " : "") + el.dataset.shortcut;
+  }
+}
+const removingShortcuts = () => $("editShortcuts").getAttribute("aria-pressed") === "true";
+function shortcutDone({name, ok, error}) {
+  // Stopping one to start another reports the old one late.
+  if (error === "Stopped." && name !== runningShortcut) return;
+  if (name === runningShortcut) markShortcut(null);
+  $("shortcutStatus").textContent = ok ? name + ": done." : name + ": " + error;
+}
+async function removeShortcut(name) {
+  let error = "The remote did not answer.";
+  try {
+    const r = await fetch("/api/shortcuts", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, steps: [] }) });
+    const result = await r.json();
+    if (result.ok) return renderShortcuts(Object.keys(result.shortcuts));
+    error = result.error;
+  } catch {}
+  $("shortcutStatus").textContent = error;
+}
+function renderShortcuts(names = []) {
+  if (JSON.stringify(names) === shortcutsShown) return;
+  shortcutsShown = JSON.stringify(names);
+  const focused = $("shortcuts").contains(document.activeElement);
+  $("shortcuts").hidden = !names.length;
+  $("shortcutStatus").textContent = "";
+  $("editShortcuts").setAttribute("aria-pressed", "false");
+  $("shortcutList").replaceChildren(...names.map(name => {
+    const el = document.createElement("button");
+    el.dataset.shortcut = name;
+    el.addEventListener("click", () => {
+      if (removingShortcuts()) return removeShortcut(name);
+      if (!canSend()) return;
+      const stop = runningShortcut === name;
+      releaseLocalInputs(true);
+      $("shortcutStatus").textContent = stop ? name + ": stopped." : "";
+      if (stop) return;
+      send({type: "shortcut", name});
+      markShortcut(name);
+    });
+    return el;
+  }));
+  markShortcut(names.includes(runningShortcut) ? runningShortcut : null);
+  // A removed button drops focus to the page, where Enter means Cross.
+  if (focused) (names.length ? $("editShortcuts") : $("live")).focus();
+}
+$("editShortcuts").addEventListener("click", () => {
+  $("editShortcuts").setAttribute("aria-pressed", String(!removingShortcuts()));
+  markShortcut(runningShortcut);
+});
+
 const activePointers = new Map();
 const pressedKeys = new Map();
 let pendingSpace = null;
@@ -529,6 +602,7 @@ function clearLocalInputs() {
   pendingHold = null;
   heldButtons.clear();
   movement = null;
+  markShortcut(null);
   showHolds();
   activePointers.clear();
   pressedKeys.clear();
@@ -580,10 +654,10 @@ const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
-  '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+  '[data-b], [data-hold], [data-shortcut], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
+  if (e.key === "Escape" && !e.isComposing && (movement || runningShortcut || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
   }
@@ -783,6 +857,7 @@ let lastState = null, stateVersion = 0;
 function render(s) {
   lastState = s;
   renderAssist(s.assist);
+  renderShortcuts(s.shortcuts);
   $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");

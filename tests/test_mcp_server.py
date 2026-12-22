@@ -33,6 +33,8 @@ EXPECTED_HINTS = {
     "ps5_type": (False, True, False, True),
     "ps5_home": (False, False, True, False),
     "ps5_power": (False, True, True, False),
+    "ps5_shortcuts": (True, False, True, False),
+    "ps5_save_shortcut": (False, True, True, False),
     "psn_now_playing": (True, False, True, True),
     "psn_library": (True, False, True, True),
     "psn_store_search": (True, False, True, True),
@@ -107,7 +109,7 @@ class ToolListTest(unittest.TestCase):
     def tools(self):
         return {t.name: t for t in asyncio.run(mcp_server.mcp.list_tools())}
 
-    def test_server_lists_exactly_the_ten_tools(self):
+    def test_server_lists_exactly_the_expected_tools(self):
         self.assertEqual(set(self.tools()), set(EXPECTED_HINTS))
 
     def test_every_tool_sets_all_four_hints_as_booleans(self):
@@ -270,6 +272,16 @@ class Ps5TypeTest(ToolTestCase):
 
 
 class Ps5HomeTest(ToolTestCase):
+    def test_shortcuts_are_listed_and_saved_without_input(self):
+        reply = {"ok": True, "game": "Terraria", "shortcuts": {}}
+        fake = self.remote({("GET", "/api/shortcuts"): FakeResponse(200, reply),
+                            ("POST", "/api/shortcuts"): FakeResponse(200, reply)})
+        self.assertIn("Terraria", texts(call("ps5_shortcuts"))[0])
+        call("ps5_save_shortcut", {"name": "Rifle", "steps": [{"hold": ["L1"], "right": [1, 0], "ms": 300}]})
+        self.assertEqual(fake.sent("POST", "/api/shortcuts")[0]["json"],
+                         {"name": "Rifle", "steps": [{"hold": ["L1"], "right": [1.0, 0.0], "ms": 300}]})
+        self.assertEqual({c["path"] for c in fake.calls}, {"/api/shortcuts"})
+
     def test_ps5_home_goes_home_and_looks(self):
         fake = self.remote({("POST", "/api/action/home"): FakeResponse(200, {"ok": True})})
         result = call("ps5_home")

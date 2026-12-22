@@ -50,6 +50,22 @@ for dark scenes and ps5_look zoom to read small HUD text such as health or ammo.
 running between your calls, so in action games pause (usually OPTIONS) before long thinking, and \
 pause before handing back to the user.
 
+Helping while the user plays: they are often in the middle of a game, and may not be able to use a \
+controller. When they ask for a job, such as taking a weapon, getting through a menu or changing a game \
+setting, do the whole job, leave the game as you found it, and say what changed. Put every move you are \
+sure of into one ps5_play instead of one press per call. Some wheels and menus stay open only while a \
+button is held. For those, first hold the button alone for about a second and read the frames to find the \
+item. Then in one ps5_play hold the button for 600 ms, keep holding it and push the stick toward the item \
+for 300 ms, and finish with an empty step so it lets go. "Controller busy" means the user is holding \
+something: ask them to let go, and do not keep trying. If they press anything while you act, your input \
+stops. That is their choice, so do not resume until they ask.
+
+Shortcuts: you need seconds to look and think, so you cannot do a quick move for them in the middle of a \
+fight. Prepare it instead. Once a move has worked with ps5_play, offer to save it with ps5_save_shortcut. It \
+becomes a button on their page for that game, and one click runs it at full speed without you. A shortcut \
+plays blind, so save only moves that work from ordinary play every time. Never save one that could buy or \
+delete something, send a message, or confirm a dialog.
+
 Use psn_library to check whether the user owns a game and psn_store_search for prices before navigating \
 the console store.
 
@@ -81,6 +97,9 @@ LOOK = _hints(read_only=True, destructive=False, idempotent=True, open_world=Tru
 INPUT = _hints(read_only=False, destructive=True, idempotent=False, open_world=True)
 NAVIGATE = _hints(read_only=False, destructive=False, idempotent=True, open_world=False)
 POWER = _hints(read_only=False, destructive=True, idempotent=True, open_world=False)
+# Shortcuts are a file on this computer. Saving can replace or remove one the user relies on.
+SHORTCUT_READ = _hints(read_only=True, destructive=False, idempotent=True, open_world=False)
+SHORTCUT_SAVE = _hints(read_only=False, destructive=True, idempotent=True, open_world=False)
 PSN_READ = _hints(read_only=True, destructive=False, idempotent=True, open_world=True)
 
 
@@ -279,6 +298,26 @@ def ps5_type(text: str, submit: bool = True) -> list:
     if res.get("hint"):
         out.append(res["hint"])
     return out
+
+
+@mcp.tool(annotations=SHORTCUT_READ)
+def ps5_shortcuts() -> dict:
+    """List the one-click moves saved for the game that is running, with their steps. Run one with ps5_play."""
+    return _json("GET", "/api/shortcuts")
+
+
+@mcp.tool(annotations=SHORTCUT_SAVE)
+def ps5_save_shortcut(name: str, steps: list[Step]) -> dict:
+    """Save a move as a button the user can click while playing the game that is running now. Presses nothing.
+
+    Try the steps with ps5_play first. Saving under an existing name replaces it, so check ps5_shortcuts.
+
+    Args:
+        name: What the button says, 1 to 24 characters, for example "Rifle".
+        steps: Controller states in order, as in ps5_play, up to 30 seconds. An empty list removes the shortcut.
+    """
+    return _json("POST", "/api/shortcuts", json={
+        "name": name, "steps": [s.model_dump(exclude_none=True) for s in steps]})
 
 
 @mcp.tool(annotations=NAVIGATE)

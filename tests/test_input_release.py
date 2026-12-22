@@ -6,6 +6,7 @@ import asyncio
 import importlib.util
 import json
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -49,6 +50,9 @@ class Socket:
             await asyncio.wait_for(self.task, 2)
 
 
+HOME = tempfile.TemporaryDirectory()
+
+
 def load_server():
     # Isolate optional transport/decoder imports. Never read local credentials.
     spec = importlib.util.spec_from_file_location("input_server", Path(__file__).parents[1] / "server.py")
@@ -60,9 +64,10 @@ def load_server():
         "ps5native": SimpleNamespace(NativeSession=object, register=None),
         "psn": SimpleNamespace(PSN=object, PSNError=RuntimeError),
         "ddp": SimpleNamespace(),
-        "store": SimpleNamespace(load=dict, console=lambda data, mac: None),
+        "store": SimpleNamespace(load=dict, console=lambda data, mac: None, HOME=Path(HOME.name)),
     }
     with patch.dict(sys.modules, deps), patch.object(Path, "exists", return_value=False):
+        sys.modules.pop("shortcuts", None)  # Import it again, so it saves in the temporary folder.
         spec.loader.exec_module(module)
     return module
 

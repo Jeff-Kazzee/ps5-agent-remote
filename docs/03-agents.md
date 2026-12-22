@@ -70,6 +70,8 @@ up as `mcp__ps5__*`.
 | `ps5_assist` | Request Terraria and report each verified picture after the player starts | no | yes | no | yes |
 | `ps5_press` | Press buttons in order, then return a screenshot | no | yes | no | yes |
 | `ps5_type` | Type into the PS5 keyboard (a text field must be selected first) | no | yes | no | yes |
+| `ps5_shortcuts` | List the one-click moves saved for the running game | yes | no | yes | no |
+| `ps5_save_shortcut` | Save a move as a button on the page, or remove one. Presses nothing | no | yes | yes | no |
 | `ps5_home` | Go to the Home screen | no | no | yes | no |
 | `ps5_power` | Wake the PS5 or put it in rest mode | no | yes | yes | no |
 | `psn_library` | Search your owned and played games | yes | no | yes | yes |
@@ -105,6 +107,7 @@ for a hard stop on purchases.
 - "Do I own Elden Ring? If yes, start the download."
 - "Is there anything good on sale under $20 in the PlayStation Store?"
 - "Put the PS5 in rest mode."
+- "Turn on the subtitles in this game for me."
 
 ## How agents see the screen
 
@@ -146,6 +149,23 @@ thinks for long or hands control back.
 What works well: exploring, mining, building, menus, turn-based and slower
 games. Fast reflex combat is still hard, because the agent reacts in
 seconds, not milliseconds.
+
+## Shortcuts
+
+An agent needs seconds to look and think, which is too slow for swapping a
+weapon in a fight. So have it prepare the move beforehand. In the game, ask:
+
+- "Work out how to take my rifle from the weapon wheel, and save it as a
+  shortcut called Rifle."
+
+The agent tries the move with `ps5_play`, checks the picture, and saves it with
+`ps5_save_shortcut`. A **Rifle** button then appears under the picture for that
+game. See [Using the remote](04-using-the-remote.md#shortcuts).
+
+The agent is told never to save a move that could buy or delete something, send
+a message or confirm a dialog. The server cannot check that, because it does not
+know what a button does in each game. It does check that the same game is
+running. Each game can have 12 shortcuts of up to 30 seconds.
 
 ## Several agents at once
 

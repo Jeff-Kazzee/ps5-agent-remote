@@ -50,7 +50,7 @@ Pass means:
   `mcp_server.py` calls exists in `server.py`'s route table, because the unit
   tests fake the server with their own routes. Then it starts `python mcp_server.py` with
   `PS5_REMOTE_URL=http://127.0.0.1:1`, sends `initialize`,
-  `notifications/initialized` and `tools/list`, checks the 9 tool names and
+  `notifications/initialized` and `tools/list`, checks the tool names and
   that each tool sends all four hints as booleans, then calls `ps5_look` and
   expects `isError: true` with text that names `start.cmd`.
 
@@ -73,7 +73,7 @@ needs this list. Hand it to Jeff with the `manual-acceptance` skill.
 2. On the page: the live view shows the PS5 screen, a D-pad press moves focus,
    typing into a selected text field reaches the PS5 keyboard, and Home works.
 3. With the server running: `.venv\Scripts\python.exe tools\check_mcp.py`
-   lists 10 tools, `ps5_look` returns `['image', 'text']`, and `psn_library`
+   lists 12 tools, `ps5_look` returns `['image', 'text']`, and `psn_library`
    returns games.
 4. With the server stopped: `.venv\Scripts\python.exe tools\test_native.py`
    prints `connected: True` and writes `native\build\shot1.jpg` and
@@ -88,6 +88,11 @@ needs this list. Hand it to Jeff with the `manual-acceptance` skill.
    open `/api/debug` in the browser and call `/api/action/disconnect` and
    `/api/action/connect` as `docs/06-http-api.md` shows. Each answers without
    an error.
+
+8. In a game, ask an agent to work out a move that holds a button and pushes a
+   stick, such as picking from a weapon wheel, and save it as a shortcut. Click
+   its button under the picture: the move runs. Click it and at once press
+   another button: the move stops and nothing stays held. Then remove it.
 
 Jeff replies pass or fail per step. A step he skips stays unverified in the
 receipt.

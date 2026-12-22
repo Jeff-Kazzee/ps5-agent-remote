@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 
 TOOLS = {"ps5_assist", "ps5_look", "ps5_play", "ps5_press", "ps5_type", "ps5_home", "ps5_power",
+         "ps5_shortcuts", "ps5_save_shortcut",
          "psn_now_playing", "psn_library", "psn_store_search"}
 HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
 TIMEOUT_S = 30

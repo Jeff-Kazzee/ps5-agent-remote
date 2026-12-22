@@ -23,6 +23,7 @@ import ddp
 import store
 from ps5native import NativeSession, register
 from psn import PSN, PSNError
+from shortcuts import VALID_BUTTONS, Shortcuts, check_steps
 
 ROOT = Path(__file__).parent
 
@@ -47,12 +48,7 @@ IDLE_DISCONNECT_S = int(os.environ.get("IDLE_DISCONNECT_S", "900"))
 RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
-MAX_PLAY_MS = 30000
 MAX_FRAME_AGE_S = 2.0
-VALID_BUTTONS = {
-    "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
-    "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
-}
 
 log = logging.getLogger("ps5remote")
 psn = PSN()
@@ -83,6 +79,13 @@ async def notify_reset(sock, seq):
         await sock.send_json({"type": "input_reset", "seq": seq})
     except (ConnectionError, RuntimeError):
         pass  # A closing socket cannot acknowledge a reset.
+
+
+async def notify_shortcut(sock, name, result):
+    try:
+        await sock.send_json({"type": "shortcut", "name": name, "ok": result["ok"], "error": result.get("error", "")})
+    except (ConnectionError, RuntimeError):
+        pass  # The page has gone.
 
 
 class Viewer:
@@ -124,6 +127,7 @@ class Remote:
         self.input_epoch = 0
         self.browser_seqs = {}
         self.assist = Assist(self)
+        self.shortcuts = Shortcuts()
         self.manual_only = False
         self.manual_keys = {}
         self.browser_releases = {}
@@ -158,6 +162,9 @@ class Remote:
         # Snapshot before awaiting the HTTP body. A tab may release while idle.
         return self.input_epoch, self.browser_releases.get(self.from_browser(req), 0)
 
+    def title_id(self) -> str:
+        return self.status.get("running-app-titleid") or ""
+
     def snapshot(self) -> dict:
         st = self.status
         data = store.load()
@@ -171,7 +178,8 @@ class Remote:
             "firmware": st.get("system-version"),
             "power": "on" if on else ("standby" if st else "unknown"),
             "app": st.get("running-app-name") or "",
-            "title_id": st.get("running-app-titleid") or "",
+            "title_id": self.title_id(),
+            "shortcuts": list(self.shortcuts.of(self.title_id())),
             "signed_in": (data.get("account") or {}).get("online_id"),
             "linked": bool(store.console(data, self.mac())),
             "connected": self.connected(),
@@ -573,6 +581,22 @@ class Remote:
         self.note(source, "play " + " | ".join(summary)[:180])
         return {"ok": True, "frames": frames}
 
+    async def run_shortcut(self, run, name: str, steps: list[dict]) -> None:
+        """Play a saved move for the page that asked, then tell it how that went."""
+        result = {"ok": False, "error": "Stopped."}
+        try:
+            self.note("ui", f"shortcut {name}")
+            result = await self.execute(run, self.play, steps, 0, 320, False, "ui")
+        except Exception:
+            log.exception("Shortcut failed")
+            result["error"] = "The shortcut failed."
+            if self.inputs is run:
+                self.release_all()
+        finally:
+            if self.inputs is run:
+                self.inputs = None
+            asyncio.create_task(notify_shortcut(run.owner, name, result))
+
     async def type_text(self, run, text: str, submit: bool, source: str) -> dict:
         s = self.controller(run)
         was_open = s.keyboard_open
@@ -741,15 +765,10 @@ async def play(req):
     """
     epoch = remote.request_epoch(req)
     b = await body_of(req)
-    steps = b.get("steps") or []
-    if not isinstance(steps, list) or not steps:
-        return web.json_response({"ok": False, "error": "steps must be a non-empty list"}, status=400)
-    bad = sorted({h.upper() for st in steps for h in st.get("hold", [])} - VALID_BUTTONS)
-    if bad:
-        return web.json_response({"ok": False, "error": f"Unknown buttons {bad}. Valid: {sorted(VALID_BUTTONS)}"}, status=400)
-    total = sum(int(st.get("ms", 100)) for st in steps)
-    if total > MAX_PLAY_MS:
-        return web.json_response({"ok": False, "error": f"Sequence is {total} ms; the limit is {MAX_PLAY_MS}."}, status=400)
+    try:
+        steps = check_steps(b.get("steps"))
+    except ValueError as err:
+        return web.json_response({"ok": False, "error": str(err)}, status=400)
     every = max(0, int(b.get("frame_every_ms", 0)))
     if every:
         every = max(150, every)
@@ -760,6 +779,20 @@ async def play(req):
         return web.json_response(res, status=503)
     return web.json_response({"ok": True, "frames": [
         {"t": t, "jpeg_b64": base64.b64encode(j).decode()} for t, j in res["frames"]]})
+
+
+async def shortcuts(req):
+    """GET the running game's shortcuts. POST {"name", "steps"} saves one, and empty steps remove it."""
+    title_id, game = remote.title_id(), remote.status.get("running-app-name") or ""
+    if req.method == "POST":
+        b = await body_of(req)
+        name, steps = b.get("name", ""), b.get("steps")
+        try:
+            remote.shortcuts.save(title_id, game, name, steps)
+        except (ValueError, OSError) as err:
+            return web.json_response({"ok": False, "error": str(err)}, status=400)
+        remote.note(source_of(req), f"{'save' if steps else 'remove'} shortcut {name}")
+    return web.json_response({"ok": True, "game": game, "shortcuts": remote.shortcuts.of(title_id)})
 
 
 async def text(req):
@@ -840,6 +873,24 @@ async def psn_store(req):
     return await psn_call(psn.store_search, q, limit)
 
 
+def start_shortcut(sock, name, seq):
+    """The player's own click, so it takes over like any other press."""
+    steps = remote.shortcuts.of(remote.title_id()).get(name)
+    if steps is None:
+        asyncio.create_task(notify_shortcut(sock, name, {"ok": False, "error": "That shortcut is not for this game."}))
+        return
+    if remote.assist.phase == "waiting":
+        remote.assist.stop("You took manual control.")
+    remote.retire_lost_session()
+    if remote.inputs:
+        remote.release_all()
+    run = remote.inputs = InputRun(sock)
+    run.http = True  # One whole move. The player's next press replaces it instead of joining in.
+    run.seq = seq
+    remote.input_epoch += 1
+    run.submit(remote.run_shortcut(run, name, steps))
+
+
 def manual_input(sock, data):
     """Claim before scheduling. Even a task that hasn't started can be revoked."""
     if not isinstance(data, dict):
@@ -855,6 +906,9 @@ def manual_input(sock, data):
         return
     if kind == "release_all":
         remote.release_all(sock)
+        return
+    if kind == "shortcut":
+        start_shortcut(sock, str(data.get("name", "")), data.get("seq"))
         return
     if kind == "button":
         btn = str(data["button"]).upper()
@@ -1002,6 +1056,8 @@ def main() -> None:
         web.post("/api/press", press),
         web.post("/api/text", text),
         web.post("/api/play", play),
+        web.get("/api/shortcuts", shortcuts),
+        web.post("/api/shortcuts", shortcuts),
         web.post("/api/action/{name}", action),
         web.get("/api/psn/status", psn_status),
         web.post("/api/psn/npsso", psn_npsso),
