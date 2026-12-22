@@ -600,15 +600,19 @@ test('Disconnect clears the original video and ignores late pictures', async t =
 for (const side of ['left', 'right']) {
   test(side + ' layout keeps both sticks and every button beside the picture', async t => {
     const page = await remote(t);
-    await page.setViewportSize({width: 1366, height: 1000});
+    await page.setViewportSize({width: 1540, height: 788});  // Chrome on a 1920x1080 laptop at 125%.
     const names = await page.locator('#standard [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
     await page.locator('[data-layout="' + side + '"]').click();
     const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
     assert.deepEqual(shown, names);
+    await page.locator('#holdMode').check();
+    await page.evaluate(() => scrollTo(0, 0));
+    for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
+      const box = await control.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 788, await control.evaluate(el => el.outerHTML));
+    }
     for (const which of ['left', 'right']) {
       const stick = page.locator('#compact [data-stick="' + which + '"]');
-      const box = await stick.boundingBox();
-      assert.ok(box.y > 0 && box.y + box.height < 1000);
       await stick.hover({position: {x: 95, y: 60}});
       await page.mouse.down();
       await page.mouse.up();
@@ -620,3 +624,21 @@ for (const side of ['left', 'right']) {
     assert.equal(await page.locator('#standard [data-stick]:visible').count(), 2);
   });
 }
+
+test('a quick stick drag always sends where the mouse stopped', async t => {
+  const page = await remote(t);
+  const pad = page.locator('[data-stick="right"]');
+  await pad.hover({position: {x: 60, y: 60}});
+  await page.mouse.down();
+  await pad.evaluate(el => {
+    const {x, y} = el.getBoundingClientRect();
+    for (const dx of [80, 100, 119]) el.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: x + dx, clientY: y + 60}));
+  });
+  await page.waitForTimeout(100);
+  const frames = await sent(page);
+  assert.deepEqual(frames.map(f => f.phase), ['start', 'move']);
+  assert.ok(frames[1].x > .95);
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  assert.equal((await sent(page)).at(-1).phase, 'end');  // Nothing late moves it again.
+});
