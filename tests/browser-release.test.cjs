@@ -668,7 +668,7 @@ test('one mouse walks and turns at once on the picture', async t => {
   await point(0.5, 0.2);
   const [gentle] = await sent(page);
   assert.equal(gentle.phase, 'start');
-  assert.ok(gentle.stick === 'right' && gentle.x > 0.15 && gentle.x < 0.6 && gentle.y === 0);
+  assert.ok(gentle.stick === 'right' && gentle.x > 0.3 && gentle.x < 0.6 && gentle.y === 0);
   await point(0.97, 0);
   const fast = (await sent(page)).at(-1);
   assert.deepEqual([fast.phase, fast.x, fast.y], ['move', 1, 0]);

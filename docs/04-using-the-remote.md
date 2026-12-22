@@ -92,7 +92,8 @@ and steering does nothing during Assist. Only the on or off choice is saved.
 
 It works with any game that moves with the left stick and looks with the right
 stick. If turning feels too fast or slow, change the camera sensitivity in the
-game. No game has been tested with it on a real PS5 yet.
+game. In a short test of Grand Theft Auto VI on a real PS5, walking and turning
+worked together. No other game has been tested with it on a real PS5.
 
 Suggested settings to try in Grand Theft Auto VI, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):

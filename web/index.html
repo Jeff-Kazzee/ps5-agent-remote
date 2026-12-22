@@ -643,11 +643,11 @@ function showSteering() {
 // Pointing must never take over from Assist, or act on a picture nobody can see.
 const canSteer = () => $("steer").checked && canSend() && pictureShown() &&
   !["waiting", "active"].includes(assistView?.phase);
-// v runs from -1 to 1 across the picture. Past the center box, start at 0.15,
-// because games ignore a barely tilted stick.
+// v runs from -1 to 1 across the picture. Past the center box, start at 0.3,
+// because games ignore a barely tilted stick. GTA VI ignored tilts below about 0.35.
 function steerAxis(v, rest) {
   const t = Math.min(1, (Math.abs(v) - rest) / (0.95 - rest));
-  return t > 0 ? Math.sign(v) * (0.15 + 0.85 * t * t) : 0;
+  return t > 0 ? Math.sign(v) * (0.3 + 0.7 * t * t) : 0;
 }
 function stopLooking() {
   cancelAnimationFrame(lookFrame);
@@ -666,6 +666,7 @@ function stopSteering() {
   if (movement) setMovement(null);
   showHolds();
 }
+let pressX, pressY;  // Where the press began, to tell a tap from a drag.
 let lookX, lookY;  // The newest pointer position. Each screen refresh sends at most one.
 function look(e) {
   lookX = e.clientX;
@@ -697,14 +698,25 @@ $("screenbox").addEventListener("pointerdown", e => {
   if (!canSteer() || e.button !== 0) return;
   pendingHold = $("screenbox");
   lookArmed = true;
+  pressX = e.clientX;
+  pressY = e.clientY;
 });
-$("screenbox").addEventListener("click", e => {
+function toggleWalking() {
   if (pendingHold !== $("screenbox")) return;
   pendingHold = null;
   if (!canSteer() || draggingLeft) return;
   setMovement(movement ? null : "Up");
   showHolds();
-  look(e);  // Does nothing after a tap on a touchscreen, where no pointer remains.
+}
+// Browsers can skip the click for a tap that soon follows a drag, so read taps here.
+$("screenbox").addEventListener("pointerup", e => {
+  if (e.pointerType !== "touch") return;
+  if (Math.hypot(e.clientX - pressX, e.clientY - pressY) <= 15) toggleWalking();
+  else if (pendingHold === $("screenbox")) pendingHold = null;  // A drag only turns.
+});
+$("screenbox").addEventListener("click", e => {
+  toggleWalking();
+  look(e);
 });
 $("steer").addEventListener("change", () => {
   releaseLocalInputs();
