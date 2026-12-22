@@ -64,69 +64,57 @@ Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
-aim or timed combinations. To move and look together, see
-[Steer on picture](#steer-on-picture) or [Mouse look](#mouse-look). Game compatibility
+aim, simultaneous stick control or timed combinations. Game compatibility
 has not been verified on hardware.
 
-## Steer on picture
+## Mouse play
 
-Walk and turn the camera at the same time with one mouse. Turn on
-**Live view**, then **Steer on picture** below it.
+Walk, look around and drive with one mouse and one hand. No button has to be
+held down. Turn on **Live view**, then **Mouse play** below it, and click the
+picture. The pointer disappears and the picture shows what the mouse does:
 
-- **Walk:** click the picture. Click again to stop. This pushes the left
-  stick forward, so in most 3D games you walk where the camera looks.
-- **Turn:** point away from the box in the center. The camera turns faster
-  the further out you point. Point inside the box to go straight.
-- **Press a button:** move off the picture. The camera stops turning and you
-  keep walking.
-- **Look around while standing still:** click twice, then point.
-- **Stop everything:** press **Esc** or **Release all**.
+- **LOOK:** move the mouse to turn the camera. It rests when the mouse rests.
+- **WALK:** left-click, then push the mouse the way you want to go: forward,
+  back or sideways. Push further to go faster. The camera turns toward the way
+  you walk. Left-click again to stop at once and look around.
+- **DRIVE:** left and right steer. Push forward for gas, and pull back to
+  brake and then reverse. Left-click straightens the wheel, lets go of the gas
+  and brakes for a moment.
 
-The camera follows the mouse only after you click the picture. It stops
-following on **Esc**, or when you move off the picture while standing still.
-On a touchscreen, tap to walk or stop, and drag to turn.
+A small stick on the picture shows where the mouse is pushing. It stays where
+you leave it, so your hand can rest while you walk or drive.
 
-The camera also turns while the pointer crosses the picture on its way to a
-button. Walking stops if the picture is lost or an Assist request arrives,
-and steering does nothing during Assist. Only the on or off choice is saved.
+**To press a button,** right-click. Everything lets go and the pointer comes
+back, with common buttons on the picture. Click the picture to play again.
 
-It works with any game that moves with the left stick and looks with the right
-stick. If turning feels too fast or slow, change the camera sensitivity in the
-game. In a short test of Grand Theft Auto VI on a real PS5, walking and turning
-worked together. No other game has been tested with it on a real PS5.
+**To get in a car,** right-click, click **△**, then click **Driving**. To get
+out, do the same again. The page cannot see whether you are in a car, so check
+the word at the top of the picture.
 
-Suggested settings to try in Grand Theft Auto VI, from
+**Esc** stops everything. The browser may ignore the next click for about a
+second after that. Losing the picture or an Assist request also stops you.
+
+- **Look speed:** raise it to turn further with less hand movement.
+- **Turn while walking:** lower it if the camera swings too much, or set it to
+  zero if the game turns the camera well enough by itself.
+
+You cannot walk one way while looking another, and there is no aiming mode yet.
+Aim and shoot with the buttons. It needs a mouse, not a touchscreen.
+
+Its speeds were measured in Grand Theft Auto VI, so other games may feel faster
+or slower. Mouse play itself has not been tried on a real PS5 yet.
+
+Suggested settings in Grand Theft Auto VI, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
 
 | Setting | Choose | Why |
 |---|---|---|
-| Movement Speed | Run | Run without clicking the stick |
+| Movement Speed | Jog | Move quickly without clicking the stick |
 | Aiming | Press | Aim without holding L2 |
+| Interact | Press | Interact without holding L2 |
 | Targeting | Lock-On | Less precise aiming |
 
-## Mouse look
-
-Move the mouse to turn the camera, as in a PC game. Turn on **Live view**,
-then **Mouse look** below it. It replaces Steer on picture while it is on.
-
-- **Look:** click the picture once. The pointer disappears and the mouse
-  turns the camera. When the mouse rests, the camera rests.
-- **Walk:** left-click to walk forward, and again to stop. No button has to be
-  held down.
-- **Walk another way:** click an arrow on the picture. That also starts
-  looking.
-- **Press a button:** right-click to get the pointer back. You keep walking.
-  Click the picture to look again.
-- **Stop everything:** press **Esc**. The browser may ignore the next click
-  for about a second after that.
-
-Raise **Look speed** to turn further with less hand movement. A controller
-stick limits how fast the camera can turn, so after a quick flick it can take
-a moment to catch up. If your hand tires from repeated movement, try Steer on
-picture, which can hold a turn while the mouse rests.
-
-Looking needs a mouse. On a touchscreen only the arrows work. Mouse look has
-not been tried on a real PS5 yet.
+For a long drive, set a point on the map and use the game's Auto Drive.
 
 ## Assist Mode
 

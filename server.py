@@ -419,9 +419,9 @@ class Remote:
             if self.inputs is run and not run.assist_id:
                 self.inputs = None
 
-    async def button(self, run, name: str, action: str = "tap", hold_ms: int = 100):
+    async def button(self, run, name: str, action: str = "tap", hold_ms: int = 100, force: float = 1):
         down = action != "release"
-        self.controller(run).button(name, down)
+        self.controller(run).button(name, down, force)
         run.taps.pop(name, None)
         if down:
             run.held.add(name)
@@ -859,10 +859,11 @@ def manual_input(sock, data):
     if kind == "button":
         btn = str(data["button"]).upper()
         act = data.get("action", "tap")
-        if btn not in VALID_BUTTONS or act not in ("tap", "press", "release"):
+        force = float(data.get("force", 1))
+        if btn not in VALID_BUTTONS or act not in ("tap", "press", "adjust", "release") or not 0 <= force <= 1:
             return
-        operation, args = remote.button, (btn, act)
-        releasing = act == "release"
+        operation, args = remote.button, (btn, act, 100, force)
+        releasing = act in ("adjust", "release")  # Easing a held trigger cannot retake control either.
     elif kind == "stick":
         which = data.get("stick")
         x, y = float(data["x"]), float(data["y"])

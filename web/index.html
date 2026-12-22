@@ -72,30 +72,31 @@
   .top { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
   @media (max-width: 980px) { .top { grid-template-columns: 1fr; } }
   .screen { aspect-ratio: 16/9; width: 100%; border-radius: 12px; background: #05070b center/contain no-repeat;
-            display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden;
-            position: relative; }
+            display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden; }
   .screen img, .screen canvas { width: 100%; height: 100%; object-fit: contain; }
-  /* The box marks where the pointer goes straight. Its size matches steerAxis() below. */
-  .screen.steer { cursor: crosshair; touch-action: none; }
-  .screen.steer:has(#screenmsg.hidden)::after {
-    content: ""; position: absolute; width: 16%; height: 32%; pointer-events: none;
-    border: 2px solid var(--rest, #ffffff73); border-radius: 12px; box-shadow: 0 0 0 1px #0007;
-  }
-  .screen.walking { --rest: var(--ok); }
-  #steerHint, #lookHelp { flex-basis: 100%; color: var(--dim); font-size: 13px; }
-  #lookHelp { display: flex; gap: 4px 14px; flex-wrap: wrap; }
-  #lookHelp label { display: flex; gap: 6px; align-items: center; color: var(--text); }
-  #lookHelp input { width: 80px; height: 20px; padding: 0; }
-  .screen.mouselook { cursor: crosshair; }
+  /* Mouse play draws its stick, its mode and a few buttons over the picture. */
+  .screen { position: relative; }
+  .screen.mouseplay { cursor: crosshair; }
   .screen.captured { border-color: var(--ok); }
-  #walkPad { display: none; }
-  .screen.mouselook:has(#screenmsg.hidden) #walkPad {
-    display: grid; grid-template-columns: repeat(3, 48px); gap: 4px; position: absolute; right: 10px; bottom: 10px;
+  #playMode, #playStick, #playPad { display: none; }
+  .screen.mouseplay:has(#screenmsg.hidden) #playMode {
+    display: block; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none;
+    padding: 4px 14px; border-radius: 10px; background: #10172bb3; color: var(--text); font-size: 18px; white-space: nowrap;
   }
-  #walkPad button { height: 48px; padding: 0; font-size: 20px; background: #10172bb3; border-color: #ffffff73; }
-  #walkPad button:first-child { grid-column: 2; }
-  #walkPad button:nth-child(2) { grid-column: 1; }
-  #walkPad [aria-pressed="true"] { background: #a6caff; color: #10172b; }
+  .screen.captured #playStick {
+    display: block; position: absolute; bottom: 10px; left: 50%; width: 84px; height: 84px; margin-left: -42px;
+    pointer-events: none; border: 2px solid #ffffff73; border-radius: 50%; background: #10172b80;
+  }
+  #playStick i { position: absolute; left: 30px; top: 30px; width: 20px; height: 20px; border-radius: 50%; background: #a6caff; }
+  .screen.mouseplay:not(.captured):has(#screenmsg.hidden) #playPad {
+    display: flex; gap: 6px; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+  }
+  #playPad { width: max-content; }
+  #playPad button { min-width: 48px; white-space: nowrap; height: 48px; padding: 0 10px; background: #10172bd9; border-color: #ffffff73; }
+  #playPad [aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
+  #playHelp { flex-basis: 100%; display: flex; gap: 4px 14px; flex-wrap: wrap; color: var(--dim); font-size: 13px; }
+  #playHelp label { display: flex; gap: 6px; align-items: center; color: var(--text); }
+  #playHelp input { width: 80px; height: 20px; padding: 0; }
   .bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
   .bar > input { flex: 1; min-width: 135px; }
   .toggle { display: flex; gap: 6px; align-items: center; min-height: 44px; color: var(--text); }
@@ -194,7 +195,7 @@
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
   #held { overflow-wrap: anywhere; }
   #holdBar { display: none; }
-  main:where(:has(:is(#holdMode, #steer, #mouseLook):checked):not(:has(#assistControl.stop))) #holdBar {
+  main:where(:has(:is(#holdMode, #mousePlay):checked):not(:has(#assistControl.stop))) #holdBar {
     display: flex; align-items: center; gap: 12px; justify-content: space-between;
     position: sticky; top: 0; z-index: 4; padding: 8px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
@@ -202,7 +203,7 @@
   }
   main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
   main:has([data-side="right"]) #holdBar { justify-self: end; }
-  html:has(:is(#holdMode, #steer, #mouseLook):checked) { scroll-padding-top: 106px; }
+  html:has(:is(#holdMode, #mousePlay):checked) { scroll-padding-top: 106px; }
   #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
   #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
   /* Beside the picture, fit everything needed in play on a laptop screen. */
@@ -215,7 +216,7 @@
     main:has([data-side="right"]) .layout { justify-self: start; }
     [data-side] .card { padding: 12px; }
     [data-side] .screen { width: min(100%, max(480px, (100vh - 380px - var(--hint, 0px)) * 16 / 9)); margin: auto; }
-    [data-side] .screen:is(.steer, .mouselook) { --hint: 28px; }  /* Room for the line of help under it. */
+    [data-side] .screen.mouseplay { --hint: 28px; }  /* Room for the line of help under it. */
     #view #holds { margin-top: 4px; grid-template-columns: auto 1fr; align-items: center; }
     #view #holdPanel { display: contents; }
     #view #holdPanel[hidden] { display: none; }
@@ -288,23 +289,24 @@
   <div class="top" id="top">
     <section class="card" id="view">
       <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen" draggable="false"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span>
-        <div id="walkPad" role="group" aria-label="Walk">
-          <button data-walk="Up" aria-label="Walk forward">▲</button>
-          <button data-walk="Left" aria-label="Walk left">◀</button>
-          <button data-walk="Down" aria-label="Walk back">▼</button>
-          <button data-walk="Right" aria-label="Walk right">▶</button>
+        <strong id="playMode" role="status"></strong>
+        <div id="playStick" aria-hidden="true"><i></i></div>
+        <div id="playPad" role="group" aria-label="Mouse play buttons">
+          <button id="drive" aria-pressed="false">Driving</button>
+          <button data-b="TRIANGLE" aria-label="Triangle">△</button><button data-b="CROSS" aria-label="Cross">✕</button>
+          <button data-b="SQUARE" aria-label="Square">□</button><button data-b="CIRCLE" aria-label="Circle">○</button>
+          <button data-b="R1">R1</button><button data-b="R2">R2</button>
         </div></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
-        <label class="toggle"><input type="checkbox" id="steer" aria-describedby="steerHint"> Steer on picture</label>
-        <label class="toggle"><input type="checkbox" id="mouseLook" aria-describedby="lookHint"> Mouse look</label>
+        <label class="toggle"><input type="checkbox" id="mousePlay" aria-describedby="playHint"> Mouse play</label>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
-        <span id="steerHint" hidden>Click the picture to walk, and click again to stop. Point outside the center box to turn. Click twice to only look around. Esc stops everything.</span>
-        <div id="lookHelp" hidden>
+        <div id="playHelp" hidden>
           <label>Look speed <input type="range" id="lookSpeed" min="1" max="10" value="5"></label>
-          <span id="lookHint">Click the picture to look. Left-click walks, right-click frees the mouse, Esc stops all.</span>
+          <label>Turn while walking <input type="range" id="turnHelp" min="0" max="10" value="5"></label>
+          <span id="playHint">Left-click: walk or look. Right-click: free the mouse. Esc: stop.</span>
         </div>
       </div>
     </section>
@@ -429,7 +431,7 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
-  if (view.phase === "waiting") stopSteering();  // The picture stops answering, so nothing may stay pushed.
+  if (view.phase === "waiting") stopPlaying();  // The picture stops answering, so nothing may stay pushed.
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
@@ -505,33 +507,23 @@ function send(o) {
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
 let movement = null, pendingHold = null, draggingLeft = false;
-let looking = false, lookArmed = false, pointerOver = false, lookFrame = 0;
-let mouseWanted = false;  // Mouse look has the mouse, or has asked the browser for it.
+let mouseWanted = false;  // Mouse play has the mouse, or has asked the browser for it.
 function btn(button, action) {
   if (!heldButtons.has(button)) send({ type: "button", button, action });
 }
 function showHolds() {
-  if (!movement && !pointerOver) lookArmed = false;
   const names = movement ? ["Move " + movement] : [];
-  $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
-  $("screenbox").classList.toggle("walking", Boolean(movement));
+  if (mouseWanted) names.push("Mouse play");
+  $("holdBar").classList.toggle("active", Boolean(names.length || heldButtons.size));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
-  for (const el of $("walkPad").children) el.setAttribute("aria-pressed", String(el.dataset.walk === movement));
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
   }
 }
-const moves = {Up: [0,-1], Down: [0,1], Left: [-1,0], Right: [1,0]};
-function setMovement(name) {
-  movement = name;
-  const [x, y] = name ? moves[name] : [0, 0];
-  send({type: "stick", stick: "left", phase: name ? "start" : "end", x, y});
-}
-function holdControl(group, name) {
-  const moving = name in moves;
+function holdControl(group, name, axes) {
   const el = document.createElement("button");
   el.dataset.hold = name;
-  el.textContent = (moving ? "Move " : "Hold ") + name;
+  el.textContent = (axes ? "Move " : "Hold ") + name;
   el.addEventListener("pointerdown", e => {
     pendingHold = canSend() && e.button === 0 ? el : null;
   });
@@ -540,9 +532,11 @@ function holdControl(group, name) {
     if (e.detail && pendingHold !== el) return;
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
-    if (moving) {
+    if (axes) {
       if (draggingLeft) return;
-      setMovement(movement === name ? null : name);
+      movement = movement === name ? null : name;
+      const [x, y] = movement ? axes : [0, 0];
+      send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
     } else {
       const down = !heldButtons.delete(name);
       if (down) heldButtons.add(name);
@@ -552,7 +546,9 @@ function holdControl(group, name) {
   });
   $(group).append(el);
 }
-for (const name in moves) holdControl("moves", name);
+for (const [name, axes] of Object.entries({Up: [0,-1], Down: [0,1], Left: [-1,0], Right: [1,0]})) {
+  holdControl("moves", name, axes);
+}
 for (const name of ["L1", "R1", "L2", "R2"]) holdControl("shoulders", name);
 showHolds();
 $("holdMode").addEventListener("change", () => {
@@ -574,9 +570,7 @@ function clearLocalInputs() {
   pendingHold = null;
   heldButtons.clear();
   movement = null;
-  stopLooking();
-  freeMouse();
-  lookArmed = false;
+  forgetPlay();
   showHolds();
   activePointers.clear();
   pressedKeys.clear();
@@ -631,7 +625,7 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.isComposing && (movement || lookArmed || mouseWanted || heldButtons.size)) {
+  if (e.key === "Escape" && !e.isComposing && (movement || mouseWanted || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
   }
@@ -660,178 +654,193 @@ document.addEventListener("keyup", (e) => {
   releaseKey(e.code || e.key);
 });
 
-// Steer on picture. One mouse drives both sticks: a click starts or stops walking,
-// and the pointer's place on the picture turns the camera, faster further out.
-// A stick sets turning speed, so a resting pointer can hold a turn.
-function showSteering() {
-  $("screenbox").classList.toggle("steer", $("steer").checked);
-  $("steerHint").hidden = !$("steer").checked;
-  $("screenbox").classList.toggle("mouselook", $("mouseLook").checked);
-  $("lookHelp").hidden = !$("mouseLook").checked;
-}
-// Pointing must never take over from Assist, or act on a picture nobody can see.
-const canPoint = () => canSend() && pictureShown() && !["waiting", "active"].includes(assistView?.phase);
-const canSteer = () => $("steer").checked && canPoint();
-const canMouseLook = () => $("mouseLook").checked && canPoint();
-// v runs from -1 to 1 across the picture. Past the center box, start at 0.3,
-// because games ignore a barely tilted stick. GTA VI ignored tilts below about 0.35.
-function steerAxis(v, rest) {
-  const t = Math.min(1, (Math.abs(v) - rest) / (0.95 - rest));
-  return t > 0 ? Math.sign(v) * (0.3 + 0.7 * t * t) : 0;
-}
-function stopLooking() {
-  cancelAnimationFrame(lookFrame);
-  lookFrame = 0;
-  looking = false;
-}
-function endLooking() {
-  const wasLooking = looking;
-  stopLooking();
-  if (wasLooking) send({type: "stick", stick: "right", phase: "end", x: 0, y: 0});
-}
-function stopSteering() {
-  if (!$("steer").checked && !$("mouseLook").checked) return;
-  lookArmed = false;
-  endLooking();
-  freeMouse();
-  if (movement) setMovement(null);
-  showHolds();
-}
-let pressX, pressY;  // Where the press began, to tell a tap from a drag.
-let lookX, lookY;  // The newest pointer position. Each screen refresh sends at most one.
-function look(e) {
-  lookX = e.clientX;
-  lookY = e.clientY;
-  if (!lookArmed || !pointerOver || lookFrame || !canSteer()) return;
-  lookFrame = requestAnimationFrame(() => {
-    lookFrame = 0;
-    if (!canSteer()) return;
-    const r = $("screenbox").getBoundingClientRect();
-    let x = steerAxis((lookX - r.left) / r.width * 2 - 1, 0.16);
-    let y = steerAxis((lookY - r.top) / r.height * 2 - 1, 0.32);
-    const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
-    if (!x && !y) return endLooking();
-    send({type: "stick", stick: "right", phase: looking ? "move" : "start", x, y});
-    looking = true;
-  });
-}
-// Only a press starts the camera following the pointer. Otherwise a mouse just crossing
-// the picture would take over from an agent. Standing still with the pointer away ends it.
-$("screenbox").addEventListener("pointerenter", () => { pointerOver = true; });
-$("screenbox").addEventListener("pointermove", look);
-$("screenbox").addEventListener("pointerleave", () => {
-  pointerOver = false;
-  showHolds();
-  endLooking();
-});
-$("screenbox").addEventListener("pointercancel", () => { pendingHold = null; endLooking(); });
-$("screenbox").addEventListener("pointerdown", e => {
-  if (!canSteer() || e.button !== 0) return;
-  pendingHold = $("screenbox");
-  lookArmed = true;
-  pressX = e.clientX;
-  pressY = e.clientY;
-});
-function toggleWalking() {
-  if (pendingHold !== $("screenbox")) return;
-  pendingHold = null;
-  if (!canSteer() || draggingLeft) return;
-  setMovement(movement ? null : "Up");
-  showHolds();
-}
-// Browsers can skip the click for a tap that soon follows a drag, so read taps here.
-$("screenbox").addEventListener("pointerup", e => {
-  if (e.pointerType !== "touch") return;
-  if (Math.hypot(e.clientX - pressX, e.clientY - pressY) <= 15) toggleWalking();
-  else if (pendingHold === $("screenbox")) pendingHold = null;  // A drag only turns.
-});
-$("screenbox").addEventListener("click", e => {
-  toggleWalking();
-  look(e);
-});
-// Mouse look. Moving the mouse turns the camera, and the camera rests when the mouse does.
-// The browser hides the pointer and keeps it on the picture, so the mouse never runs out of room.
-// A stick can only turn so fast, so distance the camera still has to cover waits in owedX and owedY.
-let owedX = 0, owedY = 0, turnedAt = 0;
+// Mouse play: a whole controller from one mouse. The browser hides the pointer, so the hand
+// never runs out of room. Each click swaps what the mouse does:
+//   Look: moving the mouse turns the camera, and it rests when the mouse does.
+//   Walk: the mouse is the left stick, centered where the hand was at the click. The camera
+//         turns toward the way he walks, because one mouse cannot move both sticks.
+//   Drive: left and right steer, forward is gas, back is brake and reverse.
+// The Mouse play setup for GTA 6. Only these numbers and names know the game, so another game needs only
+// another set. Distances are mouse pixels from the center. The rest are pushes from 0 to 1.
+const setup = {
+  dead: 12, walkFull: 70, steerFull: 120, pedalFull: 70,
+  walkFrom: 0.4, steerFrom: 0.2, steerCurve: 1.5, pedalFrom: 0.3,
+  gas: "R2", brake: "L2", stopBrakeMs: 800,
+  // Camera speeds in degrees a second, and the right stick push that gave each on a real PS5. Games
+  // ignore small pushes and speed up sharply near the end, so a plain scale feels dead, then wild.
+  camera: [[1, .36], [2, .41], [6, .48], [10, .55], [19, .62], [58, .8], [170, 1]],
+};
+let walking = false, driving = false, brakeUntil = 0, playFrame = 0, playedAt = 0;
+let handX = 0, handY = 0;  // Where the hand is from the stick's center.
+let owedX = 0, owedY = 0;  // Degrees the camera still has to turn. A stick can only turn so fast.
+let pushed = {};           // What Mouse play is holding: each stick and trigger, as last sent.
 const mouseHeld = () => document.pointerLockElement === $("screenbox");
+const canPlay = () => $("mousePlay").checked && canSend() && pictureShown() &&
+  !["waiting", "active"].includes(assistView?.phase);
+function cameraTilt(speed) {
+  const points = setup.camera;
+  if (speed < points[0][0]) return 0;
+  const i = points.findIndex(([s]) => s >= speed);
+  if (i < 0) return 1;
+  if (!i) return points[0][1];
+  const [s0, t0] = points[i - 1], [s1, t1] = points[i];
+  return t0 + (t1 - t0) * (speed - s0) / (s1 - s0);
+}
+const past = (v, full) => Math.min(1, Math.max(0, (Math.abs(v) - setup.dead) / (full - setup.dead)));
+const ease = (from, share) => from + (1 - from) * share;
+function pushStick(stick, x, y) {
+  const now = x || y ? x.toFixed(2) + "," + y.toFixed(2) : undefined;
+  if (now === pushed[stick]) return;
+  send({type: "stick", stick, phase: !now ? "end" : pushed[stick] ? "move" : "start", x, y});
+  pushed[stick] = now;
+}
+function pushTrigger(button, force) {
+  const now = force ? force.toFixed(2) : undefined;
+  if (now === pushed[button] || heldButtons.has(button)) return;  // Click to hold keeps its own.
+  send(now ? {type: "button", button, action: pushed[button] ? "adjust" : "press", force: +now}
+    : {type: "button", button, action: "release"});
+  pushed[button] = now;
+}
+function centerHand() {
+  handX = handY = owedX = owedY = 0;
+}
+function showPlay() {
+  $("screenbox").classList.toggle("mouseplay", $("mousePlay").checked);
+  $("playHelp").hidden = !$("mousePlay").checked;
+  $("drive").setAttribute("aria-pressed", String(driving));
+  $("playMode").textContent = !mouseHeld() ? "Click the picture to " + (driving ? "drive" : "look")
+    : driving ? "DRIVE" : walking || movement ? "WALK" : "LOOK";
+}
+// Forget without sending, for when everything has been released already.
+function forgetPlay() {
+  pushed = {};
+  mouseWanted = walking = false;
+  brakeUntil = 0;
+  centerHand();
+  if (mouseHeld()) document.exitPointerLock();
+  showPlay();
+}
+function stopPlaying() {
+  if (!mouseWanted) return;
+  for (const stick of ["left", "right"]) pushStick(stick, 0, 0);
+  for (const button of [setup.gas, setup.brake]) pushTrigger(button, 0);
+  forgetPlay();
+  showHolds();
+}
 function takeMouse() {
   mouseWanted = true;
+  showHolds();
   $("screenbox").requestPointerLock()?.catch(() => {});  // pointerlockerror reports it too.
 }
-function freeMouse() {
-  mouseWanted = false;
-  owedX = owedY = 0;
-  if (mouseHeld()) document.exitPointerLock();
-}
-function turn(now) {
-  lookFrame = 0;
-  const owed = Math.hypot(owedX, owedY);
-  if (owed < 2 || !mouseWanted || !canMouseLook()) {
-    owedX = owedY = 0;
-    endLooking();
-    return;
+function play(now) {
+  playFrame = 0;
+  if (!mouseWanted || !mouseHeld()) return;
+  if (!canPlay()) return stopPlaying();
+  const seconds = Math.min(0.05, (now - playedAt) / 1000);
+  playedAt = now;
+  let left = [0, 0], right = [0, 0], gas = 0, brake = 0;
+  if (driving) {
+    const steer = past(handX, setup.steerFull), pedal = past(handY, setup.pedalFull);
+    if (steer) left = [Math.sign(handX) * ease(setup.steerFrom, steer ** setup.steerCurve), 0];
+    if (pedal && handY < 0) { gas = ease(setup.pedalFrom, pedal); brakeUntil = 0; }
+    if (pedal && handY > 0) brake = ease(setup.pedalFrom, pedal);
+    if (now < brakeUntil) brake = 1;
+  } else if (walking) {
+    const far = Math.hypot(handX, handY), push = past(far, setup.walkFull);
+    if (push) {
+      const tilt = ease(setup.walkFrom, push);
+      left = [handX / far * tilt, handY / far * tilt];
+      // Straight ahead needs no turn. Neither does walking back toward the camera.
+      const angle = Math.atan2(Math.abs(handX), -handY) * 180 / Math.PI;
+      const share = Math.max(0, Math.min(1, (angle - 10) / 50, (150 - angle) / 40));
+      right = [Math.sign(handX) * cameraTilt(12 * $("turnHelp").value * share * tilt), 0];
+    }
+  } else {
+    const owed = Math.hypot(owedX, owedY);
+    if (owed < 0.3) owedX = owedY = 0;
+    else {
+      const speed = Math.min(120, Math.max(10, owed / 0.1)), tilt = cameraTilt(speed);
+      right = [owedX / owed * tilt, owedY / owed * tilt];
+      const rest = Math.max(0, 1 - speed * seconds / owed);
+      owedX *= rest;
+      owedY *= rest;
+    }
   }
-  const fullSpeed = 2500 / $("lookSpeed").value;  // Mouse pixels a fully pushed stick covers in a second.
-  const speed = Math.min(1, Math.max(0.05, owed / (fullSpeed * 0.1)));
-  // Games ignore small tilts and speed up sharply near full tilt. This roughly evens that out.
-  const tilt = 0.35 + 0.65 * Math.sqrt(speed);
-  send({type: "stick", stick: "right", phase: looking ? "move" : "start", x: owedX / owed * tilt, y: owedY / owed * tilt});
-  const left = Math.max(0, 1 - speed * fullSpeed * Math.min(0.05, (now - turnedAt) / 1000) / owed);
-  owedX *= left;
-  owedY *= left;
-  turnedAt = now;
-  looking = true;
-  lookFrame = requestAnimationFrame(turn);
+  if (!movement) pushStick("left", ...left);
+  pushStick("right", ...right);
+  pushTrigger(setup.gas, gas);
+  pushTrigger(setup.brake, brake);
+  const [across, along] = driving ? [setup.steerFull, setup.pedalFull] : [setup.walkFull, setup.walkFull];
+  $("playStick").firstChild.style.transform = `translate(${32 * handX / across}px, ${32 * handY / along}px)`;
+  playFrame = requestAnimationFrame(play);
 }
 $("screenbox").addEventListener("mousemove", e => {
   if (!mouseWanted || !mouseHeld()) return;
-  owedX += e.movementX;
-  owedY += e.movementY;
+  if (driving || walking) {
+    handX += e.movementX;
+    handY += e.movementY;
+    // Past full tilt the center follows the hand, so turning back works at once.
+    if (driving) {
+      handX = Math.max(-setup.steerFull, Math.min(setup.steerFull, handX));
+      handY = Math.max(-setup.pedalFull, Math.min(setup.pedalFull, handY));
+    } else {
+      const over = Math.hypot(handX, handY) / setup.walkFull;
+      if (over > 1) { handX /= over; handY /= over; }
+    }
+    return;
+  }
+  owedX += e.movementX * 0.06 * $("lookSpeed").value;
+  owedY += e.movementY * 0.06 * $("lookSpeed").value;
   // After a big flick the camera may keep turning, but not for long.
-  const over = Math.hypot(owedX, owedY) / (2500 / $("lookSpeed").value * 0.4);
+  const over = Math.hypot(owedX, owedY) / 45;
   if (over > 1) { owedX /= over; owedY /= over; }
-  if (lookFrame) return;
-  turnedAt = performance.now();
-  lookFrame = requestAnimationFrame(turn);
 });
-let pressedBy;  // A finger cannot be held in place like a mouse, so touch only gets the walk buttons.
+let pressedBy;  // Only a mouse can be captured, so touch and pen get the ordinary controls.
 $("screenbox").addEventListener("pointerdown", e => { pressedBy = e.pointerType; });
 $("screenbox").addEventListener("mousedown", e => {
-  if (!$("mouseLook").checked) return;
+  if (!$("mousePlay").checked) return;
   if (e.button === 1) e.preventDefault();  // The wheel button would start scrolling the page.
-  if (e.target.closest("#walkPad") || pressedBy !== "mouse" || !canMouseLook()) return;
-  if (!mouseHeld()) takeMouse();
-  else if (e.button === 2) { endLooking(); freeMouse(); }
-  else if (e.button === 0 && !draggingLeft) { setMovement(movement ? null : "Up"); showHolds(); }
+  if (e.target.closest("#playPad") || pressedBy !== "mouse" || !canPlay()) return;
+  if (!mouseHeld()) return takeMouse();
+  if (e.button === 2) return stopPlaying();
+  if (e.button !== 0) return;
+  centerHand();
+  if (driving) brakeUntil = performance.now() + setup.stopBrakeMs;
+  else if (walking || movement) {
+    walking = false;
+    if (movement) setMovement(null);
+  } else walking = true;
+  showHolds();
+  showPlay();
 });
-$("screenbox").addEventListener("contextmenu", e => { if ($("mouseLook").checked) e.preventDefault(); });
+$("screenbox").addEventListener("contextmenu", e => { if ($("mousePlay").checked) e.preventDefault(); });
+$("drive").addEventListener("click", e => {
+  driving = !driving;
+  showPlay();
+  if (e.detail && pressedBy === "mouse" && canPlay()) takeMouse();
+});
 document.addEventListener("pointerlockchange", () => {
   $("screenbox").classList.toggle("captured", mouseHeld());
-  if (mouseHeld()) { if (!mouseWanted) document.exitPointerLock(); }
-  else if (mouseWanted) releaseLocalInputs(true);  // Esc, which the browser may keep to itself.
+  if (!mouseHeld()) {
+    if (mouseWanted) releaseLocalInputs(true);  // Esc, which the browser may keep to itself.
+  } else if (!mouseWanted) document.exitPointerLock();
+  else {
+    centerHand();
+    if (driving && movement) setMovement(null);  // The mouse steers now.
+    playedAt = performance.now();
+    cancelAnimationFrame(playFrame);
+    playFrame = requestAnimationFrame(play);
+  }
+  showPlay();
 });
-document.addEventListener("pointerlockerror", () => { mouseWanted = false; });
-for (const el of $("walkPad").children) {
-  el.addEventListener("pointerdown", e => { pendingHold = canMouseLook() && e.button === 0 ? el : null; });
-  el.addEventListener("pointercancel", () => { pendingHold = null; });
-  el.addEventListener("click", e => {
-    if (e.detail && pendingHold !== el) return;
-    pendingHold = null;
-    if (!canMouseLook() || draggingLeft) return;
-    setMovement(movement === el.dataset.walk ? null : el.dataset.walk);
-    showHolds();
-    if (movement && e.detail && pressedBy === "mouse") takeMouse();  // Walk and look with one click.
-  });
-}
-for (const [id, other] of [["steer", "mouseLook"], ["mouseLook", "steer"]]) {
-  $(id).addEventListener("change", () => {
-    releaseLocalInputs();
-    if ($(id).checked) $(other).checked = false;
-    showSteering();
-    saveLayout();
-  });
-}
-$("lookSpeed").addEventListener("change", () => saveLayout());
+document.addEventListener("pointerlockerror", () => { mouseWanted = false; showHolds(); });
+$("mousePlay").addEventListener("change", () => {
+  releaseLocalInputs();
+  driving = false;
+  showPlay();
+  saveLayout();
+});
+for (const id of ["lookSpeed", "turnHelp"]) $(id).addEventListener("change", () => saveLayout());
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
 const layoutKey = "ps5-remote-layout";
@@ -892,7 +901,7 @@ function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
       side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked,
-      steer: $("steer").checked, mouseLook: $("mouseLook").checked, lookSpeed: $("lookSpeed").value
+      mousePlay: $("mousePlay").checked, lookSpeed: $("lookSpeed").value, turnHelp: $("turnHelp").value
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -905,10 +914,9 @@ function restoreLayout() {
   if (!prefs || !["standard", "left", "right"].includes(prefs.side) || !Array.isArray(prefs.favorites)) return;
   $("holdMode").checked = prefs.holdMode === true;
   $("holdPanel").hidden = !$("holdMode").checked;
-  $("steer").checked = prefs.steer === true;
-  $("mouseLook").checked = prefs.mouseLook === true && !$("steer").checked;
-  if (prefs.lookSpeed) $("lookSpeed").value = prefs.lookSpeed;  // The slider keeps it in range.
-  showSteering();
+  $("mousePlay").checked = prefs.mousePlay === true;
+  for (const id of ["lookSpeed", "turnHelp"]) if (prefs[id]) $(id).value = prefs[id];  // A slider keeps it in range.
+  showPlay();
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -921,9 +929,9 @@ $("editPins").addEventListener("click", () => editPins($("slots").hidden));
 $("resetLayout").addEventListener("click", () => {
   $("holdMode").checked = false;
   $("holdPanel").hidden = true;
-  $("steer").checked = $("mouseLook").checked = false;
-  $("lookSpeed").value = 5;
-  showSteering();
+  $("mousePlay").checked = false;
+  $("lookSpeed").value = $("turnHelp").value = 5;
+  showPlay();
   for (const slot of slots) slot.value = "";
   renderPins();
   editPins(false);
@@ -1053,8 +1061,8 @@ async function tick() {
 let liveTimer, expiry, liveRequest;
 const pictureShown = () => $("screen").hasAttribute("src") || !$("video").classList.contains("hidden");
 function hidePicture(message) {
-  // Nobody should keep walking without a picture. No message means video is replacing photos.
-  if (message && ($("steer").checked || $("mouseLook").checked) && (movement || lookArmed || mouseWanted)) releaseLocalInputs(true);
+  // Nobody should keep walking or driving without a picture. No message means video is replacing photos.
+  if (message && $("mousePlay").checked && (movement || mouseWanted)) releaseLocalInputs(true);
   $("video").classList.add("hidden");
   const img = $("screen");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
