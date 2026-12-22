@@ -558,12 +558,12 @@ test('Live view plays the original video and stops asking for photos', async t =
 });
 
 for (const reason of ['decoder error', 'silence', 'closed socket', 'slow decoder']) {
-  const returns = ['decoder error', 'silence'].includes(reason);
+  const returns = reason !== 'closed socket';
   test('Live view falls back to photos after ' + reason + (returns ? ', then returns to video' : ''), async t => {
     const page = await videoPage(t);
     await page.evaluate(reason => {
-      if (reason === 'slow decoder') decoder.decodeQueueSize = 31;
-      else clearInterval(feeding);
+      clearInterval(feeding);
+      if (reason === 'slow decoder') { decoder.decodeQueueSize = 61; sample(true); }
       if (reason === 'decoder error') decoder.error(new Error('broken'));
       if (reason === 'closed socket') videos[0].close();
     }, reason);
@@ -581,6 +581,18 @@ for (const reason of ['decoder error', 'silence', 'closed socket', 'slow decoder
     assert.equal(await page.evaluate(() => videos.length), 1);
   });
 }
+
+test('Live view stays on photos when the decoder keeps failing', async t => {
+  const page = await videoPage(t);
+  for (let i = 0; i < 3; i++) {
+    await page.locator('#video').waitFor({state: 'visible'});
+    await page.evaluate(() => { decoder.error(new Error('broken')); });
+  }
+  await page.locator('#screen').waitFor({state: 'visible'});
+  await page.waitForTimeout(300);  // Key pictures are still coming.
+  assert.equal(await page.locator('#video').isVisible(), false);
+  assert.equal(await page.evaluate(() => videos[0].readyState), 3);
+});
 
 test('Disconnect clears the original video and ignores late pictures', async t => {
   const page = await videoPage(t);
@@ -733,13 +745,41 @@ test('standing still, the camera stops following once the mouse leaves', async t
   await point(0.8, 0);
   await point(0.6, 0);
   assert.deepEqual(await sent(page), []);
+  // Esc works even while the pointer rests in the center box.
+  await point(0, 0);
+  await click();
+  await click();
+  await sent(page);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(plain(await sent(page)), [{type: 'release_all'}]);
+  await point(0.8, 0);
+  assert.deepEqual(await sent(page), []);
+  // So does stopping the walk with the left stick instead of the picture.
+  await click();
+  await page.locator('#compact [data-stick="left"]').click();
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  await sent(page);
+  await point(0.8, 0);
+  await point(0.6, 0);
+  assert.deepEqual(await sent(page), []);
 });
 
-test('a tap on a touchscreen walks without leaving the camera turning', async t => {
+test('on a touchscreen a tap walks and a drag turns, and neither leaves the camera turning', async t => {
   const {page} = await steeringPage(t);
   const box = await page.locator('#screenbox').boundingBox();
   const touch = await page.context().newCDPSession(page);
   const x = box.x + box.width * 0.9, y = box.y + box.height / 2;
+  for (let i = 0; i < 2; i++) {  // Standing still, every drag turns, not just the first.
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: x - 100, y}]});
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x - 40, y}]});
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y}]});
+    await page.waitForTimeout(60);
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await page.waitForTimeout(60);
+    const drag = await sent(page);
+    assert.ok(drag.every(m => m.stick === 'right'), JSON.stringify(drag));
+    assert.deepEqual([drag[0]?.phase, drag.at(-1)?.phase], ['start', 'end']);
+  }
   await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
   await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   await page.locator('#held', {hasText: 'Move Up'}).waitFor();
@@ -781,6 +821,7 @@ test('a quick stick drag always sends where the mouse stopped', async t => {
   await pad.evaluate(el => {
     const {x, y} = el.getBoundingClientRect();
     for (const dx of [80, 100, 119]) el.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: x + dx, clientY: y + 60}));
+    el.dispatchEvent(new PointerEvent('pointerup', {pointerId: 2}));  // Another finger lifts.
   });
   await page.waitForTimeout(100);
   const frames = await sent(page);

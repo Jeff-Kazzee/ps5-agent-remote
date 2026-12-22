@@ -482,8 +482,10 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         sample(True, b"key")
         sample(False, b"next")
         self.assertEqual(received(), [b"\x01key", b"\x00next"])
-        for _ in range(5):  # The page stopped reading. Drop it all, then restart clean.
+        for _ in range(30):  # A burst fits.
             sample(False, b"old")
+        self.assertEqual(viewer.queue.qsize(), 30)
+        sample(False, b"old")  # The page stopped reading. Drop it all, then restart clean.
         self.assertEqual(received(), [])
         sample(False, b"broken")
         sample(True, b"fresh")

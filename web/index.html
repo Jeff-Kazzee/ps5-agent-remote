@@ -486,6 +486,7 @@ function btn(button, action) {
   if (!heldButtons.has(button)) send({ type: "button", button, action });
 }
 function showHolds() {
+  if (!movement && !pointerOver) lookArmed = false;
   const names = movement ? ["Move " + movement] : [];
   $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
   $("screenbox").classList.toggle("walking", Boolean(movement));
@@ -603,7 +604,7 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.isComposing && (movement || looking || heldButtons.size)) {
+  if (e.key === "Escape" && !e.isComposing && (movement || lookArmed || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
   }
@@ -682,18 +683,20 @@ function look(e) {
     looking = true;
   });
 }
-// Only a click starts the camera following the pointer. Otherwise a mouse just crossing
-// the picture would take over from an agent. Leaving while standing still ends it.
+// Only a press starts the camera following the pointer. Otherwise a mouse just crossing
+// the picture would take over from an agent. Standing still with the pointer away ends it.
 $("screenbox").addEventListener("pointerenter", () => { pointerOver = true; });
 $("screenbox").addEventListener("pointermove", look);
 $("screenbox").addEventListener("pointerleave", () => {
   pointerOver = false;
-  if (!movement) lookArmed = false;
+  showHolds();
   endLooking();
 });
 $("screenbox").addEventListener("pointercancel", () => { pendingHold = null; endLooking(); });
 $("screenbox").addEventListener("pointerdown", e => {
-  pendingHold = canSteer() && e.button === 0 ? $("screenbox") : null;
+  if (!canSteer() || e.button !== 0) return;
+  pendingHold = $("screenbox");
+  lookArmed = true;
 });
 $("screenbox").addEventListener("click", e => {
   if (pendingHold !== $("screenbox")) return;
@@ -701,7 +704,6 @@ $("screenbox").addEventListener("click", e => {
   if (!canSteer() || draggingLeft) return;
   setMovement(movement ? null : "Up");
   showHolds();
-  lookArmed = true;
   look(e);  // Does nothing after a tap on a touchscreen, where no pointer remains.
 });
 $("steer").addEventListener("change", () => {
@@ -826,8 +828,8 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     else later = setTimeout(() => { if (activePointers.get(end) === e.pointerId) update("move"); }, wait);
   };
   const end = (e) => {
-    clearTimeout(later);
     if (activePointers.get(end) !== e.pointerId) return;
+    clearTimeout(later);
     activePointers.delete(end);
     if (which === "left") draggingLeft = false;
     knob.style.transform = "";
@@ -928,7 +930,7 @@ let liveTimer, expiry, liveRequest;
 const pictureShown = () => $("screen").hasAttribute("src") || !$("video").classList.contains("hidden");
 function hidePicture(message) {
   // Nobody should keep walking without a picture. No message means video is replacing photos.
-  if (message && $("steer").checked && (movement || looking)) releaseLocalInputs(true);
+  if (message && $("steer").checked && (movement || lookArmed)) releaseLocalInputs(true);
   $("video").classList.add("hidden");
   const img = $("screen");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
@@ -997,8 +999,8 @@ function playVideo(signal, playing) {
     if (signal.aborted || socket.readyState !== 1) return;
     const key = new Uint8Array(e.data, 0, 1)[0] === 1, data = new Uint8Array(e.data, 1);
     if (!key && !decoder) return;
-    // This PC cannot keep up, and video cannot skip ahead. Photos can.
-    if (decoder?.decodeQueueSize > 30) return close();
+    // A second behind, and video cannot skip ahead. Photos can.
+    if (decoder?.decodeQueueSize > 60) return failed();
     try {
       if (key) {
         // The SPS comes first: a start code, its type, then the profile and level.
