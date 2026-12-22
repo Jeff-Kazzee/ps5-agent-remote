@@ -233,8 +233,7 @@ class NativeSession:
             if frames:
                 with self._frame_lock:
                     self._frame = frames[-1]
-                    # Windows can report one time for two pictures. Keep every time distinct.
-                    self.frame_time = max(time.time(), self.frame_time + 1e-6)
+                    self.frame_time = time.time()
                     self.frames += 1
                 if self.on_frame:
                     self.on_frame()

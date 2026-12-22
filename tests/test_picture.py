@@ -61,7 +61,7 @@ class DelayTests(unittest.TestCase):
             session._q.put(packet)
             self.assertTrue(decoded.acquire(timeout=5), "the decoder held a picture back")
             times.append(session.frame_time)
-        self.assertEqual(sorted(set(times)), times)  # Distinct even on a coarse clock.
+        self.assertEqual(set(times), {100.0})  # A time in the future would count as stale.
 
 
 if __name__ == "__main__":
