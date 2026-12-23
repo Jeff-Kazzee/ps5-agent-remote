@@ -239,7 +239,7 @@ async function checkPresets(page, t) {
     await layout(page, side).press('Space');
     assert.deepEqual(await commands(page), []);
     const visited = new Set();
-    for (let n = 0; n < 40 && visited.size < targets.length; n++) {
+    for (let n = 0; n < 60 && visited.size < targets.length; n++) {
       await page.keyboard.press('Tab');
       const id = await page.evaluate(() => {
         const el = document.activeElement;

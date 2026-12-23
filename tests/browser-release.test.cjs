@@ -625,7 +625,7 @@ for (const side of ['left', 'right']) {
     assert.deepEqual(shown, names);
     await page.locator('#holdMode').check();
     await page.evaluate(() => scrollTo(0, 0));
-    for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
+    for (const control of await page.locator('[data-b]:visible, #jump, [data-stick], [data-hold], #live, #releaseHolds').all()) {
       const box = await control.boundingBox();
       assert.ok(box.y >= 0 && box.y + box.height <= 788, await control.evaluate(el => el.outerHTML));
     }
@@ -698,17 +698,12 @@ test('the page shows the picture with the same controller on it, and tucks the r
   }
   for (const id of ['#compact', '#look', '#typetext', '#feed', '#wake', '#holdBar']) assert.equal(await page.locator(id).isVisible(), false, id);
   await sent(page);
-  // Walk, then jump and hold without stopping.
-  const box = await page.locator('#overlay [data-stick="left"]').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y);
-  await page.mouse.up();
-  assert.ok((await sent(page)).every(m => m.phase !== 'end'));
-  await page.locator('#overlay [data-b="CROSS"]').click();
+  // Hold Jump forward to walk and jump, and hold a button as well.
   await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
-  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release'], ['R2', 'press']]);
-  assert.equal(await page.locator('#held').textContent(), 'Held: Move left stick, R2');
+  await page.locator('#jump').click();
+  assert.deepEqual((await sent(page)).map(m => [m.button || m.stick, m.action || m.phase]),
+    [['R2', 'press'], ['left', 'start'], ['CROSS', 'press'], ['CROSS', 'release'], ['left', 'end']]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: R2');
   assert.ok(await contains('#screenbox', '#holdBar'));
   await page.keyboard.press('Escape');
   assert.equal((await sent(page)).at(-1).type, 'release_all');
@@ -727,20 +722,60 @@ test('the page shows the picture with the same controller on it, and tucks the r
   assert.ok(below.y >= picture.y + picture.height && below.x >= 0 && below.x + below.width <= 390);
 });
 
-test('turning Live view off lets go of the stick and held buttons', async t => {
+test('turning Live view off lets go of held buttons', async t => {
   const page = await videoPage(t);
   await page.evaluate(() => showTools(false));
   await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
-  const box = await page.locator('#overlay [data-stick="left"]').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y);
-  await page.mouse.up();
-  assert.equal(await page.locator('#held').textContent(), 'Held: Move left stick, R2');
+  assert.equal(await page.locator('#held').textContent(), 'Held: R2');
   await sent(page);
   await page.locator('#live').uncheck();
   assert.ok((await sent(page)).some(m => m.type === 'release_all'));
   assert.equal(await page.locator('#holdBar').isVisible(), false);
+});
+
+test('nothing moves the player once the left stick is let go', async t => {
+  const {page, push} = await fullPage(t);
+  const pad = page.locator('#overlay [data-stick="left"]');
+  const stopped = async what => {
+    const moves = await sent(page);
+    assert.deepEqual(plain(moves.slice(-1)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}], what);
+    assert.equal(await pad.locator('.knob').evaluate(el => el.style.transform), '', what);
+    await page.waitForTimeout(100);
+    assert.deepEqual(await sent(page), [], what + ', later');
+  };
+  for (const [x, y] of [[0, -1], [1, 0], [.3, 0], [.05, .05], [3, 3]]) {
+    await push('left', x, y);
+    await stopped(`a push to ${x}, ${y}`);
+  }
+  await pad.click({position: {x: 20, y: 50}});
+  await stopped('a click on its edge');
+  await pad.dblclick({position: {x: 20, y: 50}});
+  await stopped('a double click');
+});
+
+test('Jump forward walks and jumps while it is pressed, and lets go of both', async t => {
+  const {page} = await fullPage(t);
+  const jump = page.locator('#jump');
+  const steps = async () => (await sent(page)).map(m => m.type === 'release_all' ? m.type : `${m.button || m.stick} ${m.action || m.phase} ${m.y ?? ''}`.trim());
+  await jump.hover();
+  await page.mouse.down();
+  assert.deepEqual(await steps(), ['left start -1', 'CROSS press']);
+  await page.mouse.up();
+  assert.deepEqual(await steps(), ['CROSS release', 'left end 0']);
+  await page.mouse.down();
+  await page.mouse.move(5, 5);  // Sliding off counts as letting go.
+  await page.mouse.up();
+  assert.deepEqual((await steps()).slice(2), ['CROSS release', 'left end 0']);
+  await jump.hover();
+  await page.mouse.down();
+  await steps();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.mouse.up();
+  assert.deepEqual(await steps(), ['release_all']);
+  assert.equal(await jump.evaluate(el => el.className), '');
+  await jump.press('Enter');  // From a keyboard it is one short jump.
+  await page.waitForTimeout(700);
+  assert.deepEqual(await steps(), ['left start -1', 'CROSS press', 'CROSS release', 'left end 0']);
 });
 
 test('full screen shows only the picture and a controller that works', async t => {
@@ -765,36 +800,21 @@ test('full screen shows only the picture and a controller that works', async t =
   assert.ok(await page.locator('#compact [data-stick="left"]').isVisible() && await page.locator('#view #holds #holdMode').isVisible());
 });
 
-test('in full screen, one mouse walks, looks, jumps and holds buttons together', async t => {
+test('in full screen, a click taps a button and a right-click holds it', async t => {
   const {page, push, holding} = await fullPage(t);
   const button = name => page.locator(`#overlay [data-b="${name}"]`);
-  await push('left', 0, -1);
-  let moves = await sent(page);
-  assert.equal(moves[0].phase, 'start');
-  assert.ok(moves.at(-1).phase === 'move' && moves.at(-1).y < -.95, 'it stays forward after letting go');
-  assert.equal(await holding(), 'Held: Move left stick');
   await button('CROSS').click();
   assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release']]);
-  await push('right', 1, 0);
-  moves = await sent(page);
-  assert.ok(moves.every(m => m.stick === 'right'));
-  assert.equal(moves.at(-1).phase, 'end', 'looking springs back');
   await button('R2').click({button: 'right'});
   await button('L2').click({button: 'right'});
   assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R2', 'press'], ['L2', 'press']]);
   assert.equal(await button('R2').getAttribute('aria-pressed'), 'true');
-  assert.equal(await holding(), 'Held: Move left stick, R2, L2');
+  assert.equal(await holding(), 'Held: R2, L2');
   await button('R2').click({button: 'right'});
   assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R2', 'release']]);
-  await push('left', 1, 0);  // Another push turns, without stopping in between.
-  moves = await sent(page);
-  assert.ok(moves.every(m => m.phase !== 'end') && moves.at(-1).x > .95);
-  // One click stops, wherever on the stick it lands, and never walks that way first.
-  await page.locator('#overlay [data-stick="left"]').click({position: {x: 20, y: 50}});
-  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}]);
+  await push('left', 0, -1);  // Holding goes on while the stick moves.
+  assert.ok((await sent(page)).every(m => m.stick === 'left'));
   assert.equal(await holding(), 'Held: L2');
-  await push('left', .1, 0);
-  assert.equal((await sent(page)).at(-1).phase, 'end', 'the middle is a stop');
   assert.equal(await page.evaluate(() => $('screenbox').dispatchEvent(new MouseEvent('contextmenu', {cancelable: true}))), false);
   await page.locator('#releaseHolds').click();
   assert.equal((await sent(page)).at(-1).type, 'release_all');
@@ -806,7 +826,7 @@ test('in full screen, one mouse walks, looks, jumps and holds buttons together',
 });
 
 test('Esc, a lost window, a lost connection, a lost picture and leaving full screen all let go', async t => {
-  const {page, full, push, holding} = await fullPage(t);
+  const {page, full, holding} = await fullPage(t);
   const ways = {
     escape: () => page.keyboard.press('Escape'),
     blur: () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
@@ -817,13 +837,11 @@ test('Esc, a lost window, a lost connection, a lost picture and leaving full scr
   for (const [name, leave] of Object.entries(ways)) {
     if (!(await full())[1]) await page.locator('#full').click();
     if (await page.locator('#tools').isVisible()) await page.locator('#toolsClose').click();
-    await push('left', 0, -1);
     await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
-    assert.equal(await holding(), 'Held: Move left stick, R2', name);
+    assert.equal(await holding(), 'Held: R2', name);
     await sent(page);
     await leave();
     assert.equal(await holding(), 'Held: none', name);
-    assert.equal(await page.locator('#sticks .knob').first().getAttribute('style'), '', name);
     if (name !== 'connection') assert.equal((await sent(page)).at(-1).type, 'release_all', name);  // There the server lets go.
     if (name === 'escape') assert.deepEqual(await full(), [true, true], 'the first Esc only stops');
     if (name === 'picture') assert.ok(await page.locator('#live').isVisible(), 'a lost picture brings up Live view');
@@ -914,8 +932,8 @@ test('feedback sends only what was written, and only when asked', async t => {
 });
 
 test('feedback opens over full screen, lets go of everything and keeps keys from the game', async t => {
-  const {page, full, push, holding} = await fullPage(t);
-  await push('left', 0, -1);
+  const {page, full, holding} = await fullPage(t);
+  await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
   assert.notEqual(await holding(), 'Held: none');
   await page.locator('#fullTools').click();
   await page.locator('#feedbackOpen').click();

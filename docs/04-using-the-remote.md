@@ -42,16 +42,14 @@ Live view, and closes after 15 minutes without input.
 It works the same on the page and in full screen, and the mouse pointer stays
 free. This is still a work in progress.
 
-- **Push the left stick** and let go. It stays there, so you keep walking. Push it
-  another way to turn, or **click it to stop**.
-- **Drag the right stick** to look around. It springs back when you let go.
-- **Click a button** to press it.
+- **Drag the left stick** to walk and the **right stick** to look around. Both
+  spring back when you let go, like on a real controller.
+- **Click a button** to press it. It stays down for as long as you press the mouse.
+- **Jump forward** pushes the left stick up and presses ✕ together, for as long as
+  you press it. One mouse can't do both. It suits games where ✕ jumps, such as
+  Minecraft.
 - **Right-click a button** to hold it down. Right-click it again to let go. You
-  can hold as many as you like.
-
-So one hand can do several things at once. To jump forward, push the left stick
-up, let go, and click the jump button. To mine or shoot as you walk, right-click
-**R2** too.
+  can hold as many as you like, so you can walk while **R2** is held.
 
 A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
@@ -78,7 +76,7 @@ beside the picture, on the side you can reach most easily. On the PS5 Home scree
 use the D-pad to move, **Cross (✕)** to select and **Circle (○)** to go
 back. Both sticks and every other button are in the same group, beside the
 picture, and **Click to hold** is under the picture. Choose **On the
-picture** to return to the see-through controller. Here both sticks spring back.
+picture** to return to the see-through controller.
 
 Choose **Edit favorites** and pick a button in any of the four lists.
 Choose **None** to remove a favorite. **Done** closes the editor.
@@ -105,8 +103,8 @@ Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
-aim or timed combinations. To move both sticks with one mouse, use
-[the controller on the picture](#the-controller). Game compatibility has not been verified on hardware.
+aim or timed combinations. To walk and look around with one mouse,
+choose a **Move** direction, then drag the right stick. Game compatibility has not been verified on hardware.
 
 ## Assist Mode
 
