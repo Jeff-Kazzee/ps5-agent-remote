@@ -70,6 +70,14 @@ has not been verified on hardware.
 
 ## Mouse play
 
+**Any game** works like a PC game. Move the mouse to look. Roll the wheel up to
+walk, and again to go faster. Roll it down to stop, and again to back up. Left
+and right click hold R2 and L2, or the buttons you choose under the picture. A
+short click of the wheel button jumps. Hold it for a wheel of the other buttons,
+point, and let go. In **Menus**, a wheel click goes back to the game.
+
+The rest of this section is about **Any game, button wheel**.
+
 Walk and look around with one mouse and one hand, in any game that walks with
 the left stick and looks with the right. No button has to be held down. Turn on
 **Live view**, then **Mouse play** below it, and click the picture. The pointer

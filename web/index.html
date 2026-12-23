@@ -106,6 +106,7 @@
   #playPad [aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #playHelp { flex-basis: 100%; display: flex; gap: 4px 14px; flex-wrap: wrap; color: var(--dim); font-size: 13px; }
   #playHelp label { display: flex; gap: 6px; align-items: center; color: var(--text); }
+  #playHelp select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
   #playHelp input { width: 80px; height: 20px; padding: 0; }
   .bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
   .bar > input { flex: 1; min-width: 135px; }
@@ -318,7 +319,7 @@
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
         <label class="toggle"><input type="checkbox" id="mousePlay" aria-describedby="playHint"> Mouse play</label>
         <select id="gameSetup" aria-label="Game setup for Mouse play" hidden>
-          <option value="any">Any game</option>
+          <option value="any">Any game</option><option value="wheel">Any game, button wheel</option>
           <optgroup label="Recommended for one game"><option value="gta6">GTA 6</option></optgroup>
         </select>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
@@ -326,6 +327,8 @@
         <button class="small" id="typebtn">Send</button>
         <div id="playHelp" hidden>
           <label>Look speed <input type="range" id="lookSpeed" min="1" max="10"></label>
+          <label class="clicks">Left click <select id="leftClick"></select></label>
+          <label class="clicks">Right click <select id="rightClick"></select></label>
           <span id="playHint"></span>
         </div>
       </div>
@@ -730,7 +733,24 @@ const anyGame = {
     CURSOR: "Point away from the middle to move. Click: choose.",
   },
 };
-const setups = {any: anyGame, gta6: {
+// The simple controls: the mouse always looks, its buttons are two of the controller's and really hold,
+// and rolling the wheel walks. The ring is only for the rest. The other setups walk with the mouse.
+const setups = {any: {
+  ...anyGame,
+  direct: true,
+  sliders: {...anyGame.sliders, leftClick: "R2", rightClick: "L2"},
+  ringMs: 250,  // Holding the wheel button this long opens the ring. A shorter click jumps.
+  ring: ["TRIANGLE", "R1", "CIRCLE", "pause", "SQUARE", "menus", "L1", "more"],
+  more: ["UP", "driving", "RIGHT", "roam", "DOWN", "free", "LEFT", "buttons"],
+  buttons: ["L3", "R3", "CROSS", "R2", "TOUCHPAD", "SHARE", "PS", "L2"],
+  hints: {
+    ...anyGame.hints,
+    "ON FOOT": "Roll up: walk, faster. Roll down: stop, back. Click: LEFT, right-click: RIGHT. Wheel click: jump, hold: more.",
+    SPRINT: "Roll down: stop. Click: LEFT, right-click: RIGHT. Wheel click: jump, hold: more.",
+    DRIVING: "Forward: gas, back: brake. Click: let go. Wheel click: look around, hold: more.",
+    MENUS: "Scroll: move. Click: choose. Right-click: back. Wheel click: back to the game.",
+  },
+}, wheel: anyGame, gta6: {
   ...anyGame,
   vehicle: "TRIANGLE",
   // A click stops with the handbrake. The brake pedal would speed up a car that is already going backwards.
@@ -770,7 +790,8 @@ let fighting = false, gun = false, shooting = false, shootUntil = 0;
 let sprinting = false, pressesLeft = 0, pressAt = 0, restUntil = 0, rolledAt = 0;
 let roaming = false;       // The mouse is the whole left stick, for games that move their own camera.
 let clickButton = null;    // What a click presses in ACT, once the player has picked it.
-let clickHeld = null, clickedAt = 0;  // The button a click in ACT is holding.
+let clicks = {};           // The button each mouse button is holding, and since when.
+let ringTimer = 0;         // Runs while the wheel button is down, until the ring opens.
 let lookStays = false;     // In ACT the mouse looks up and down too, for first-person games.
 let driving = false, looking = false, movedAt = 0, stopUntil = 0, playFrame = 0, playedAt = 0;
 let handX = 0, handY = 0;  // Where the hand is from the stick's center.
@@ -825,7 +846,7 @@ function setSprint(on) {
   showPlay();
 }
 function centerHand() {
-  dropClick();
+  dropClicks();
   sprinting = false;  // Standing still ends a sprint.
   shooting = false;
   looking = false;
@@ -836,6 +857,7 @@ function centerHand() {
 function showPlay() {
   $("screenbox").classList.toggle("mouseplay", $("mousePlay").checked);
   $("playHelp").hidden = $("gameSetup").hidden = !$("mousePlay").checked;
+  for (const el of document.querySelectorAll(".clicks")) el.hidden = !setup.direct;
   $("screenbox").classList.toggle("menus", menus);
   $("screenbox").classList.toggle("picking", Boolean(picking));
   const pad = picking ? "pick" : menus ? "menus" : "play";
@@ -857,14 +879,17 @@ function showPlay() {
   }
   const shown = mode === "ACT" ? "CLICK: " + ringLabel(clickButton || setup.punch) : mode;
   $("playMode").textContent = mouseHeld() ? shown : "Click the picture to " + (driving ? "drive" : "play");
-  $("playHint").textContent = mouseHeld() ? setup.hints[mode] : "Click the picture to play. Esc stops everything.";
+  $("playHint").textContent = mouseHeld() ? setup.hints[mode].replace("LEFT", ringLabel($("leftClick").value)).replace("RIGHT", ringLabel($("rightClick").value)) : "Click the picture to play. Esc stops everything.";
 }
 function chooseSetup(name) {
   if (!Object.hasOwn(setups, name)) name = "any";
   setup = setups[name];
   $("gameSetup").value = name;
   const sliders = {...setup.sliders, ...tuned[name]};
-  for (const id in setup.sliders) $(id).value = sliders[id];  // A slider keeps it in range.
+  for (const id in setup.sliders) {
+    $(id).value = sliders[id];  // A slider keeps it in range.
+    if (!$(id).value) $(id).value = setup.sliders[id];
+  }
   driving = gun = menus = roaming = lookStays = false;
   clickButton = null;
   showPlay();
@@ -877,7 +902,9 @@ function forgetPlay() {
   clearTimeout(taking);
   taking = menuSteps = 0;
   holdUntil = {};
-  clickHeld = null;
+  clicks = {};
+  clearTimeout(ringTimer);
+  ringTimer = 0;
   centerHand();
   if (mouseHeld()) document.exitPointerLock();
   showPlay();
@@ -991,10 +1018,10 @@ const ringDo = {
 };
 function openRing(list = driving && setup.carRing || setup.ring) {
   if (looking) setLooking(false);
-  dropClick();
+  dropClicks();
   shooting = false;
   hotwire = null;
-  ring = {list, picked: 0, x: 0, y: 0};
+  ring = {list, picked: 0, x: 0, y: 0, moved: false};
   menuRoll = 0;
   showPlay();
 }
@@ -1007,6 +1034,7 @@ function pickFromRing(step) {
   const count = ring.list.length;
   ring.picked = (ring.picked + step + count) % count;
   ring.x = ring.y = 0;
+  ring.moved = true;
   showPlay();
 }
 // Any nudge picks the direction it points in. The hand never has to aim at a place.
@@ -1015,6 +1043,7 @@ function pointRing(e) {
   ring.y += e.movementY;
   const far = Math.hypot(ring.x, ring.y), count = ring.list.length;
   if (far < 20) return;
+  ring.moved = true;
   if (far > 45) { ring.x *= 45 / far; ring.y *= 45 / far; }
   const picked = (Math.round(Math.atan2(ring.x, -ring.y) / (2 * Math.PI) * count) + count) % count;
   if (picked === ring.picked) return;
@@ -1032,18 +1061,49 @@ function takeFromRing() {
     showPlay();
   }
 }
-// A click in ACT holds the button for as long as the mouse button is down, or until the next click
+// A click holds the button for as long as the mouse button is down, or until the next click
 // with Click to hold on. The shortest click still lasts as long as a tap.
-function pressClick(name) {
+function pressClick(from, name) {
   if (name.includes("+")) return pressButtons(name);
-  if (clickHeld) return dropClick();
-  clickHeld = name;
-  clickedAt = performance.now();
+  if (clicks[from]) return dropClick(from);
+  clicks[from] = {name, at: performance.now()};
   holdFor(name, Infinity);
 }
-function dropClick() {
-  if (holdUntil[clickHeld]) holdUntil[clickHeld] = clickedAt + 100;
-  clickHeld = null;
+function dropClick(from) {
+  const click = clicks[from];
+  if (click && holdUntil[click.name]) holdUntil[click.name] = click.at + 100;
+  delete clicks[from];
+}
+function dropClicks() {
+  for (const from in clicks) dropClick(from);
+}
+// Walking on the wheel: stand, walk, run, sprint. Any roll back stops, and one more backs up.
+function rollWalk(up) {
+  const now = performance.now();
+  if (up) {
+    if (handY <= -setup.walkFull) setSprint(true);
+    else handY = handY > 0 ? 0 : handY ? -setup.walkFull : -setup.walkFull / 2;
+  } else if (handY < 0) {
+    handY = 0;
+    stopUntil = now + 2 * setup.stopMs;  // Rolling hard to stop must not back up.
+  } else if (now >= stopUntil) handY = setup.walkFull;
+}
+// A short click of the wheel button acts. Holding it opens the ring, and letting go picks.
+function pressWheel() {
+  if (ring) return;
+  ringTimer = setTimeout(() => {
+    ringTimer = 0;
+    if (mouseHeld() && canPlay()) openRing();
+  }, setup.ringMs);
+}
+function dropWheel() {
+  if (ring) return ring.moved && takeFromRing();
+  if (!ringTimer) return;
+  clearTimeout(ringTimer);
+  ringTimer = 0;
+  if (!mouseHeld() || !canPlay()) return;
+  if (driving) setLooking(!looking);
+  else btn(setup.jump, "tap");
 }
 function pressButtons(name) {
   if (name.includes("+")) for (const button of name.split("+")) holdFor(button, 200);
@@ -1197,7 +1257,7 @@ $("screenbox").addEventListener("mousemove", e => {
     const over = Math.hypot(handX, handY) / setup.walkFull;
     if (over > 1) { handX /= over; handY /= over; }
     return;
-  } else if (!fighting || !gun) {
+  } else if (!setup.direct && (!fighting || !gun)) {
     // No hand moves perfectly straight. Turning must not start a walk or change its speed.
     if (Math.abs(y) > (Math.abs(handY) > setup.dead ? 2 : 1) * Math.abs(x)) walkBy(y);
     if (Math.abs(y) > 2 * Math.abs(x)) x = 0;
@@ -1223,14 +1283,21 @@ $("screenbox").addEventListener("mousedown", e => {
   if (menus) {
     menuSteps = 0;
     if (e.button !== 1) btn(e.button ? "CIRCLE" : "CROSS", "tap");
+    else if (setup.direct) {
+      setMenus(false);
+      takeMouse();
+    }
     return;
   }
   if (!mouseHeld()) {
     if (e.button === 0) takeMouse();  // One right-click too many must not take the pointer away again.
     return;
   }
+  if (ring && setup.direct && e.button === 1) return;  // Letting go picks.
   if (ring) return e.button === 0 ? takeFromRing() : closeRing();
-  if (e.button === 2) return openRing();
+  if (setup.direct && e.button === 1) return pressWheel();
+  if (setup.direct && !driving) return pressClick(e.button, $(e.button ? "rightClick" : "leftClick").value);
+  if (e.button === 2 && !setup.direct) return openRing();
   if (hotwire) {
     if (e.button === 1) hotwire.stick = hotwire.stick === "left" ? "right" : "left";
     else hotwire = null;
@@ -1246,7 +1313,7 @@ $("screenbox").addEventListener("mousedown", e => {
   }
   if (e.button !== 0) return;
   if (fighting) {
-    if (acting()) return pressClick(clickButton || setup.punch);
+    if (acting()) return pressClick(0, clickButton || setup.punch);
     if (!gun) return pressButtons(setup.punch);
     shooting = true;  // One click fires a burst. Holding keeps firing, for those who want it.
     shootUntil = performance.now() + setup.burstMs;
@@ -1259,9 +1326,9 @@ $("screenbox").addEventListener("mousedown", e => {
   showPlay();
 });
 document.addEventListener("mouseup", e => {
-  if (e.button !== 0) return;
-  shooting = false;
-  if (!$("holdMode").checked) dropClick();
+  if (e.button === 1) return dropWheel();
+  if (e.button === 0) shooting = false;
+  if (!$("holdMode").checked) dropClick(e.button);
 });
 $("screenbox").addEventListener("wheel", e => {
   if (!$("mousePlay").checked || !canPlay() || !(menus || picking || (mouseWanted && mouseHeld()))) return;
@@ -1277,6 +1344,11 @@ $("screenbox").addEventListener("wheel", e => {
   rolledAt = performance.now();
   if (rolling || !e.deltaY) return;
   const up = e.deltaY < 0;
+  if (setup.direct && !driving) {
+    if (!roaming) rollWalk(up);
+    else if (!up) centerHand();
+    return showPlay();
+  }
   if (picking) {
     if (picking.next && !taking) btn(up ? picking.previous : picking.next, "tap");
     return;
@@ -1332,8 +1404,13 @@ $("gameSetup").addEventListener("change", () => {
   chooseSetup($("gameSetup").value);
   saveLayout();
 });
-$("lookSpeed").addEventListener("change", () => {
-  tuned[$("gameSetup").value] = {lookSpeed: $("lookSpeed").value};
+for (const id of ["leftClick", "rightClick"]) {
+  for (const b of ["R2", "L2", "SQUARE", "CROSS", "CIRCLE", "TRIANGLE", "R1", "L1"]) $(id).add(new Option(glyphs[b] || b, b));
+}
+for (const id of ["lookSpeed", "leftClick", "rightClick"]) $(id).addEventListener("change", () => {
+  dropClicks();
+  tuned[$("gameSetup").value] = Object.fromEntries(Object.keys(setup.sliders).map(id => [id, $(id).value]));
+  showPlay();
   saveLayout();
 });
 

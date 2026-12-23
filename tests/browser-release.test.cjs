@@ -991,7 +991,7 @@ test('Mouse play stops a movement that Click to hold started', async t => {
 });
 
 test('Mouse play moves through menus with the wheel and two clicks', async t => {
-  const {page, held, start, mode, choose} = await playPage(t, 'any');
+  const {page, held, start, mode, choose} = await playPage(t, 'wheel');
   const taps = async () => buttons(await sent(page)).map(b => b.join(' '));
   await start();
   await choose('Pause');
@@ -1060,7 +1060,7 @@ test('Mouse play keeps a weapon wheel open until a click takes one', async t => 
 });
 
 test('Mouse play works in any game, with nothing from one game in it', async t => {
-  const {page, held, free, move, start, click, press, roll, mode, labels, choose} = await playPage(t, 'any');
+  const {page, held, free, move, start, click, press, roll, mode, labels, choose} = await playPage(t, 'wheel');
   assert.deepEqual(await page.locator('#playPad button:visible').allTextContents(), ['Menus', 'Options']);
   await start();
   await press('right');
@@ -1093,12 +1093,12 @@ test('Mouse play works in any game, with nothing from one game in it', async t =
   await start();
   await choose('Get in');
   await free();
-  await page.locator('#gameSetup').selectOption('any');
+  await page.locator('#gameSetup').selectOption('wheel');
   assert.doesNotMatch(await mode(), /drive/, 'leaving the setup leaves driving');
 });
 
 test('In any game, a click repeats the last button picked', async t => {
-  const {page, held, free, move, start, click, press, roll, mode, choose} = await playPage(t, 'any');
+  const {page, held, free, move, start, click, press, roll, mode, choose} = await playPage(t, 'wheel');
   await start();
   await move(0, -70);
   await press('middle');
@@ -1128,7 +1128,7 @@ test('In any game, a click repeats the last button picked', async t => {
 });
 
 test('In any game, a click can hold a button while the mouse looks up and down', async t => {
-  const {page, held, move, start, click, press, mode, choose} = await playPage(t, 'any');
+  const {page, held, move, start, click, press, mode, choose} = await playPage(t, 'wheel');
   await start();
   await press('middle');
   await choose('More', 'Other buttons', 'R2');
@@ -1183,7 +1183,7 @@ test('In any game, a click can hold a button while the mouse looks up and down',
 });
 
 test('In any game, the mouse drives or moves any way', async t => {
-  const {page, move, start, click, mode, choose} = await playPage(t, 'any');
+  const {page, move, start, click, mode, choose} = await playPage(t, 'wheel');
   await start();
   await choose('More', 'Driving');
   await move(60, -70);
@@ -1205,6 +1205,111 @@ test('In any game, the mouse drives or moves any way', async t => {
   await move(40, 0);
   now = await sent(page);
   assert.ok(last(now, 'right').x > 0 && !last(now, 'left'));
+});
+
+test('Any game looks with the mouse, walks with the wheel and holds with both buttons', async t => {
+  const {page, held, move, start, press, roll, mode, labels} = await playPage(t, 'any');
+  await start();
+  assert.deepEqual(await sent(page), [], 'the click that takes the mouse presses nothing');
+  await move(30, -30);
+  let now = await sent(page);
+  assert.ok(last(now, 'right').x > 0 && last(now, 'right').y < 0 && !last(now, 'left'), 'looks both ways, never walks');
+  const walks = async () => { const m = last(await sent(page), 'left'); return m && m.y; };
+  await roll(-100);
+  assert.ok(await walks() > -0.8, 'walk');
+  await roll(-100);
+  assert.equal(await walks(), -1, 'run');
+  await roll(-100);
+  assert.deepEqual(buttons(await sent(page)), [['L3', 'tap']]);
+  assert.equal(await mode(), 'SPRINT');
+  await roll(100);
+  assert.equal(await walks(), 0, 'any roll back stops');
+  await page.waitForTimeout(200);
+  await roll(100);
+  assert.equal(await walks(), 1, 'and one more backs up');
+  await roll(-100);
+  assert.equal(await walks(), 0);
+  // Both mouse buttons hold, at once too, while the mouse keeps looking.
+  await page.mouse.down();
+  await page.mouse.down({button: 'right'});
+  await move(0, 30);
+  await page.waitForTimeout(200);
+  now = await sent(page);
+  assert.ok(last(now, 'right').y > 0);
+  assert.deepEqual(buttons(now), [['R2', 'press'], ['L2', 'press']]);
+  await page.mouse.up();
+  await page.waitForTimeout(50);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release']]);
+  await page.mouse.up({button: 'right'});
+  await page.waitForTimeout(50);
+  assert.deepEqual(buttons(await sent(page)), [['L2', 'release']]);
+  // A short wheel click jumps. Holding it opens the ring, and letting go picks.
+  await press('middle');
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'tap']]);
+  const pick = async (x, y) => {
+    await page.mouse.down({button: 'middle'});
+    await page.waitForTimeout(350);
+    await move(x, y);
+    await page.mouse.up({button: 'middle'});
+    await page.waitForTimeout(60);
+  };
+  await pick(0, -40);
+  assert.deepEqual(buttons(await sent(page)), [['TRIANGLE', 'tap']]);
+  await pick(-30, -30);
+  assert.deepEqual((await labels()).slice(0, 4), ['▲', 'Driving', '▶', 'Move any way'], 'More stays open');
+  await press('right');
+  assert.equal(await mode(), 'ON FOOT');
+  assert.deepEqual(buttons(await sent(page)), [], 'closing presses nothing');
+  const missing = await page.evaluate(() => {
+    const names = new Set([setup.ring, setup.more, setup.buttons].flat());
+    return [...document.querySelectorAll('#standard [data-b]')].map(el => el.dataset.b)
+      .filter(b => !names.has(b) && b !== 'OPTIONS');
+  });
+  assert.deepEqual(missing, []);
+  // Menus free the pointer, and a wheel click goes straight back to the same controls.
+  await pick(30, 30);
+  await held(false);
+  assert.equal(await mode(), 'MENUS');
+  await page.mouse.click(600, 300, {button: 'middle'});
+  await held(true);
+  await move(500, 500);  // The jump to the picture does not count.
+  await sent(page);
+  await move(0, -30);
+  assert.ok(last(await sent(page), 'right').y < 0);
+  // Every way out lets go.
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Escape');
+  await held(false);
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  await page.mouse.up();
+});
+
+test('Any game lets the player choose both click buttons', async t => {
+  const {page} = await playPage(t, 'any');
+  await page.locator('#leftClick').selectOption('SQUARE');
+  await page.locator('#gameSetup').selectOption('gta6');
+  assert.equal(await page.locator('#leftClick').isVisible(), false);
+  await page.reload();
+  await page.locator('#gameSetup').selectOption('any');
+  assert.equal(await page.locator('#leftClick').inputValue(), 'SQUARE');
+  assert.equal(await page.locator('#rightClick').inputValue(), 'L2');
+  assert.equal(await page.locator('#lookSpeed').inputValue(), '5');
+});
+
+test('With Click to hold on, a click in Any game holds until the next', async t => {
+  const {page, start, click, press} = await playPage(t, 'any');
+  await page.locator('#holdMode').check();
+  await start();
+  await sent(page);
+  await click();
+  await page.waitForTimeout(150);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'press']]);
+  await press('right');
+  assert.deepEqual(buttons(await sent(page)), [['L2', 'press']]);
+  await click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release']]);
 });
 
 test('Mouse play is off by default, and saves its settings', async t => {
