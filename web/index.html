@@ -945,7 +945,7 @@ function render(s) {
   l.className = "pill " + (!s.linked ? "bad" : s.connected ? "ok" : "warn");
   $("setup").classList.toggle("hidden", !!s.linked || !s.reachable);
   $("msg").textContent = s.protected_content
-    ? "Protected content. No picture is available."
+    ? "The PS5 hides this picture here. Watch your TV. These buttons still work."
     : (s.message || "");
 }
 async function tick() {
