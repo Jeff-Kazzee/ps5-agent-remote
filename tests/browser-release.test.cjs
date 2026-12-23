@@ -797,6 +797,16 @@ test('Jump forward walks and jumps while it is pressed, and lets go of both', as
   await steps();
   await page.keyboard.up(' ');
   assert.deepEqual(await steps(), []);
+  // A stick grabbed during a keyboard jump stays with the player when the jump ends.
+  const pad = await page.locator('#overlay [data-stick="left"]').boundingBox();
+  await jump.press('Enter');
+  await page.mouse.move(pad.x + 20, pad.y + pad.height / 2);
+  await page.mouse.down();
+  await steps();
+  await page.waitForTimeout(700);
+  assert.deepEqual(await steps(), ['CROSS release']);
+  await page.mouse.up();
+  assert.deepEqual(await steps(), ['left end 0']);
 });
 
 test('full screen shows only the picture and a controller that works', async t => {

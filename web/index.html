@@ -1018,7 +1018,7 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
   pad.addEventListener("pointerdown", (e) => {
     if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
-    if (which === "left") draggingLeft = true;
+    if (which === "left") draggingLeft = end;
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
     move(e);
@@ -1044,15 +1044,16 @@ $("platformer").addEventListener("change", () => {
   const end = e => {
     if (activePointers.get(end) !== e.pointerId) return;
     activePointers.delete(end);
-    draggingLeft = false;
     jump.classList.remove("down");
     btn("CROSS", "release");
+    if (draggingLeft !== end) return;  // The player has taken the stick since.
+    draggingLeft = false;
     send({type: "stick", stick: "left", phase: "end", x: 0, y: 0});
   };
   const start = e => {
     if (!canSend() || draggingLeft) return;
     activePointers.set(end, e.pointerId);
-    draggingLeft = true;
+    draggingLeft = end;
     jump.classList.add("down");
     movement = null;
     showHolds();
