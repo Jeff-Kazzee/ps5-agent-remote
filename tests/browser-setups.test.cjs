@@ -539,3 +539,102 @@ test('a dragged stick and the menu cursor do not fight with an action', async t 
   assert.deepEqual(await sent(page), []);
   assert.match(await held(page), /Left stick up/);
 });
+
+test('several ways to hold one button all have to let go', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  await addButton(page, 'Both', 'time 0.5', ['L2', 'R2']);
+  await addButton(page, 'Shoulder', 'switch', ['L1', 'RIGHT_UP']);
+  await page.locator('#tab-keys').click();
+  await page.locator('#key-RIGHT_UP').selectOption('g');
+  await page.locator('#editDone').click();
+  await page.locator('#holdMode').check();
+  await page.evaluate(() => document.activeElement.blur());
+  await sent(page);
+  await page.keyboard.down('1');  // A pedal on L2.
+  await mine(page, 'Both').click();
+  await wait(900);
+  assert.deepEqual(await sent(page), ['L2 press', 'L2 press', 'R2 press', 'R2 release']);
+  await page.keyboard.up('1');
+  assert.deepEqual(await sent(page), ['L2 release']);
+  await page.locator('[data-hold="L1"]').click();
+  await mine(page, 'Shoulder').click();
+  await wait(100);
+  await page.locator('[data-hold="L1"]').click();
+  assert.deepEqual(await sent(page), ['L1 press', 'right start 0,-1']);
+  // A drag takes the stick, and the first button must not let go of what a key then holds.
+  await page.locator('[data-stick="right"]').click();
+  await page.evaluate(() => document.activeElement.blur());
+  await sent(page);
+  await page.keyboard.down('g');
+  await mine(page, 'Shoulder').click();
+  await wait(300);
+  assert.deepEqual(await sent(page), ['right start 0,-1', 'L1 release']);
+  await page.keyboard.up('g');
+  assert.deepEqual(await sent(page), ['right end']);
+});
+
+test('an Assist request stops actions, and nothing late cancels it', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  await addButton(page, 'Series', 'steps', ['UP', 'DOWN', 'UP']);
+  await addButton(page, 'On', 'switch', ['L1', 'LEFT_UP']);
+  await page.locator('#editDone').click();
+  await mine(page, 'On').click();
+  await wait(100);
+  await mine(page, 'Series').click();
+  await sent(page);
+  await page.evaluate(() => renderAssist({ phase: 'waiting', version: 9, title: 'Game', message: '' }));
+  assert.deepEqual((await sent(page)).sort(), ['L1 release', 'UP release', 'left end']);
+  await wait(700);
+  assert.deepEqual(await sent(page), []);
+});
+
+test('aiming, fists and the menu cursor keep working around the player\'s own choices', async t => {
+  const page = await remote(t);
+  await ownSetup(page, 'gta6');
+  await page.locator('#tab-mouse').click();
+  await page.locator('#on-aim-up').selectOption('L2');
+  await page.locator('#on-aim-down').selectOption('a2');
+  await page.locator('#on-fists-left').selectOption('');
+  await page.locator('#on-fists-down').selectOption('a5');
+  await page.locator('#tab-keys').click();
+  await page.locator('#key-LEFT_UP').selectOption('g');
+  await playing(page);
+  await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' });
+  await wait(60);
+  await sent(page);
+  await page.mouse.wheel(0, -100);
+  await wait(400);
+  assert.equal((await sent(page)).at(-1), 'L2 press', 'aiming goes on after a tap of its button');
+  await page.mouse.wheel(0, 100);
+  await wait(250);
+  assert.deepEqual(await sent(page), ['R2 press'], 'a roll fires for the full time too');
+  await wait(300);
+  await page.mouse.click(600, 400, { button: 'right' });
+  await page.locator('#fists').waitFor();  // It shows once the browser gives the pointer back.
+  await page.locator('#menus').click();
+  await page.locator('#cursor').click();
+  await page.evaluate(() => document.activeElement.blur());
+  const box = await page.locator('#screenbox').boundingBox();
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2);
+  await sent(page);
+  await page.keyboard.press('g');
+  await wait(300);
+  assert.match((await sent(page)).at(-1), /^left start (1|0\.99)/, 'the map goes on moving');
+});
+
+test('passing over a choice in a list adds nothing', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  const before = await page.evaluate(() => JSON.stringify(raw[$('gameSetup').value]));
+  await page.locator('#tab-mouse').click();
+  for (const what of ['aim', 'wheel', 'CROSS', '']) await page.locator('#on-look-up').selectOption(what);
+  assert.equal(await page.evaluate(() => JSON.stringify(raw[$('gameSetup').value])), before);
+  await page.locator('#setupFile').setInputFiles({ name: 'x.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ps5RemoteSetup: 1, name: 'Last', actions: [{ id: 'a9999', name: 'Z', parts: ['UP'] }] })) });
+  await page.waitForFunction(() => $('editNote').textContent.startsWith('Opened Last'));
+  await page.locator('#tab-buttons').click();
+  await page.locator('#addAction').click();
+  assert.equal(await page.locator('#editBody fieldset').count(), 2);
+});

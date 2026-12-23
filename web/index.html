@@ -485,7 +485,10 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
-  if (view.phase === "waiting") stopPlaying();  // The picture stops answering, so nothing may stay pushed.
+  if (view.phase === "waiting") {  // The picture stops answering, so nothing may stay pushed.
+    stopPlaying();
+    stopActions();
+  }
   if (view.phase === "active") $("editor").close();  // Stop must stay in reach.
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
@@ -603,6 +606,9 @@ function holdControl(group, name, axes) {
       if (dragging.left) return;
       if (movement === name) setMovement(null);
       else setMovement(name, axes);
+    } else if (claims.has(name)) {
+      // One of the player's own buttons holds it as well, so it stays down until both let go.
+      if (!ours.delete(name)) ours.add(name);
     } else {
       const down = !heldButtons.delete(name);
       if (down) heldButtons.add(name);
@@ -737,6 +743,7 @@ let walking = false, driving = false, brakeUntil = 0, playFrame = 0, playedAt = 
 let handX = 0, handY = 0;  // Where the hand is from the stick's center.
 let justTaken = false;     // The first movement after taking the mouse can include the jump there.
 let owedX = 0, owedY = 0;  // Degrees the camera still has to turn. A stick can only turn so fast.
+let wished = {};           // Where Mouse play wants each stick, also while a player's own button has it.
 let pushed = {};           // What Mouse play is holding: each stick and trigger, as last sent.
 const mouseHeld = () => document.pointerLockElement === $("screenbox");
 const canPlay = () => $("mousePlay").checked && canSend() && pictureShown() &&
@@ -753,6 +760,7 @@ function cameraTilt(speed) {
 const past = (v, full) => Math.min(1, Math.max(0, (Math.abs(v) - setup.dead) / (full - setup.dead)));
 const ease = (from, share) => from + (1 - from) * share;
 function pushStick(stick, x, y) {
+  wished[stick] = [x, y];
   if (tilted[stick]) return;  // A button of the player's holds it.
   const now = x || y ? x.toFixed(2) + "," + y.toFixed(2) : undefined;
   if (now === pushed[stick]) return;
@@ -791,7 +799,7 @@ function showPlay() {
   const pad = picking ? "pick" : menus ? "menus" : "play";
   for (const el of document.querySelectorAll("#playPad [data-in]")) el.hidden = !el.dataset.in.split(" ").includes(pad);
   $("drive").hidden = pad !== "play" || !setup.gas;
-  $("fists").hidden = pad !== "play" || !setup.aim || !setup.mouse.fists.left;
+  $("fists").hidden = pad !== "play" || !setup.aim || !Object.values(setup.mouse.fists).some(what => what && what !== "aim");
   $("menus").textContent = menus ? "Play" : "Menus";
   $("cursor").setAttribute("aria-pressed", String(cursor));
   $("drive").setAttribute("aria-pressed", String(driving));
@@ -826,6 +834,7 @@ function chooseSetup(name) {
 // Forget without sending, for when everything has been released already.
 function forgetPlay() {
   pushed = {};
+  wished = {};
   mouseWanted = walking = fighting = cursor = false;
   picking = null;
   clearTimeout(taking);

@@ -229,6 +229,7 @@ function tilt(side) {
   if (on && side === "left") movement = null;
   tilted[side] = on;
   delete pushed[side];  // Mouse play sends its own again once this ends.
+  if (!on && (picking || cursor) && wished[side]) pushStick(side, ...wished[side]);
 }
 function claim(part) {
   claims.set(part, (claims.get(part) || 0) + 1);
@@ -247,14 +248,20 @@ function unclaim(part) {
   claims.delete(part);
   if (isStick(part)) tilt(STICKS[part].side);
   else if (ours.delete(part) && heldButtons.delete(part)) {
-    btn(part, "release");
+    if (!isDown(part)) btn(part, "release");
     delete pushed[part];
   }
 }
+// A key, pedal or on-screen button holds it too, and lets go of it later.
+const isDown = button => Boolean(document.querySelector(`[data-b="${button}"].down`));
 // Another control takes this stick over, so actions stop pushing it.
 function takeStick(side) {
   const onSide = part => isStick(part) && STICKS[part].side === side;
   for (const [what, run] of doing) if (run.parts.every(onSide)) { clearTimeout(run.timer); doing.delete(what); }
+  for (const run of doing.values()) {
+    run.held = run.held.filter(part => !onSide(part));
+    run.lost.add(side);
+  }
   for (const part of claims.keys()) if (onSide(part)) claims.delete(part);
   tilted[side] = false;
   delete pushed[side];
@@ -280,13 +287,16 @@ function finish(what, run) {
 }
 // Let go of a held click at once. What the player switched on stays on.
 function drop(what) {
+  if (doing.get(what)?.how === "hold") stopAction(what);
+}
+function stopAction(what) {
   const run = doing.get(what);
-  if (run?.how !== "hold") return;
   clearTimeout(run.timer);
   run.held.forEach(unclaim);
   doing.delete(what);
   showHolds();
 }
+const stopActions = () => [...doing.keys()].forEach(stopAction);
 function letGo(what, run) {
   run.ending = true;
   if (!run.ready || run.finishing) return;
@@ -297,12 +307,14 @@ function letGo(what, run) {
   else finish(what, run);
 }
 function begin(what, action, ends) {
-  const run = {how: action.how, parts: action.parts, held: [], shortest: 1000 * (["hold", "time"].includes(action.how) && action.seconds || 0.1), ending: ends};
+  const run = {how: action.how, parts: action.parts, held: [], lost: new Set(), shortest: 1000 * (["hold", "time"].includes(action.how) && action.seconds || 0.1), ending: ends};
   doing.set(what, run);
   const press = i => {
     const part = run.parts[i];
-    claim(part);
-    run.held.push(part);
+    if (!isStick(part) || !run.lost.has(STICKS[part].side)) {
+      claim(part);
+      run.held.push(part);
+    }
     if (action.how === "steps") {
       later(run, 100, () => {
         unclaim(run.held.pop());
@@ -336,7 +348,8 @@ function act(what, phase) {
         run.readyAt = performance.now();
       }
     }
-  } else if (parts.length === 1 && isButton(parts[0]) && (how === "tap" || (how === "hold" && phase === "tap"))) {
+  } else if (parts.length === 1 && isButton(parts[0]) && !pushed[parts[0]] && !isDown(parts[0]) &&
+      (how === "tap" || (how === "hold" && phase === "tap" && !(action.seconds > 0.1)))) {
     btn(parts[0], "tap");
   } else begin(what, action, how === "tap" || how === "time" || (how === "hold" && phase === "tap"));
   showHolds();
@@ -450,8 +463,10 @@ function put(id, data, field, note = "Saved.", typed = false) {
   choose(data ? id : "any");
   drawEditor(saved ? note : "This browser couldn't save it. It lasts until you close the page, so save it to a file.", typed);
 }
-function change(field, edit, typed) {
-  const id = chosen(), data = current(id);
+// restart: another choice in the same list replaces the last one, with everything that one added.
+function change(field, edit, typed, restart) {
+  const id = chosen(), last = undos.at(-1);
+  const data = restart && last?.field === id + field ? structuredClone(last.before) : current(id);
   edit(data);
   put(id, data, field && id + field, undefined, typed);
 }
@@ -541,7 +556,8 @@ const TABS = {
         + "or stay on until you click again. You can also put it on a key here, or on a click under Mouse."}),
       ...rows,
       ...(data.actions.length < LIMITS.actions ? [press("addAction", "Add a button", () => change("", next => {
-        const n = Math.max(0, ...next.actions.map(a => +a.id.slice(1))) + 1;
+        let n = 1;
+        while (next.actions.some(a => a.id === "a" + n)) n++;
         next.actions.push({id: "a" + n, name: "Button " + n});
       }))] : []),
     ];
@@ -566,7 +582,7 @@ const TABS = {
           if (v === "aim") next.aim ||= "L2";
           if (v === "sprint") next.sprint ||= "L3";
           if (v === "wheel" && !next.wheels.length) next.wheels.push({name: "Wheel", hold: "L1"});
-        }))))),
+        }, false, true))))),
       make("fieldset", {}, make("legend", {textContent: "Held or pressed for you"}),
         pick("page-aim", "Aim holds", nothing, data.aim, v => change("page-aim", next => { next.aim = v; })),
         pick("page-sprint", "Sprint presses", nothing, data.sprint, v => change("page-sprint", next => { next.sprint = v; })),
