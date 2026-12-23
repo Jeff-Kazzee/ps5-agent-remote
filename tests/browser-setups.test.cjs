@@ -51,21 +51,39 @@ async function ownSetup(page, from = 'any') {
 async function addButton(page, name, how, parts, key = '') {
   await page.locator('#tab-buttons').click();
   await page.locator('#addAction').click();
-  const id = '#do-a' + await page.locator('#editBody fieldset').count();
+  const id = '#' + (await page.locator('#editBody fieldset').last().locator('input').first().getAttribute('id')).replace('-name', '');
   await page.locator(id + '-name').fill(name);
   await page.locator(id + '-how').selectOption(how);
   for (const [i, part] of parts.entries()) await page.locator(id + '-part' + i).selectOption(part);
   if (key) await page.locator(id + '-key').selectOption(key);
 }
-async function playing(page, gun = false) {
+async function playing(page) {
   await page.locator('#editDone').click();
   await page.evaluate(() => { $('video').classList.remove('hidden'); $('screenmsg').classList.add('hidden'); });
   await page.locator('#mousePlay').check();
-  if (gun) await page.locator('#gun').click();
   await page.locator('#screenbox').click({ position: { x: 60, y: 60 } });
   await page.waitForFunction(() => $('screenbox').classList.contains('captured'));
-  await wait(60);
+  await turn(page, 500, 500);  // The jump to the picture is left out.
   await sent(page);
+}
+// While the browser holds the pointer, a mouse only reports how far it moved.
+async function turn(page, x, y) {
+  await page.evaluate(([x, y]) => $('screenbox').dispatchEvent(new MouseEvent('mousemove', { movementX: x, movementY: y })), [x, y]);
+  await wait(60);
+}
+const mode = page => page.locator('#playMode').textContent();
+const press = async (page, button = 'left') => { await page.mouse.down({ button }); await page.mouse.up({ button }); await wait(60); };
+const labels = page => page.locator('#ring g').evaluateAll(all => all.map(g => [...g.querySelectorAll('text')].map(el => el.textContent).join(' ')));
+// Open the wheel menu and click each name in turn.
+async function choose(page, ...names) {
+  await press(page, 'right');
+  for (const name of names) {
+    const all = await labels(page), angle = all.indexOf(name) / all.length * 2 * Math.PI;
+    assert.ok(all.includes(name), name + ' in ' + all);
+    await turn(page, Math.sin(angle) * 40, -Math.cos(angle) * 40);
+    assert.equal(await mode(page), name);
+    await press(page);
+  }
 }
 
 test('one click holds a button, tilts a stick and presses another, in order', async t => {
@@ -89,9 +107,9 @@ test('on and off, a short series, and buttons that share a control', async t => 
   await addButton(page, 'Run', 'switch', ['L1', 'LEFT_UP']);
   await addButton(page, 'Also L1', 'switch', ['L1', 'LEFT_RIGHT']);
   await addButton(page, 'Series', 'steps', ['UP', 'CROSS']);
-  await page.locator('#do-a3-show').uncheck();
+  await page.locator('#do-a6-show').uncheck();
   assert.equal(await mine(page, 'Series').count(), 0);
-  await page.locator('#do-a3-show').check();
+  await page.locator('#do-a6-show').check();
   await page.locator('#editDone').click();
   await sent(page);
   await mine(page, 'Run').click();
@@ -190,18 +208,17 @@ test('keys press buttons, sticks and actions, and Esc cannot be taken', async t 
 
 test('clicks and rolls on the picture do what the player chose', async t => {
   const page = await remote(t);
-  await ownSetup(page);
+  await ownSetup(page, 'gta6');
   await addButton(page, 'Roll away', 'tap', ['LEFT_LEFT', 'CIRCLE']);
   await addButton(page, 'Crouch', 'switch', ['R3']);
   await page.locator('#tab-mouse').click();
-  await page.locator('#on-look-left').selectOption('SQUARE');
-  await page.locator('#on-look-middle').selectOption('walk');
-  await page.locator('#on-walk-middle').selectOption('a2');
-  await page.locator('#on-look-up').selectOption('a1');
-  await page.locator('#on-look-down').selectOption('wheel');
+  await page.locator('#on-foot-left').selectOption('SQUARE');
+  await page.locator('#on-foot-middle').selectOption('a12');
+  await page.locator('#on-foot-up').selectOption('a11');
+  await page.locator('#on-foot-down').selectOption('w2');
   await playing(page);
   assert.equal(await page.locator('#playHint').textContent(),
-    'Click: □ Square. Wheel up: Roll away, down: Wheel, click: walk. Right-click: buttons. Esc: stop.');
+    'Click: □ Square. Wheel up: Roll away, down: Radio, click: Crouch. Right-click: menu.');
   await page.mouse.down();
   await wait(200);
   assert.deepEqual(await sent(page), ['SQUARE press']);
@@ -211,34 +228,27 @@ test('clicks and rolls on the picture do what the player chose', async t => {
   await page.mouse.wheel(0, -100);
   await wait(500);
   assert.deepEqual(await sent(page), ['left start -1,0', 'CIRCLE press', 'left end', 'CIRCLE release']);
-  await page.mouse.down({ button: 'middle' });
-  await page.mouse.up({ button: 'middle' });
-  assert.equal(await page.locator('#playMode').textContent(), 'WALK');
-  await page.mouse.down({ button: 'middle' });
-  await page.mouse.up({ button: 'middle' });
-  await page.mouse.down();  // Walking still stops on a left-click, and what is switched on stays on.
-  await page.mouse.up();
-  assert.equal(await page.locator('#playMode').textContent(), 'LOOK');
+  await press(page, 'middle');
   await page.mouse.wheel(0, 100);
   await wait(100);
-  assert.equal(await page.locator('#playMode').textContent(), 'WHEEL');
-  assert.deepEqual(await sent(page), ['R3 press', 'L1 press']);
-  assert.match(await held(page), /R3/);
+  assert.equal(await mode(page), 'RADIO');
+  assert.deepEqual(await sent(page), ['R3 press', 'LEFT press']);
+  assert.match(await held(page), /R3/, 'what is switched on stays on');
 });
 
 test('a hold on a click ends when the mouse is let go or right-clicked', async t => {
   const page = await remote(t);
   await ownSetup(page, 'gta6');
-  await playing(page, true);
-  await page.mouse.down({ button: 'middle' });
-  await page.mouse.up({ button: 'middle' });
-  await wait(60);
+  await playing(page);
+  await choose(page, 'Aim gun');
   await page.mouse.down();
   await wait(600);
   assert.deepEqual(await sent(page), ['L2 press', 'R2 press'], 'holding keeps firing');
-  await page.mouse.click(600, 400, { button: 'right' });
+  await page.mouse.down({ button: 'right' });
   await wait(100);
-  assert.deepEqual((await sent(page)).sort(), ['L2 release', 'R2 release']);
+  assert.deepEqual(await sent(page), ['R2 release'], 'the wheel menu opens and the aim stays');
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1), 'release_all');
   assert.equal(await held(page), 'Held: none');
 });
 
@@ -247,15 +257,13 @@ test('Mouse play and Click to hold can share the left stick', async t => {
   await page.locator('#holdMode').check();
   await page.locator('#customize').click();
   await playing(page);
-  await page.mouse.click(600, 400, { button: 'right' });
+  await choose(page, 'Free mouse');
+  await page.waitForFunction(() => !$('screenbox').classList.contains('captured'));
   await page.locator('[data-hold="Up"]').click();
   await page.locator('#screenbox').click({ position: { x: 60, y: 60 } });
   await page.waitForFunction(() => $('screenbox').classList.contains('captured'));
-  assert.equal(await page.locator('#playMode').textContent(), 'WALK');
   await sent(page);
-  await page.mouse.down();
-  await page.mouse.up();
-  assert.equal(await page.locator('#playMode').textContent(), 'LOOK');
+  await press(page);
   assert.deepEqual(await sent(page), ['left end']);
 });
 
@@ -266,7 +274,7 @@ test('changes are kept, can be undone, and never touch the built-in setups', asy
   await ownSetup(page, 'gta6');
   assert.equal(await page.locator('#editTitle').textContent(), 'My GTA 6');
   await page.locator('#tab-mouse').click();
-  await page.locator('#on-walk-up').selectOption('SQUARE');
+  await page.locator('#on-foot-down').selectOption('SQUARE');
   await page.locator('#page-gas').selectOption('CROSS');
   await page.locator('#editUndo').click();
   assert.equal(await page.locator('#page-gas').inputValue(), 'R2');
@@ -276,7 +284,7 @@ test('changes are kept, can be undone, and never touch the built-in setups', asy
   await page.reload();
   assert.equal(await page.locator('#gameSetup option:checked').textContent(), 'My GTA 6');
   assert.equal(await page.locator('#lookSpeed').inputValue(), '9');
-  assert.equal(await page.evaluate(() => setup.mouse.walk.up), 'SQUARE');
+  assert.equal(await page.evaluate(() => setup.mouse.foot.down), 'SQUARE');
   assert.equal(await page.evaluate(() => JSON.stringify(raw.gta6)), original);
   // Deleting is one step to undo, with the slider where it was.
   await page.locator('#customize').click();
@@ -289,10 +297,10 @@ test('changes are kept, can be undone, and never touch the built-in setups', asy
   // Removing a button also takes it off the mouse.
   await page.locator('#tab-buttons').click();
   await page.getByRole('button', { name: 'Delete jump' }).click();
-  assert.equal(await page.evaluate(() => setup.mouse.look.up), '');
+  assert.equal(await page.evaluate(() => setup.mouse.foot.up), '');
   await page.getByRole('button', { name: 'Delete fire' }).click();
   await page.locator('#editUndo').click();
-  assert.deepEqual(await page.evaluate(() => [setup.mouse.look.up, setup.mouse.aim.left]), ['', 'a2'], 'each delete is its own step');
+  assert.deepEqual(await page.evaluate(() => [setup.mouse.foot.up, setup.mouse.aim.left]), ['', 'a2'], 'each delete is its own step');
 });
 
 test('a saved file opens on another PC and plays the same', async t => {
@@ -342,9 +350,11 @@ test('files that do not fit are refused with a reason, and nothing changes', asy
     [{ ...good, actions: [action, action] }, /can't be read/],
     [{ ...good, actions: Array(25).fill(action) }, /more than 24/],
     [{ ...good, actions: [{ ...action, how: 'toString' }] }, /doesn't know/],
-    [{ ...good, mouse: { look: { left: 'a7' } } }, /doesn't know/], [{ ...good, mouse: { look: { left: 'brake' } } }, /doesn't know/],
+    [{ ...good, mouse: { foot: { left: 'a7' } } }, /doesn't know/], [{ ...good, mouse: { aim: { left: 'sprint' } } }, /doesn't know/],
     [{ ...good, keys: { CROSS: 'escape' } }, /doesn't know/], [{ ...good, keys: { CROSS: 'x', CIRCLE: 'x' } }, /X key twice/],
-    [{ ...good, keys: { RELEASE: 'x' } }, /doesn't know/], [{ ...good, wheels: [{ name: 'x' }] }, /no button/],
+    [{ ...good, keys: { RELEASE: 'x' } }, /doesn't know/], [{ ...good, wheels: [{ id: 'w1', name: 'x' }] }, /no button/],
+    [{ ...good, ring: { foot: ['a7'] } }, /doesn't know/], [{ ...good, ring: { foot: 'free' } }, /wheel menu/],
+    [{ ...good, ring: { foot: Array(9).fill('') } }, /wheel menu/], [{ ...good, wheels: [{ hold: 'L1' }] }, /can't be read/],
     ['"' + 'x'.repeat(70000) + '"', /too big/],
   ];
   for (const [content, reason] of cases) {
@@ -357,11 +367,12 @@ test('files that do not fit are refused with a reason, and nothing changes', asy
   }
   assert.equal(await page.locator('#gameSetup option').count(), 2);
   // Anything the app doesn't know stays out, and a short file gets the usual settings.
-  const extra = { ...good, name: 'A\u202Eb\n c', script: 'alert(1)', __proto__x: 1, mouse: { look: { left: 'walk', onclick: 'x' } } };
+  const extra = { ...good, name: 'A\u202Eb\n c', script: 'alert(1)', __proto__x: 1, mouse: { foot: { left: 'stop', onclick: 'x' } }, ring: { foot: ['CROSS'], onclick: ['x'] } };
   await page.locator('#setupFile').setInputFiles({ name: 'ok.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(extra)) });
   await page.waitForFunction(() => $('editNote').textContent.startsWith('Opened A b c'));
   const kept = await page.evaluate(() => raw[$('gameSetup').value]);
-  assert.ok(!('script' in kept) && !('onclick' in kept.mouse.look));
+  assert.ok(!('script' in kept) && !('onclick' in kept.mouse.foot) && !('onclick' in kept.ring));
+  assert.deepEqual(kept.ring.foot.filter(Boolean), ['CROSS', 'free'], 'a wheel menu always gives the mouse back');
   assert.equal(kept.keys.CROSS, 'enter');
 });
 
@@ -387,22 +398,22 @@ test('a keyboard alone makes a button, uses it and saves', async t => {
   await page.keyboard.press('Enter');
   await tabTo('addAction');
   await page.keyboard.press('Enter');
-  await tabTo('do-a1-name');
+  await tabTo('do-a4-name');
   await page.keyboard.press('Control+A');
   await page.keyboard.type('Jump');
-  await tabTo('do-a1-how');
+  await tabTo('do-a4-how');
   await page.keyboard.type('Click on');
-  assert.equal(await focus(), 'do-a1-how', 'the list keeps focus after a change');
-  await tabTo('do-a1-part0');
+  assert.equal(await focus(), 'do-a4-how', 'the list keeps focus after a change');
+  await tabTo('do-a4-part0');
   await page.keyboard.type('L1');
-  await tabTo('do-a1-part1');
+  await tabTo('do-a4-part1');
   await page.keyboard.type('Left stick up');
-  assert.equal(await page.locator('#do-a1-part1').inputValue(), 'LEFT_UP');
-  assert.equal(await page.locator('#do-a1-part2').count(), 1, 'there is room for more at once');
+  assert.equal(await page.locator('#do-a4-part1').inputValue(), 'LEFT_UP');
+  assert.equal(await page.locator('#do-a4-part2').count(), 1, 'there is room for more at once');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#editor').isVisible(), false);
   await sent(page);
-  await page.locator('[data-mine="a1"]').focus();
+  await page.locator('[data-mine="a4"]').focus();
   await page.keyboard.press('Enter');
   await wait(150);
   assert.deepEqual(await sent(page), ['L1 press', 'left start 0,-1']);
@@ -416,7 +427,7 @@ test('the editor fits small screens, and Assist closes it', async t => {
   await ownSetup(page, 'gta6');
   for (const width of [360, 1366]) {
     await page.setViewportSize({ width, height: 640 });
-    for (const tab of ['buttons', 'mouse', 'keys', 'share']) {
+    for (const tab of ['buttons', 'mouse', 'ring', 'keys', 'share']) {
       await page.locator('#tab-' + tab).click();
       assert.ok(await page.locator('#editBody').evaluate(el => el.scrollWidth <= el.clientWidth), tab + ' ' + width);
       const done = await page.locator('#editDone').boundingBox();
@@ -441,14 +452,14 @@ test('typing a name never swallows the next click or Tab', async t => {
     await page.keyboard.press('Control+A');
     await page.keyboard.type(words);
   };
-  await type('#do-a1-name', 'Jump');
+  await type('#do-a4-name', 'Jump');
   await page.locator('#addAction').click();
-  assert.equal(await page.locator('#editBody fieldset').count(), 2);
-  await type('#do-a1-name', '  Leap ');
+  assert.equal(await page.locator('#editBody fieldset').count(), 5);
+  await type('#do-a4-name', '  Leap ');
   await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'do-a1-how');
-  assert.equal(await page.locator('#do-a1-name').inputValue(), 'Leap');
-  assert.equal(await page.locator('#do-a1-delete').textContent(), 'Delete Leap');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'do-a4-how');
+  assert.equal(await page.locator('#do-a4-name').inputValue(), 'Leap');
+  assert.equal(await page.locator('#do-a4-delete').textContent(), 'Delete Leap');
   await page.locator('#editDone').click();
   await page.locator('#mousePlay').check();
   await page.locator('#lookSpeed').fill('9');
@@ -464,10 +475,9 @@ test('quick clicks and two mouse buttons each keep what they hold', async t => {
   const page = await remote(t);
   await ownSetup(page, 'gta6');
   await page.locator('#tab-mouse').click();
-  await page.locator('#on-look-left').selectOption('SQUARE');
-  await page.locator('#on-look-middle').selectOption('CIRCLE');
-  await page.locator('#on-look-up').selectOption('aim');
-  await playing(page, true);
+  await page.locator('#on-foot-left').selectOption('SQUARE');
+  await page.locator('#on-foot-middle').selectOption('CIRCLE');
+  await playing(page);
   await page.mouse.down();
   await page.mouse.down({ button: 'middle' });
   await wait(150);
@@ -476,8 +486,7 @@ test('quick clicks and two mouse buttons each keep what they hold', async t => {
   await page.mouse.up({ button: 'middle' });
   await wait(150);
   assert.deepEqual(await sent(page), ['SQUARE release', 'CIRCLE release']);
-  await page.mouse.wheel(0, -100);
-  await wait(100);
+  await choose(page, 'Aim gun');
   await sent(page);
   await page.mouse.down(); await page.mouse.up();
   await wait(250);
@@ -493,8 +502,8 @@ test('a hold started again too soon, and a hidden one, still show and work', asy
   await ownSetup(page);
   await addButton(page, 'Combo', 'hold', ['L1', 'SQUARE'], 'g');
   await addButton(page, 'Hidden', 'switch', ['R2'], 'h');
-  await page.locator('#do-a1-show').uncheck();
-  await page.locator('#do-a2-show').uncheck();
+  await page.locator('#do-a4-show').uncheck();
+  await page.locator('#do-a5-show').uncheck();
   await page.locator('#editDone').click();
   await page.evaluate(() => document.activeElement.blur());
   await sent(page);
@@ -597,13 +606,12 @@ test('aiming, fists and the menu cursor keep working around the player\'s own ch
   await page.locator('#tab-mouse').click();
   await page.locator('#on-aim-up').selectOption('L2');
   await page.locator('#on-aim-down').selectOption('a2');
-  await page.locator('#on-fists-left').selectOption('');
-  await page.locator('#on-fists-down').selectOption('a5');
+  await page.locator('#on-act-left').selectOption('');
+  await page.locator('#on-act-down').selectOption('a5');
   await page.locator('#tab-keys').click();
   await page.locator('#key-LEFT_UP').selectOption('g');
-  await playing(page, true);
-  await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' });
-  await wait(60);
+  await playing(page);
+  await choose(page, 'Aim gun');
   await sent(page);
   await page.mouse.wheel(0, -100);
   await wait(400);
@@ -612,8 +620,8 @@ test('aiming, fists and the menu cursor keep working around the player\'s own ch
   await wait(250);
   assert.deepEqual(await sent(page), ['R2 press'], 'a roll fires for the full time too');
   await wait(300);
-  await page.mouse.click(600, 400, { button: 'right' });
-  await page.locator('#gun').waitFor();  // It shows once the browser gives the pointer back.
+  await choose(page, 'Free mouse');
+  await page.waitForFunction(() => !$('screenbox').classList.contains('captured'));
   await page.locator('#menus').click();
   await page.locator('#cursor').click();
   await page.evaluate(() => document.activeElement.blur());
@@ -630,7 +638,7 @@ test('passing over a choice in a list adds nothing', async t => {
   await ownSetup(page);
   const before = await page.evaluate(() => JSON.stringify(raw[$('gameSetup').value]));
   await page.locator('#tab-mouse').click();
-  for (const what of ['aim', 'wheel', 'CROSS', '']) await page.locator('#on-look-up').selectOption(what);
+  for (const what of ['sprint', 'CROSS', 'a1']) await page.locator('#on-foot-up').selectOption(what);
   assert.equal(await page.evaluate(() => JSON.stringify(raw[$('gameSetup').value])), before);
   await page.locator('#setupFile').setInputFiles({ name: 'x.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ ps5RemoteSetup: 1, name: 'Last', actions: [{ id: 'a9999', name: 'Z', parts: ['UP'] }] })) });
@@ -640,28 +648,26 @@ test('passing over a choice in a list adds nothing', async t => {
   assert.equal(await page.locator('#editBody fieldset').count(), 2);
 });
 
-test('aiming needs Gun only when the setup also has something to do with fists', async t => {
+test('with nothing to do in a fight, the same click aims at once', async t => {
   const page = await remote(t);
   await ownSetup(page);
   await page.locator('#tab-mouse').click();
-  await page.locator('#on-look-middle').selectOption('aim');
+  for (const slot of ['left', 'up', 'down']) await page.locator('#on-act-' + slot).selectOption('');
   await playing(page);
-  assert.equal(await page.locator('#gun').getAttribute('hidden'), '');
   assert.match(await page.locator('#playHint').textContent(), /click: aim\./);
-  await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' });
-  await wait(60);
-  assert.equal(await page.locator('#playMode').textContent(), 'AIM');
+  await press(page, 'middle');
+  assert.equal(await mode(page), 'AIM');
   assert.deepEqual(await sent(page), ['L2 press']);
 });
 
-test('rolling again blocks for longer, and a click in the car stops it without a handbrake too', async t => {
+test('rolling again blocks for longer, and a click in the car lets go without a handbrake', async t => {
   const page = await remote(t);
   await ownSetup(page, 'gta6');
   await page.locator('#tab-mouse').click();
   await page.locator('#page-handbrake').selectOption('');
   await playing(page);
   assert.match(await page.locator('#playHint').textContent(), /click: fight\./);
-  await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' });
+  await press(page, 'middle');
   await page.mouse.wheel(0, -100);
   await wait(700);
   await page.mouse.wheel(0, -100);
@@ -669,14 +675,100 @@ test('rolling again blocks for longer, and a click in the car stops it without a
   assert.deepEqual(await sent(page), ['CROSS press']);
   await wait(600);
   assert.deepEqual(await sent(page), ['CROSS release']);
-  await page.mouse.click(600, 400, { button: 'right' });
-  await page.locator('#drive').click();
-  await page.waitForFunction(() => $('screenbox').classList.contains('captured'));
-  await wait(60);
-  await sent(page);
-  await page.mouse.down(); await page.mouse.up();
-  await wait(300);
-  assert.deepEqual(await sent(page), ['L2 press']);
-  await wait(900);
-  assert.deepEqual(await sent(page), ['L2 release']);
+  await choose(page, 'More', 'Driving');
+  assert.match(await page.locator('#playHint').textContent(), /Click: let go\./);
+  await turn(page, 0, -200);
+  assert.deepEqual(await sent(page), ['R2 press']);
+  await press(page);
+  assert.deepEqual(await sent(page), ['R2 release']);
+});
+
+test('players change every spot on the wheel menu', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  await addButton(page, 'Heal', 'time 0.5', ['L1', 'DOWN']);
+  await page.locator('#tab-ring').click();
+  assert.equal(await page.locator('#editBody select').count(), 40);
+  await page.locator('#ring-foot-0').selectOption('a4');
+  await page.locator('#ring-foot-1').selectOption('free');
+  assert.equal(await page.locator('#ring-foot-5').inputValue(), 'R1', 'Free mouse trades places, so it is never lost');
+  assert.deepEqual(await page.locator('#ring-foot-1 option').evaluateAll(all => all.map(el => el.value)), ['free']);
+  await page.locator('#ring-foot-2').selectOption('');
+  await page.locator('#ring-car-0').selectOption('CIRCLE');
+  assert.equal(await page.locator('#ring-car-5').inputValue(), 'free', 'the driving wheel needs a way out too');
+  await playing(page);
+  await press(page, 'right');
+  assert.deepEqual(await labels(page), ['Heal', 'Free mouse', '', 'Pause', '✕', 'R1', '□', 'More']);
+  await turn(page, 40, 0);
+  assert.notEqual(await mode(page), '', 'an empty spot is never picked');
+  await press(page, 'right');
+  await choose(page, 'Heal');
+  await wait(800);
+  assert.deepEqual(await sent(page), ['L1 press', 'DOWN press', 'L1 release', 'DOWN release']);
+  await choose(page, 'More', 'Driving');
+  await press(page, 'right');
+  assert.deepEqual(await labels(page), ['○', '', '', '', '', 'Free mouse', '', '']);
+  await page.keyboard.press('Escape');
+  await page.locator('#customize').click();
+  await page.locator('#tab-buttons').click();
+  await page.getByRole('button', { name: 'Delete Heal' }).click();
+  assert.equal(await page.evaluate(() => setup.ring.foot[0]), '', 'a deleted button leaves the wheel');
+});
+
+test('a short check times the camera and keeps it in the player\'s setup', async t => {
+  const page = await remote(t);
+  await page.clock.install();
+  await ownSetup(page);
+  await page.locator('#tab-mouse').click();
+  await page.locator('#checkCamera').click();
+  assert.match(await note(page), /Turn on Live view first/);
+  await page.evaluate(() => { $('video').classList.remove('hidden'); $('screenmsg').classList.add('hidden'); });
+  const picture = () => page.locator('#screenbox').click({ position: { x: 60, y: 60 } });
+  const turnFor = async ms => { await picture(); await page.clock.runFor(500); await picture(); await page.clock.runFor(ms); await picture(); };
+  const start = async () => {
+    await page.locator('#checkCamera').click();
+    assert.equal(await page.locator('#editor').isVisible(), false);
+    assert.equal(await mode(page), 'Click to start');
+    await sent(page);
+    await picture();
+    await page.clock.runFor(10000);
+    assert.equal(await mode(page), 'Click when it turns');
+    await page.locator('#checkNow').click();  // The button does the same as a click on the picture.
+    const pushes = await sent(page);
+    assert.equal(pushes[0], 'right start 0.05,0');
+    assert.equal(pushes.at(-1), 'right end');
+  };
+  await start();
+  await picture();
+  await page.clock.runFor(500);
+  assert.deepEqual(await sent(page), ['right start 1,0'], 'full speed first');
+  await picture();
+  await page.clock.runFor(200);
+  await picture();
+  assert.equal(await mode(page), 'Click when it comes back', 'a double click does not end the turn');
+  await page.clock.runFor(1800);
+  await picture();
+  await turnFor(6000);
+  await turnFor(24000);
+  assert.equal(await page.locator('#editor').isVisible(), true);
+  assert.match(await note(page), /camera now matches/);
+  assert.deepEqual((await sent(page)).slice(-2), ['right end', 'release_all']);
+  const camera = await page.evaluate(() => setup.camera), from = camera[0][1];
+  assert.ok(from > 0.3 && from < 0.4, JSON.stringify(camera));
+  for (const [i, speed] of [1, 15, 60, 180].entries()) assert.ok(Math.abs(camera[i][0] - speed) < speed * 0.1, JSON.stringify(camera));
+  assert.ok(Math.abs(camera[2][1] - (from + (1 - from) * 2 / 3)) < 0.01 && camera[3][1] === 1);
+  // Turns that cannot be right change nothing, and Esc stops the camera.
+  await start();
+  await turnFor(9000);
+  await turnFor(3000);
+  await turnFor(20000);
+  assert.match(await note(page), /didn't fit together\. Nothing changed/);
+  assert.deepEqual(await page.evaluate(() => setup.camera), camera);
+  await start();
+  await picture();
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1), 'release_all');
+  await page.clock.runFor(1000);
+  assert.deepEqual(await sent(page), []);
+  assert.notEqual(await mode(page), 'Click when it passes the middle');
 });

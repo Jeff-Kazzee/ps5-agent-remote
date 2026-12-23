@@ -28,11 +28,18 @@ for (const n of [1, 2, 4, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 
 
 // What Mouse play can be doing, and what a click or roll can do there besides pressing something.
 const MODES = {
-  look: {name: "Looking around", special: ["walk", "aim", "wheel"]},
-  walk: {name: "Walking", special: ["walk", "aim", "sprint"]},
-  aim: {name: "Aiming", special: ["aim"]},
-  fists: {name: "Fists", special: ["aim"]},
-  drive: {name: "Driving", special: ["brake"]},
+  foot: {name: "On foot", special: ["stop", "look", "fight", "sprint"]},
+  act: {name: "Acting or fighting", special: ["fight", "last"]},
+  aim: {name: "Aiming", special: ["fight"]},
+  drive: {name: "Driving", special: ["stop", "look"]},
+};
+// The wheel that a right-click opens has these pages, with eight spots each, clockwise from the top.
+const PAGES = {foot: "First wheel", car: "First wheel while driving", more: "More", buttons: "Other buttons", rest: "Last page"};
+const SPOTS = ["Top", "Top right", "Right", "Bottom right", "Bottom", "Bottom left", "Left", "Top left"];
+const RING = {
+  free: "Free mouse", pause: "Pause", menus: "Menus", look: "Look around", fight: "Fight or act", gun: "Aim",
+  driving: "Driving on and off", ride: "Get in or out", roam: "Move any way", hotwire: "Hotwire",
+  more: "More", buttons: "Other buttons", rest: "Last page", back: "Back to the first wheel",
 };
 const SLOTS = {left: "Left-click", middle: "Click the wheel", up: "Roll up", down: "Roll down"};
 const HOW = {
@@ -43,11 +50,13 @@ const HOW = {
 // Every number a setup can hold: lowest, highest and normal. Distances are mouse pixels from the
 // center, times are milliseconds, and the rest are pushes from 0 to 1. A last true means
 // whole numbers only. dead must stay below the shortest distance.
-const SLIDERS = {lookSpeed: [1, 10, 5], turnHelp: [0, 10, 2]};
+const SLIDERS = {lookSpeed: [1, 10, 5]};
 const FEEL = {
   dead: [0, 25, 12], walkFull: [30, 300, 70], walkFrom: [0, 1, 0.4],
+  // Pulling back stops the walk. Backing up takes a new pull, once the hand has paused for stopMs.
+  stopMs: [0, 1000, 250], lookMs: [500, 10000, 1500],
   steerFull: [40, 400, 120], pedalFull: [30, 300, 70], steerFrom: [0, 1, 0.3], steerCurve: [0.5, 4, 1.1], pedalFrom: [0, 1, 0.3],
-  handbrakeMs: [0, 5000, 1000],
+  steerRestMs: [0, 2000, 250], steerBackMs: [100, 10000, 1000], handbrakeMs: [0, 5000, 1000],
   // Some games ask for one press to run and another to sprint. Letting the stick rest drops back to a walk.
   sprintPresses: [1, 3, 1, true], sprintGapMs: [100, 1000, 250], walkRestMs: [0, 1000, 250],
   aimSpeed: [0.1, 2, 0.5],
@@ -56,6 +65,17 @@ const LIMITS = {file: 65536, name: 40, text: 200, actions: 24, parts: 6, wheels:
 const DEFAULT_KEYS = {
   UP: "arrowup", DOWN: "arrowdown", LEFT: "arrowleft", RIGHT: "arrowright", CROSS: "enter", CIRCLE: "backspace",
   TRIANGLE: "t", SQUARE: "s", PS: "p", OPTIONS: "o", SHARE: "c", L1: "q", R1: "e", L2: "1", R2: "3",
+};
+
+// What a setup gets when it leaves out the mouse or the wheel.
+const PLAIN_MOUSE = {foot: {left: "stop", middle: "look", down: "sprint"}, act: {left: "last", middle: "fight"},
+  aim: {left: "R2", middle: "fight"}, drive: {left: "stop", middle: "look"}};
+const PLAIN_RING = {
+  foot: ["TRIANGLE", "R1", "CIRCLE", "pause", "CROSS", "free", "SQUARE", "more"],
+  car: [],
+  more: ["driving", "gun", "look", "roam", "menus", "L1", "buttons", "back"],
+  buttons: ["UP", "R2", "RIGHT", "R3", "DOWN", "L2", "LEFT", "rest"],
+  rest: ["L3", "", "TOUCHPAD", "", "SHARE", "", "PS", "back"],
 };
 
 // The one check that every setup passes: built in, saved in this browser, or opened from a file.
@@ -107,7 +127,7 @@ function checkSetup(data) {
     point[0] <= 1000 && point[1] >= 0 && point[1] <= 1)) fail("Its camera speeds can't be read.");
   out.camera = camera.map(point => [...point]);
   // Buttons the page keeps down or presses by itself. Leaving one out leaves out that control.
-  for (const name of ["sprint", "aim", "gas", "brake", "handbrake"]) out[name] = button(data[name], name + " button");
+  for (const name of ["sprint", "aim", "attack", "gas", "brake", "handbrake", "vehicle"]) out[name] = button(data[name], name + " button");
   const ids = new Set();
   out.actions = list(data.actions, LIMITS.actions, "buttons").map(action => {
     if (typeof action.id !== "string" || !/^a\d{1,4}$/.test(action.id) || ids.has(action.id)) fail("Its buttons can't be read.");
@@ -124,18 +144,34 @@ function checkSetup(data) {
       key: key(action.key, "buttons"), show: action.show !== false,
     };
   });
+  // Pick wheels stay open while the page holds a button. next and previous step through one slot.
+  out.wheels = list(data.wheels, LIMITS.wheels, "pick wheels").map(wheel => {
+    if (typeof wheel.id !== "string" || !/^w\d{1,4}$/.test(wheel.id) || ids.has(wheel.id)) fail("Its pick wheels can't be read.");
+    ids.add(wheel.id);
+    return {
+      id: wheel.id, name: words(wheel.name, LIMITS.name, "wheel name") || "Wheel",
+      hold: button(wheel.hold, "pick wheels") || fail("One of its pick wheels has no button."),
+      next: button(wheel.next, "pick wheels"), previous: button(wheel.previous, "pick wheels"),
+    };
+  });
+  const does = special => v => special.includes(v) || isButton(v) || isStick(v) || ids.has(v);
   const mouse = section(data.mouse, "mouse controls");
   out.mouse = Object.fromEntries(Object.entries(MODES).map(([mode, {special}]) => {
-    const chosen = section(mouse[mode], "mouse controls");
-    return [mode, Object.fromEntries(Object.keys(SLOTS).map(slot => [slot, one(chosen[slot],
-      v => special.includes(v) || isButton(v) || isStick(v) || ids.has(v), "mouse controls")]))];
+    const chosen = section(mouse[mode] ?? PLAIN_MOUSE[mode], "mouse controls");
+    return [mode, Object.fromEntries(Object.keys(SLOTS).map(slot => [slot, one(chosen[slot], does(special), "mouse controls")]))];
   }));
-  // Pick wheels stay open while the page holds a button. next and previous step through one slot.
-  out.wheels = list(data.wheels, LIMITS.wheels, "pick wheels").map(wheel => ({
-    name: words(wheel.name, LIMITS.name, "wheel name") || "Wheel",
-    hold: button(wheel.hold, "pick wheels") || fail("One of its pick wheels has no button."),
-    next: button(wheel.next, "pick wheels"), previous: button(wheel.previous, "pick wheels"),
+  const ring = data.ring === undefined ? PLAIN_RING : section(data.ring, "wheel menu");
+  out.ring = Object.fromEntries(Object.keys(PAGES).map(page => {
+    const spots = ring[page] ?? [];
+    if (!Array.isArray(spots) || spots.length > SPOTS.length) fail("Its wheel menu can't be read.");
+    return [page, SPOTS.map((_, i) => one(spots[i], does(Object.keys(RING)), "wheel menu"))];
   }));
+  // With one mouse and no keyboard, this is the only way to get the pointer back.
+  for (const page of ["foot", "car"]) {
+    const spots = out.ring[page];
+    if (spots.includes("free") || (page === "car" && !spots.some(Boolean))) continue;
+    spots[spots[5] && spots.includes("") ? spots.indexOf("") : 5] = "free";
+  }
   const keys = data.keys === undefined ? DEFAULT_KEYS : section(data.keys, "keys");
   out.keys = {};
   for (const what in keys) {
@@ -146,19 +182,34 @@ function checkSetup(data) {
   return out;
 }
 
-// With something to do in Fists, a click fights with fists until the player turns Gun on.
-const hasFists = ({mouse}) => Object.values(mouse.fists).some(what => what && what !== "aim");
+// With something to do there, a click that starts a fight acts, and only Aim aims.
+const canAct = ({mouse}) => Object.values(mouse.act).some(what => what && what !== "fight");
 
-const plainMouse = {look: {left: "walk"}, walk: {left: "walk"}, aim: {left: "R2", middle: "aim"}, fists: {middle: "aim"}, drive: {left: "brake"}};
 const BUILT_IN = {
-  // Games differ, so its camera speeds are a middle guess that Look speed can correct.
-  any: {ps5RemoteSetup: 1, name: "Any game", mouse: plainMouse},
+  // What most games agree on. Games differ, so its camera speeds are a middle guess that Look speed can correct.
+  any: {
+    ps5RemoteSetup: 1, name: "Any game",
+    sprint: "L3", aim: "L2", attack: "SQUARE", gas: "R2", brake: "L2",
+    actions: [
+      {id: "a1", name: "jump", parts: ["CROSS"], show: false},
+      {id: "a2", name: "fire", how: "hold", seconds: 0.4, parts: ["R2"], show: false},
+      {id: "a3", name: "dodge", parts: ["CIRCLE"], show: false},
+    ],
+    // Games disagree about the attack button, so a click repeats the last one picked from the wheel.
+    mouse: {
+      foot: {left: "stop", middle: "fight", up: "a1", down: "sprint"},
+      act: {left: "last", middle: "fight", up: "a1", down: "a3"},
+      aim: {left: "a2", middle: "fight", up: "TRIANGLE", down: "SQUARE"},
+      drive: {left: "stop", middle: "look"},
+    },
+  },
   gta6: {
     ps5RemoteSetup: 1, name: "GTA 6", game: "Grand Theft Auto VI", uses: "One mouse with a wheel",
-    sliders: {lookSpeed: 6, turnHelp: 7}, feel: {sprintPresses: 2},
+    // The game asks for one press to run and another to sprint.
+    sliders: {lookSpeed: 6}, feel: {sprintPresses: 2},
     // Measured on a real PS5. The game ignores small pushes and speeds up sharply near the end.
     camera: [[1, .36], [2, .41], [6, .48], [10, .55], [19, .62], [58, .8], [170, 1]],
-    sprint: "L3", aim: "L2", gas: "R2", brake: "L2",
+    sprint: "L3", aim: "L2", gas: "R2", brake: "L2", vehicle: "TRIANGLE",
     // A click stops with the handbrake. The brake pedal would speed up a car that is already going backwards.
     handbrake: "R1",
     actions: [
@@ -169,17 +220,25 @@ const BUILT_IN = {
       {id: "a5", name: "punch", parts: ["SQUARE"], show: false},
       {id: "a6", name: "block", how: "time", seconds: 1, parts: ["CROSS"], show: false},
       {id: "a7", name: "dodge", parts: ["CROSS"], show: false},
+      {id: "a8", name: "use △", parts: ["TRIANGLE"], show: false},
+      {id: "a9", name: "focus", parts: ["L3", "R3"], show: false},
+      {id: "a10", name: "L1+R1", parts: ["L1", "R1"], show: false},
     ],
     mouse: {
-      look: {left: "walk", middle: "aim", up: "a1", down: "wheel"},
-      walk: {left: "walk", middle: "aim", up: "a1", down: "sprint"},
-      aim: {left: "a2", middle: "aim", up: "a3", down: "a4"},
-      fists: {left: "a5", middle: "aim", up: "a6", down: "a7"},
-      drive: {left: "brake"},
+      foot: {left: "stop", middle: "fight", up: "a1", down: "sprint"},
+      // Fists never hold the aim button. With it down, the game offers to provoke people instead of punching.
+      act: {left: "a5", middle: "fight", up: "a6", down: "a7"},
+      aim: {left: "a2", middle: "fight", up: "a3", down: "a4"},
+      drive: {left: "stop", middle: "look"},
+    },
+    ring: {
+      foot: ["ride", "a8", "w1", "fight", "pause", "free", "gun", "more"],
+      car: ["ride", "hotwire", "w1", "w2", "pause", "free", "look", "more"],
+      more: ["driving", "look", "a9", "w3", "menus", "w4", "a10", "back"],
     },
     wheels: [
-      {name: "Weapons", hold: "L1", next: "R2", previous: "L2"},
-      {name: "Radio", hold: "LEFT"}, {name: "Partner", hold: "RIGHT"}, {name: "Places", hold: "DOWN"},
+      {id: "w1", name: "Weapons", hold: "L1", next: "R2", previous: "L2"},
+      {id: "w2", name: "Radio", hold: "LEFT"}, {id: "w3", name: "Partner", hold: "RIGHT"}, {id: "w4", name: "Places", hold: "DOWN"},
     ],
   },
 };
@@ -286,10 +345,8 @@ function finish(what, run) {
   run.finishing = true;
   unclaim(run.held.shift());
   if (run.held.length) later(run, 100, () => finish(what, run));
-  else {
-    doing.delete(what);
-    if (run.again) act(what, run.again);
-  }
+  else if (run.again) later(run, 50, () => { doing.delete(what); act(what, run.again); });  // The game must see it let go.
+  else doing.delete(what);
 }
 // Let go of a held click at once. What the player switched on stays on.
 function drop(what) {
@@ -349,7 +406,8 @@ function act(what, phase) {
     else if (how === "time" && run.ready && !run.finishing) {  // Again means longer.
       run.readyAt = performance.now();
       letGo(what, run);
-    } else if (how === "hold" && run.finishing) run.again = phase;  // Still letting go, so start over after that.
+    // Still letting go, so start over after that. A quick second click is a second press, but a longer shot goes on.
+    } else if (how === "hold" && (run.finishing || (run.ending && !(action.seconds > 0.1)))) run.again = phase;
     else if (how === "hold" && phase === "press") {
       run.ending = false;
       if (run.ready) {
@@ -366,19 +424,24 @@ function act(what, phase) {
 const heldSticks = () => [...claims.keys()].filter(isStick).map(partName);
 
 // Plain words for what a click, roll or key does.
+const named = (what, settings) => isButton(what) || isStick(what) ? partName(what)
+  : [...settings.actions, ...settings.wheels].find(({id}) => id === what)?.name || "";
 function doesWhat(what, settings, mode) {
-  if (!what) return "";
-  if (what === "walk") return mode === "walk" ? "stop" : "walk";
-  if (what === "aim") return !settings.aim ? "" : mode === "aim" || mode === "fists" ? "done" : hasFists(settings) && !gun ? "fight" : "aim";
-  if (what === "sprint") return !settings.sprint ? "" : sprinting ? "walk" : "sprint";
-  if (what === "wheel") return settings.wheels[0]?.name || "";
-  if (what === "brake") return settings.handbrake || settings.brake ? "stop" : "";
-  return isButton(what) || isStick(what) ? partName(what) : settings.actions.find(({id}) => id === what)?.name || "";
+  if (what === "stop") return mode === "drive" && !settings.handbrake ? "let go" : "stop";
+  if (what === "look") return "look around";
+  if (what === "last") return named(clickButton || settings.attack, settings);
+  if (what === "fight") return mode === "aim" || mode === "act" ? "done" : aiming() ? "aim"
+    : !canAct(settings) ? "" : Object.values(settings.mouse.act).includes("last") ? "act" : "fight";
+  if (what === "sprint") {
+    const wheel = !sprinting && settings.wheels[0]?.name;
+    return !settings.sprint ? wheel || "" : sprinting ? "walk" : wheel ? `sprint, or ${wheel} when still` : "sprint";
+  }
+  return named(what, settings);
 }
 function playHint(mode) {
   const [left, middle, up, down] = ["left", "middle", "up", "down"].map(slot => doesWhat(setup.mouse[mode][slot], setup, mode));
   const wheel = [up && "up: " + up, down && "down: " + down, middle && "click: " + middle].filter(Boolean).join(", ");
-  return (left && `Click: ${left}. `) + (wheel ? `Wheel ${wheel}. ` : "") + "Right-click: buttons. Esc: stop.";
+  return (left && `Click: ${left}. `) + (wheel ? `Wheel ${wheel}. ` : "") + "Right-click: menu.";
 }
 function describe({how, parts, seconds}) {
   if (!parts.length) return "Choose what it presses.";
@@ -473,11 +536,11 @@ function put(id, data, field, note = "Saved.", typed = false) {
   drawEditor(saved ? note : "This browser couldn't save it. It lasts until you close the page, so save it to a file.", typed);
 }
 // restart: another choice in the same list replaces the last one, with everything that one added.
-function change(field, edit, typed, restart) {
+function change(field, edit, typed, restart, note) {
   const id = chosen(), last = undos.at(-1);
   const data = restart && last?.field === id + field ? structuredClone(last.before) : current(id);
   edit(data);
-  put(id, data, field && id + field, undefined, typed);
+  put(id, data, field && id + field, note, typed);
 }
 function undo() {
   const last = undos.pop();
@@ -533,6 +596,13 @@ function keyChoices(data, now) {
     key !== now && users.has(key) ? [key, `${name} (used by ${users.get(key)})`, true] : [key, name])];
 }
 
+// Nothing may still ask for what was deleted.
+function forget(data, id) {
+  for (const spots of [...Object.values(data.mouse), ...Object.values(data.ring)]) for (const i in spots) if (spots[i] === id) spots[i] = "";
+}
+const ownChoices = data => [["My buttons", data.actions], ["Pick wheels", data.wheels]].filter(([, items]) => items.length)
+  .map(([group, items]) => ({group, items: items.map(({id, name}) => [id, name])}));
+
 const TABS = {
   buttons: {name: "My buttons", draw(data) {
     const rows = data.actions.map((action, n) => {
@@ -557,7 +627,7 @@ const TABS = {
         make("p", {textContent: describe(action)}),
         press(id + "-delete", "Delete " + action.name, () => change("", next => {
           next.actions.splice(n, 1);
-          for (const slots of Object.values(next.mouse)) for (const slot in slots) if (slots[slot] === action.id) slots[slot] = "";
+          forget(next, action.id);
         })));
     });
     return [
@@ -573,44 +643,77 @@ const TABS = {
   }},
   mouse: {name: "Mouse", draw(data) {
     const specials = {
-      walk: mode => mode === "walk" ? "Stop walking" : "Start walking", aim: mode => mode === "look" || mode === "walk" ? "Start fighting or aiming" : "Stop fighting or aiming",
-      sprint: () => "Sprint on and off", wheel: () => "Open " + (data.wheels[0]?.name || "a pick wheel"), brake: () => "Straighten and stop",
+      stop: mode => mode === "drive" ? "Straighten and stop" : "Stop", look: () => "Look around",
+      fight: mode => mode === "foot" ? "Start acting or aiming" : "Stop " + (mode === "aim" ? "aiming" : "acting"),
+      sprint: () => "Sprint" + (data.wheels.length ? `, or open ${data.wheels[0].name} when still` : " on and off"),
+      last: () => "Press the last button picked from the wheel",
     };
-    const modes = Object.keys(MODES).filter(mode => mode === "drive" ? data.gas : ["aim", "fists"].includes(mode) ? data.aim : true);
+    const modes = Object.keys(MODES).filter(mode => mode === "drive" ? data.gas : mode === "aim" ? data.aim : true);
     const nothing = [["", "Nothing"], buttonChoices()];
     return [
-      make("p", {textContent: "This is for Mouse play, where the mouse walks, looks and drives. Right-click always gives the pointer back, "
+      make("p", {textContent: "This is for Mouse play, where the mouse walks, looks and drives. Right-click always opens the wheel menu, "
         + "and Esc always stops everything."}),
       ...modes.map(mode => make("fieldset", {}, make("legend", {textContent: MODES[mode].name}), ...Object.entries(SLOTS).map(([slot, name]) =>
         pick(`on-${mode}-${slot}`, name, [["", "Nothing"],
           {group: "Mouse play", items: MODES[mode].special.map(what => [what, specials[what](mode)])},
-          ...(data.actions.length ? [{group: "My buttons", items: data.actions.map(({id, name}) => [id, name])}] : []),
+          ...ownChoices(data),
           buttonChoices(), stickChoices()], data.mouse[mode][slot], v => change(`on-${mode}-${slot}`, next => {
           next.mouse[mode][slot] = v;
           // Choosing something that still needs a button gives it the usual one.
-          if (v === "aim") next.aim ||= "L2";
+          if (v === "last") next.attack ||= "SQUARE";
           if (v === "sprint") next.sprint ||= "L3";
-          if (v === "wheel" && !next.wheels.length) next.wheels.push({name: "Wheel", hold: "L1"});
         }, false, true))))),
       make("fieldset", {}, make("legend", {textContent: "Held or pressed for you"}),
         pick("page-aim", "Aim holds", nothing, data.aim, v => change("page-aim", next => { next.aim = v; })),
+        pick("page-attack", "Click presses, until you pick another", nothing, data.attack, v => change("page-attack", next => { next.attack = v; })),
         pick("page-sprint", "Sprint presses", nothing, data.sprint, v => change("page-sprint", next => { next.sprint = v; })),
         pick("page-presses", "How many times", [[1, "Once"], [2, "Twice"], [3, "Three times"]], data.feel.sprintPresses,
           v => change("page-presses", next => { next.feel.sprintPresses = +v; })),
         pick("page-gas", "Gas, for driving", nothing, data.gas, v => change("page-gas", next => { next.gas = v; })),
         pick("page-brake", "Brake and reverse", nothing, data.brake, v => change("page-brake", next => { next.brake = v; })),
+        pick("page-vehicle", "Get in or out", nothing, data.vehicle, v => change("page-vehicle", next => { next.vehicle = v; })),
         pick("page-handbrake", "Handbrake", nothing, data.handbrake, v => change("page-handbrake", next => { next.handbrake = v; }))),
       make("fieldset", {}, make("legend", {textContent: "How far the mouse moves"}),
         slide("far-walk", "For full walking speed", FEEL.walkFull, data.feel.walkFull, v => change("far-walk", next => { next.feel.walkFull = v; })),
         slide("far-steer", "For full steering", FEEL.steerFull, data.feel.steerFull, v => change("far-steer", next => { next.feel.steerFull = v; }))),
+      make("fieldset", {}, make("legend", {textContent: "Camera speed"}),
+        make("p", {textContent: "Every game turns its camera at its own speed. This check takes about a minute and only needs clicks. "
+          + "First open the game, stand somewhere safe and turn on Live view."}),
+        press("checkCamera", "Check the camera speed", startCheck)),
       ...data.wheels.map((wheel, n) => make("fieldset", {}, make("legend", {textContent: "Pick wheel: " + wheel.name}),
         write(`wheel${n}-name`, "Name", wheel.name, LIMITS.name, v => change(`wheel${n}-name`, next => { next.wheels[n].name = v; }, true)),
         pick(`wheel${n}-hold`, "Stays open with", [buttonChoices()], wheel.hold, v => change(`wheel${n}-hold`, next => { next.wheels[n].hold = v; })),
         pick(`wheel${n}-next`, "Roll down", nothing, wheel.next, v => change(`wheel${n}-next`, next => { next.wheels[n].next = v; })),
         pick(`wheel${n}-previous`, "Roll up", nothing, wheel.previous, v => change(`wheel${n}-previous`, next => { next.wheels[n].previous = v; })),
-        press(`wheel${n}-delete`, "Delete " + wheel.name, () => change("", next => { next.wheels.splice(n, 1); })))),
+        press(`wheel${n}-delete`, "Delete " + wheel.name, () => change("", next => { next.wheels.splice(n, 1); forget(next, wheel.id); })))),
       ...(data.wheels.length < LIMITS.wheels ? [press("addWheel", "Add a pick wheel",
-        () => change("", next => { next.wheels.push({name: "Wheel " + (next.wheels.length + 1), hold: "L1"}); }))] : []),
+        () => change("", next => {
+        let n = 1;
+        while (next.wheels.some(w => w.id === "w" + n)) n++;
+        next.wheels.push({id: "w" + n, name: "Wheel " + n, hold: "L1"});
+      }))] : []),
+    ];
+  }},
+  ring: {name: "Wheel menu", draw(data) {
+    return [
+      make("p", {textContent: "This is the wheel that a right-click opens in Mouse play. Move toward a spot and click, or roll to it and click. "
+        + "The first spot is ready when it opens, so put what you use most at the top. "
+        + "Free mouse gives the pointer back, so it always has a spot. To move it, choose it in another one."}),
+      ...Object.entries(PAGES).map(([page, name]) => make("fieldset", {}, make("legend", {textContent: name}),
+        ...(page === "car" && !data.ring.car.some(Boolean) ? [make("p", {textContent: "Empty, so driving uses the first wheel."})] : []),
+        ...SPOTS.map((spot, i) => {
+          const now = data.ring[page][i], keep = now === "free" && (page === "foot" || page === "car");
+          return pick(`ring-${page}-${i}`, spot, keep ? [["free", "Free mouse"]] : [["", "Nothing"],
+            {group: "Mouse play", items: Object.entries(RING)},
+            ...ownChoices(data), buttonChoices(), stickChoices()], now, v => change(`ring-${page}-${i}`, next => {
+            const spots = next.ring[page];
+            if (v === "free" && (page === "foot" || page === "car") && spots.includes(v)) spots[spots.indexOf(v)] = spots[i];
+            spots[i] = v;
+            if (v === "gun") next.aim ||= "L2";
+            if (v === "ride") next.vehicle ||= "TRIANGLE";
+            if (v === "ride" || v === "driving") next.gas ||= "R2";
+          }, false, true));
+        }))),
     ];
   }},
   keys: {name: "Keys", draw(data) {
@@ -679,6 +782,79 @@ async function openFile(file) {
   editTab = "share";
   put(newId(), data, "", `Opened ${data.name}. Undo goes back to what you had.${playsAlone(data) ? " " + PLAYS_ALONE : ""}`);
 }
+// The camera check. It finds the smallest push that turns this game's camera, then times one full turn at
+// three pushes. Both clicks of a turn come equally late, so a slow hand gives the same answer as a fast one.
+let checking = null;
+const CHECK_STEPS = 4;
+function startCheck() {
+  if (!canSend() || !pictureShown()) {
+    $("editNote").textContent = "Turn on Live view first, with the game on the picture.";
+    return;
+  }
+  $("editor").close();
+  if (!$("mousePlay").checked) $("mousePlay").click();
+  setMenus(false);
+  checking = {step: 0, push: 0, from: 0, turning: false, seenAt: 0, points: []};
+  showPlay();
+}
+function checkWords() {
+  const {step, turning, seenAt} = checking, count = `Step ${step + 1} of ${CHECK_STEPS}. `;
+  if (!turning) {
+    return ["Click to start", count + (step ? "Find something easy to spot. You will click each time it passes the middle."
+      : "The push starts very small and grows. Click as soon as the picture turns.")];
+  }
+  if (!step) return ["Click when it turns", count + "Nothing moves at first. Wait for it."];
+  return seenAt ? ["Click when it comes back", count + "Wait for the same thing to pass the middle again."]
+    : ["Click when it passes the middle", count + "Pick anything easy to spot, and click when it is in the middle."];
+}
+function nextCheck() {
+  const now = performance.now(), {step} = checking;
+  if (!checking.turning) {
+    // Full speed first, then two steps down toward the smallest push.
+    if (step) checking.push = +(checking.from + (1 - checking.from) * (CHECK_STEPS - step) / (CHECK_STEPS - 1)).toFixed(2);
+    Object.assign(checking, {turning: true, startedAt: now, seenAt: 0});
+    turnCheck();
+  } else if (!step) {
+    checking.from = checking.push;
+    endStep();
+  } else if (!checking.seenAt) checking.seenAt = now;
+  else if (now - checking.seenAt > 700) {  // Sooner is a double click.
+    checking.points.unshift([+(360000 / (now - checking.seenAt)).toFixed(1), checking.push]);
+    endStep();
+  }
+  if (checking) showPlay();
+}
+function endStep() {
+  pushStick("right", 0, 0);
+  checking.turning = false;
+  checking.step++;
+  if (checking.step === CHECK_STEPS) endCheck();
+}
+function turnCheck() {
+  const run = checking;
+  if (!run?.turning) return;
+  if (!canPlay()) return stopPlaying();
+  const seconds = (performance.now() - run.startedAt) / 1000;
+  if (!run.step) run.push = +(0.05 + 0.03 * seconds).toFixed(2);
+  if (!run.step && run.push > 0.8) return endCheck("The camera didn't turn.");
+  if (run.step && seconds > 120) {  // Some games hardly turn at a small push. The faster turns are enough.
+    if (!run.points.length) return endCheck("There was no second click.");
+    endStep();
+    return checking && showPlay();
+  }
+  pushStick("right", run.push, 0);
+  setTimeout(turnCheck, 50);
+}
+function endCheck(problem) {
+  const {from, points} = checking, camera = [[1, from], ...points];
+  // A missed turn or an early click gives a slower turn for a harder push.
+  if (!camera.every(([speed, push], i) => !i || (speed > camera[i - 1][0] && push > camera[i - 1][1]))) problem ||= "The turns didn't fit together.";
+  stopPlaying();
+  $("editor").showModal();
+  if (problem) drawEditor(problem + " Nothing changed. You can try again.");
+  else change("", next => { next.camera = camera; }, false, false, "The camera now matches this game. Undo goes back.");
+}
+
 // Put new content in place, but leave the list being used where it is. Replacing it would lose what
 // a keyboard user has typed so far to find a choice.
 function refresh(box, fresh, using) {

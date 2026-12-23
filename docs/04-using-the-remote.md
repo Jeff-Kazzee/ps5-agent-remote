@@ -73,21 +73,46 @@ has not been verified on hardware.
 Walk and look around with one mouse and one hand, in any game that walks with
 the left stick and looks with the right. No button has to be held down. Turn on
 **Live view**, then **Mouse play** below it, and click the picture. The pointer
-disappears and the picture shows what the mouse does:
+disappears. There is nothing to switch between walking and looking:
 
-- **LOOK:** move the mouse to turn the camera. It rests when the mouse rests.
-- **WALK:** left-click, then push the mouse the way you want to go: forward,
-  back or sideways. Push further to go faster. The camera turns toward the way
-  you walk. Left-click again to stop at once and look around.
+- **Push forward** to walk. Push further to go faster. A small stick on the
+  picture shows how far you are pushing. It stays where you leave it, so your
+  hand can rest while you walk.
+- **Pull back** to stop. Pause, then pull back again to back up.
+- **Move sideways** to turn. The camera turns, standing or walking, and you walk
+  where it faces.
+- **Left-click** to stop at once.
+- **Roll the wheel up** to jump (✕), or **down** while walking to sprint (L3). Roll
+  down again to stop sprinting.
 
-A small stick on the picture shows where the mouse is pushing. It stays where
-you leave it, so your hand can rest while you walk.
+**To press a button,** right-click. A big wheel of choices opens over the
+picture and the game keeps running. Nudge the mouse toward a choice, or roll the
+wheel to it, and left-click. Each choice always sits in the same direction.
+Right-click again closes the wheel without pressing anything. **More** leads to
+every other button on the controller, and these other ways to play:
 
-**To press a button,** right-click. Everything lets go and the pointer comes
-back, with common buttons on the picture. Click the picture to play again.
+- **Driving:** left and right steer. Push forward for gas (R2), and pull back to
+  brake or reverse (L2). The steering eases back to straight when the mouse rests.
+  Left-click lets go. Click the wheel to look around. Choose **On foot** to stop
+  driving.
+- **Aim:** the page holds L2, the mouse aims, and a left-click fires R2. Roll the
+  wheel for △ or □. Click the wheel to stop.
+- **Look around:** the mouse turns the camera up and down too. You keep walking,
+  and it ends when the mouse rests for a second and a half.
+- **Move any way:** the mouse is the whole left stick and leaves the camera alone.
+  Use it for 2D, sports and top-down games. **Walk and turn** changes back.
 
-**To use menus,** right-click and choose **Menus**, or press **Options** there to
-open the game's own menu. The pointer stays visible and nothing is held:
+**To press the same button again and again,** such as an attack, click the wheel.
+Now a left-click presses the last button you picked, and the picture shows which.
+Pick another one from the right-click wheel at any time. You still walk and turn.
+Roll the wheel up to jump or down to dodge (○). Click the wheel again to stop.
+
+**To get the pointer back,** right-click and choose **Free mouse**, or press
+**Esc**. Everything lets go. Left-click the picture to play again.
+
+**To use menus,** right-click and choose **Pause**, which opens the game's own
+menu. If a menu is already open, choose **More**, then **Menus**.
+The pointer stays visible and nothing is held:
 
 - Roll the wheel to move up and down the list.
 - Left-click the picture to choose, which presses Cross. Right-click to go back,
@@ -96,18 +121,16 @@ open the game's own menu. The pointer stays visible and nothing is held:
   change tabs.
 - **Cursor** is for maps and free cursors. Point away from the middle of
   the picture to push the left stick that way, and at the middle to rest.
-- **Play** goes back to looking and walking.
+- **Back to game** goes back to playing.
 
 **Esc** stops everything. The browser may ignore the next click for about a
 second after that. Losing the picture or an Assist request also stops you.
 
-- **Look speed:** raise it to turn further with less hand movement.
-- **Turn while walking:** lower it if the camera swings too much, or set it to
-  zero if the game turns the camera well enough by itself.
+**Look speed** sets how far the camera turns for the same hand movement.
 
-You cannot walk one way while looking another. It needs a mouse, not a
-touchscreen. The camera speeds for **Any game** are a general guess and have
-not been tried on a PS5.
+You cannot walk sideways without turning. It needs a mouse, not a touchscreen.
+**Any game** uses the buttons and speeds most games share. They are a general
+guess and have not been tried in games on a PS5.
 
 ### Game setups
 
@@ -118,48 +141,62 @@ choose it. Each setup keeps its own slider positions. You can also
 
 #### GTA 6
 
-Recommended for Grand Theft Auto VI. It adds these to walking and looking:
+Recommended for Grand Theft Auto VI. It changes or adds these:
 
-- **SPRINT:** while walking, roll the wheel down once. Do it again
-  to drop back to a walk and save stamina, without stopping. The picture shows
-  whether sprint is on, but it cannot see when the game slows you down by
-  itself.
-- **Jump:** roll the wheel up, while walking, sprinting or standing. This
-  presses Cross, so it also climbs.
-- **FISTS:** click the wheel to get ready to fight, and click it again to stop.
-  The mouse walks you up to someone, and a left-click punches. Roll the wheel up
-  to block for a second, or down to dodge.
-- **AIM:** right-click and choose **Gun** first. Then a wheel click aims, the
-  mouse moves the aim, and a left-click fires a short burst. Roll the wheel up
-  to swap weapons, or down to take or leave cover. **Gun** starts off, because
-  a click while aiming draws and fires a gun even with empty hands. Choose
-  **Gun** again to go back to fists.
-- **DRIVE:** left and right steer. Push forward for gas, and pull back to
-  brake and then reverse. Left-click straightens the wheel, lets go of the gas
-  and holds the handbrake for a second, so it stops you in either direction.
-
-- **Weapons:** while standing still and looking, roll the wheel down. The page
+- **Get in:** stand by a car, right-click and left-click. **Get in** is already
+  picked when the wheel opens. The page presses △ and the mouse starts to drive.
+  **Get out** works the same way.
+- **Hotwire:** in the car, right-click and choose it. The page holds the left stick
+  right and the right stick left, which starts most cars. If a half circle stays
+  empty, point that stick with the mouse. A wheel click changes to the other
+  stick, and a left-click ends it. After a slim jim there is one ring, so change to
+  the right stick and point it down. This has not been tried on a real PS5. The game
+  can also make it easier: **Settings**, **Gameplay**, **Simplified Mini Games**.
+- **Driving:** push forward for gas, and pull back to brake and then reverse. Left
+  and right steer, and the steering eases back to straight when the mouse rests.
+  Left-click lets go of the gas and holds the handbrake for a second, so it stops
+  you in either direction. Click the wheel to look around while the gas stays on
+  and the car goes straight. While the right-click wheel is open the car rolls
+  without gas.
+- **Use △:** on foot, right-click and choose it for doors, registers and cash.
+- **Sprint:** while walking, roll the wheel down once. Do it again to drop back to
+  a walk and save stamina. The picture shows whether sprint is on, but it cannot
+  see when the game slows you down by itself.
+- **Jump:** roll the wheel up. This presses Cross, so it also climbs.
+- **Fight:** click the wheel, or right-click and choose **Fight**. You still walk
+  and turn, and a left-click punches. Roll the wheel up to block for a second, or
+  down to dodge. Click the wheel again to stop.
+- **Aim gun:** right-click and choose it. The mouse moves the aim, and a left-click
+  fires a short burst. Roll the wheel up to swap weapons, or down to take or leave
+  cover. Click the wheel to stop. From then on a wheel click aims, until you
+  choose **Fight**. A click while aiming draws and fires a gun even with empty
+  hands.
+- **Focus:** right-click, choose **More**, then **Focus**. It presses both sticks in
+  at once, L3 and R3. **L1+R1** beside it presses those two together. Neither has
+  been tried on a real PS5.
+- **Weapons:** while standing still, roll the wheel down. The page
   keeps L1 down for you, so the weapon wheel stays open. Point at a weapon and
   left-click to take it and play on. Roll the wheel for more in the same slot,
   and click **R1** on the picture for items. Right-click also takes what is
   highlighted, but leaves the pointer free. So does **Esc**, because the game
   takes the highlighted item whenever L1 is let go.
-- **Radio, Partner and Places:** right-click, then choose one. They stay open and
-  work the same way. In **Radio**, point left or right to step through the
+- **Radio, Partner and Places:** right-click, then choose one. Radio is there
+  while you drive. Partner and Places are under **More**. They stay open and work
+  the same way. In **Radio**, point left or right to step through the
   stations.
 
-**To get in a car,** right-click, click **△**, then click **Driving**. To get
-out, do the same again. The page cannot see whether you are in a car, so check
-the word at the top of the picture.
+The page cannot see whether you are in a car. If the word on the picture is
+wrong, right-click, choose **More**, then **Driving** or **On foot**. That
+changes the mouse without pressing △.
 
 You cannot walk while aiming a gun, and there is no reload click yet. Aiming
 needs a mouse with a wheel button.
 
-Looking, walking, stopping, sprinting, jumping, menus and the weapon wheel
-worked on a real PS5. So did gas, steering, braking, reverse, the handbrake,
-Radio, and getting in and out of a car, on an empty beach. Square alone landed a
-punch. Driving in traffic, blocking, dodging, aiming, Partner and Places have not
-been proven on one yet.
+On a real PS5, an earlier version of these controls walked, looked, sprinted,
+jumped, used menus and the weapon wheel, and drove on an empty beach. Square alone
+landed a punch. Walking and turning together, the right-click wheel, looking
+around from a car and steering that eases back have only been tested in a browser
+so far. Traffic, blocking, dodging, aiming, Partner and Places are also unproven.
 
 Suggested settings in the game, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
@@ -203,20 +240,29 @@ For example, L1, then right stick up, on **Hold for 0.5 seconds** picks the
 top item in many weapon wheels with one click. The line called **Held** shows
 everything that is still on.
 
-### Mouse and Keys
+### Mouse, Wheel menu and Keys
 
-**Mouse** sets what a click and a roll of the wheel do in Mouse play, separately for
-looking, walking, aiming, fists and driving. Aiming, fists and driving
-appear when you choose a button for **Aim holds** or **Gas, for driving**.
-Once **Fists** has something to do, aiming waits until you choose **Gun**.
-A click in the car holds **Handbrake**, or the brake if you leave it empty.
+**Mouse** sets what a click and a roll of the wheel do in Mouse play, separately
+for walking, acting or fighting, aiming and driving. It also sets which buttons
+the app holds for you, such as aim, gas and brake.
+
+**Wheel menu** sets every spot on the wheel that a right-click opens. A spot can
+press any PS5 button, push a stick, use one of your own buttons, or start
+something like driving or aiming. Driving can have a wheel of its own. **Free
+mouse** can move but not disappear, because it gives the pointer back.
+
+**Check the camera speed**, under **Mouse**, matches the mouse to your game. Open
+the game, stand somewhere safe and turn on **Live view** first. The camera turns by
+itself, and you click when it starts and when it has gone all the way around. It
+takes about a minute, and a slow hand doesn't change the result. If the game has a
+setting for camera acceleration, turn it off first. **Esc** stops the check.
 
 **Keys** puts any PS5 button, stick direction or button of yours on a key.
 Switches and foot pedals that act as a keyboard work too, including F13 to F24.
 A key that is already used shows what uses it. Set that one to **No key** first.
 
-**Esc**, **Release all** and right-click in Mouse play always work and can't be
-changed.
+**Esc** and **Release all** always stop everything, and a right-click in Mouse play
+always opens the wheel menu. These can't be changed.
 
 ### Save and share
 
