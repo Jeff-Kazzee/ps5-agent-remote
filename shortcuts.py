@@ -48,9 +48,11 @@ def check_steps(steps) -> list[dict]:
         if bad:
             raise ValueError(f"Unknown buttons {bad}. Valid: {sorted(VALID_BUTTONS)}")
         try:
-            ms = max(0, min(MAX_STEP_MS, int(step.get("ms", 100))))
+            ms = max(0, int(step.get("ms", 100)))
         except (TypeError, ValueError, OverflowError):
             raise ValueError("ms must be a number.") from None
+        if ms > MAX_STEP_MS:
+            raise ValueError(f"A step is {ms} ms; the limit is {MAX_STEP_MS}. Repeat the step to hold longer.")
         out.append({"hold": held, "left": _stick(step.get("left")), "right": _stick(step.get("right")), "ms": ms})
     total = sum(step["ms"] for step in out)
     if total > MAX_TOTAL_MS:
@@ -66,6 +68,11 @@ class Shortcuts:
             games = json.loads(FILE.read_text(encoding="utf-8"))
             if not isinstance(games, dict):
                 raise ValueError("not a list of games")
+            for title_id, entry in games.items():
+                if not isinstance(entry, dict) or not isinstance(entry.get("shortcuts"), dict):
+                    raise ValueError(f"{title_id} has no list of shortcuts")
+                for steps in entry["shortcuts"].values():
+                    check_steps(steps)
             self.games = games
         except FileNotFoundError:
             pass

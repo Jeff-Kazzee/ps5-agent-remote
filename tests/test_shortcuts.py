@@ -123,7 +123,7 @@ class ShortcutTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bad_moves_are_refused_and_empty_steps_remove(self):
         for steps in (None, "x", [1], [{"hold": "L1"}], [{"hold": ["BUY"]}], [{"left": [1]}],
-                      [{"right": [float("nan"), 0]}], [{"ms": "soon"}], [{"ms": 9000}] * 4):
+                      [{"right": [float("nan"), 0]}], [{"ms": "soon"}], [{"ms": 9000}] * 4, [{"ms": 15000}]):
             with self.subTest(steps=steps):
                 self.assertFalse((await self.save(steps=steps))["ok"])
         for name in ("", "  ", "x" * 25):
@@ -131,11 +131,14 @@ class ShortcutTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(FILE.exists())
         self.assertFalse((await self.save(steps=[]))["ok"])
         await self.save()
+        late = Request()
+        late.body, late.method = {"name": "Rifle", "steps": [], "title_id": "GAME2"}, "POST"
+        self.assertFalse((await server.shortcuts(late))["ok"])  # Meant for the game before.
         self.assertEqual((await self.save(steps=[]))["shortcuts"], {})
         self.assertEqual(json.loads(FILE.read_text())["GAME1"]["shortcuts"], {})
 
     async def test_an_unreadable_file_is_never_written_over(self):
-        for text in ("{broken", "[]"):
+        for text in ("{broken", "[]", '{"GAME1": []}', '{"GAME1": {"shortcuts": {"Rifle": [1]}}}'):
             FILE.write_text(text)
             self.start()
             self.assertEqual(self.remote.snapshot()["shortcuts"], [])

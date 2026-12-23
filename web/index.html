@@ -212,6 +212,7 @@
   @media (max-width: 540px) { #helperCall { padding: 4px 8px; } #helperCall span { display: none; } }
   #helper { position: fixed; z-index: 6; right: 12px; bottom: 12px; width: min(400px, calc(100vw - 24px)); padding: 12px;
             background: var(--panel); border: 1px solid #65708a; border-radius: 18px; box-shadow: 0 8px 30px #000a; }
+  body:has(#helper:not([hidden])) { padding-bottom: 440px; }  /* Room to scroll any control out from under it. */
   main:has([data-side="right"]) #helper { right: auto; left: 12px; }
   #helperBody { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: end; }
   #helperBody > svg { width: 92px; height: 92px; }
@@ -430,7 +431,8 @@
       <p><strong>Pip can do things in the game for you.</strong> Ask in your own words, such as “take out my rifle”
         or “turn on subtitles”.</p>
       <p class="msg">Pip thinks with the Claude Code app on this PC. What you say and pictures of your game go to
-        Anthropic, and use your Claude plan or API credit. Pip can use your PS5, but not your files or other apps.</p>
+        Anthropic, and use your Claude plan or API credit. So do your PlayStation games and play time, if you
+        connected PSN and Pip looks them up. Pip can use your PS5, but not your files or other apps.</p>
       <div class="bar"><button id="helperOn">Turn on Pip</button><button id="helperNo">Not now</button></div>
     </div>
     <div id="helperChat" hidden>
@@ -624,7 +626,7 @@ async function removeShortcut(name) {
   let error = "The remote did not answer.";
   try {
     const r = await fetch("/api/shortcuts", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, steps: [] }) });
+      body: JSON.stringify({ name, steps: [], title_id: shortcutsGame }) });
     const result = await r.json();
     if (result.ok) return renderShortcuts(Object.keys(result.shortcuts));
     error = result.error;
@@ -1167,13 +1169,16 @@ function renderHelper(view) {
   for (const el of [$("helper"), $("helperCall")]) el.classList.toggle("working", working);
   // A hidden button drops focus to the page, where Enter means Cross.
   if ($("helper").contains(focused) && !focused.offsetParent) (on ? $("helperText") : $("helperOn")).focus();
-  $("bubbles").replaceChildren(...view.messages.map(({who, text}) => {
+  // Add only what is new, or a screen reader reads the whole chat again.
+  const added = first ? view.messages.length : Math.min(view.total - spoken, view.messages.length);
+  $("bubbles").append(...view.messages.slice(view.messages.length - added).map(({who, text}) => {
     const bubble = document.createElement("p");
     bubble.className = who;
     bubble.textContent = text;
     return bubble;
   }));
-  $("bubbles").scrollTop = $("bubbles").scrollHeight;
+  while ($("bubbles").children.length > view.messages.length) $("bubbles").firstChild.remove();
+  if (added) $("bubbles").scrollTop = $("bubbles").scrollHeight;
   // Never read old bubbles out again after a reload.
   const last = view.messages.at(-1);
   if (!first && last?.who === "pip" && view.total > spoken) say(last.text);

@@ -820,6 +820,8 @@ async def shortcuts(req):
         if remote.helper_stopped(req):
             return web.json_response({"ok": False, "error": "The player stopped you."})
         name, steps = b.get("name", ""), b.get("steps")
+        if b.get("title_id", title_id) != title_id:  # The page's buttons can be a moment behind the PS5.
+            return web.json_response({"ok": False, "error": "Another game is running now."}, status=409)
         try:
             remote.shortcuts.save(title_id, game, name, steps)
         except (ValueError, OSError) as err:

@@ -104,7 +104,8 @@ and Pip does it and tells you what changed.
 - **Hide** keeps Pip on. **Turn off** ends it and clears the chat.
 
 **What leaves your PC:** your words and pictures of the game go to Anthropic
-through Claude Code, and use your Claude plan or API credit. Pip gets this
+through Claude Code, and use your Claude plan or API credit. If you connected
+PSN, so do your games and play time when Pip looks them up. Pip gets this
 remote's PS5 tools only. It cannot run commands or open files on your PC. It is
 told never to buy anything and to ask before it deletes something, but nothing
 in the code can recognize a Buy button, so [ask for a password at checkout](02-ps5-setup.md#24-recommended-require-a-password-for-purchases).

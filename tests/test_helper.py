@@ -205,6 +205,20 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.3)
         self.assertIsNone(self.pip.process)
 
+    async def test_turning_off_and_on_while_it_starts_leaves_a_working_key(self):
+        def command():
+            self.pip.key = server.secrets.token_urlsafe(8)
+            return [sys.executable, "-c", FAKE]
+        self.pip.command = command
+        self.say("helper_on")
+        await asyncio.sleep(0)  # Claude Code is starting.
+        self.say("helper_off")
+        self.say("helper_on")
+        await self.until(lambda: self.pip.process)
+        self.assertTrue(self.pip.key)
+        self.say("helper_ask", text="rifle")
+        await self.until(lambda: self.texts()[-1] == "Rifle is out.")
+
     async def test_turning_off_ends_the_process_and_clears_the_chat(self):
         await self.start("slow")
         process = self.pip.process

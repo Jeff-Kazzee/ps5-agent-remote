@@ -722,7 +722,7 @@ test('removing a shortcut never runs it, and a vanishing button never turns Ente
   await page.getByRole('button', { name: 'Remove…' }).click();
   await page.getByRole('button', { name: 'Remove Rifle' }).click();
   await page.waitForFunction(() => document.querySelector('#shortcuts').hidden);
-  assert.deepEqual(await page.evaluate(() => posts), [['/api/shortcuts', { name: 'Rifle', steps: [] }]]);
+  assert.deepEqual(await page.evaluate(() => posts), [['/api/shortcuts', { name: 'Rifle', steps: [], title_id: '' }]]);
   assert.deepEqual((await sent(page)).filter(c => c.type === 'shortcut'), []);
 });
 
@@ -775,6 +775,7 @@ test('asking Pip lets go first, sends no controller keys, and Stop or Escape sto
   assert.deepEqual(await sent(page), [release(1), { type: 'helper_ask', text: 'open the map', seq: 2 }]);
   await showPip(page, 2, 'working', [{ who: 'you', text: 'open the map' }, { who: 'pip', text: '<b>On it</b>' }], 'Pressing buttons');
   assert.equal(await page.locator('#bubbles b').count(), 0);
+  await page.evaluate(() => { document.querySelector('#bubbles').firstChild.old = true; });
   assert.equal(await page.locator('#helperDoing').textContent(), 'Pressing buttons…');
   await page.keyboard.type('and more');
   await page.keyboard.press('Enter');
@@ -782,7 +783,16 @@ test('asking Pip lets go first, sends no controller keys, and Stop or Escape sto
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.keyboard.press('Escape');
   assert.deepEqual(await sent(page), [{ type: 'helper_stop', seq: 3 }, { type: 'helper_stop', seq: 4 }]);
-  await showPip(page, 3, 'idle');
+  await showPip(page, 3, 'idle', [{ who: 'you', text: 'open the map' }, { who: 'pip', text: '<b>On it</b>' }, { who: 'pip', text: 'Done' }]);
+  // Old bubbles stay in place, or a screen reader reads the whole chat again.
+  assert.deepEqual(await page.locator('#bubbles').evaluate(el => [el.children.length, el.firstChild.old]), [3, true]);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#standard [data-b]')].every(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return !document.elementFromPoint(x + width / 2, y + height / 2)?.closest('#helper');
+  })));
+  await page.locator('#helperText').focus();
   await page.keyboard.press('Enter');  // The hidden Stop button must not leave Enter meaning Cross.
   assert.deepEqual((await sent(page)).filter(c => c.type === 'button'), []);
   await showPip(page, 2, 'working');
