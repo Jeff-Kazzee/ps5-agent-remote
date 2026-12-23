@@ -27,8 +27,6 @@
   .pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); }
   .msg { color: var(--dim); font-size: 13px; min-height: 18px; }
 
-  .remote { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; align-items: center; }
-  @media (max-width: 760px) { .remote { grid-template-columns: 1fr; } }
   button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
            border-radius: 12px; cursor: pointer; user-select: none; touch-action: none; transition: transform .05s, background .1s; }
   button:hover { background: #222a3c; }
@@ -40,15 +38,9 @@
   .pad button { position: absolute; width: 68px; height: 68px; font-size: 22px; }
   .pad .n { left: 71px; top: 0; } .pad .s { left: 71px; bottom: 0; }
   .pad .w { left: 0; top: 71px; } .pad .e { right: 0; top: 71px; }
-  .face button { border-radius: 50%; font-size: 26px; font-weight: 700; }
-  .face .n { color: var(--tri); } .face .e { color: var(--circle); }
-  .face .s { color: var(--cross); } .face .w { color: var(--square); }
 
-  .center { display: grid; gap: 10px; justify-items: center; }
   .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .small { padding: 8px 14px; font-size: 13px; }
-  .ps { width: 72px; height: 72px; border-radius: 50%; font-weight: 800; font-size: 18px; background: #1f2a48; }
-  .touch { width: 180px; height: 54px; color: var(--dim); }
   .stick { width: 120px; height: 120px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line);
            position: relative; touch-action: none; }
   .stick .knob { position: absolute; width: 44px; height: 44px; border-radius: 50%; background: #2c3854;
@@ -69,11 +61,10 @@
   a { color: var(--cross); }
   .hidden { display: none !important; }
   main { max-width: 1240px; }
-  .top { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
-  @media (max-width: 980px) { .top { grid-template-columns: 1fr; } }
+  .top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .screen { aspect-ratio: 16/9; width: 100%; border-radius: 12px; background: #05070b center/contain no-repeat;
             display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden; }
-  .screen img { width: 100%; height: 100%; object-fit: contain; }
+  .screen img, .screen canvas { width: 100%; height: 100%; object-fit: contain; }
   .bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
   .bar > input { flex: 1; min-width: 135px; }
   .toggle { display: flex; gap: 6px; align-items: center; min-height: 44px; color: var(--text); }
@@ -90,18 +81,18 @@
 
   /* Keep the picture and one-handed controls together, ahead of the feed. */
   [hidden] { display: none !important; }
+  html { scroll-padding-bottom: 8px; }  /* Room for the focus ring. */
   :focus-visible { outline: 3px solid #9ac5ff; outline-offset: 3px; }
   main, .top, .side, .card, .inline input, .feed .row { min-width: 0; }
   .card { overflow-wrap: anywhere; }
   .layout, .layout div, .settings { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .layout { gap: 16px; }
-  main:has([data-side="right"]) .layout { justify-content: end; }
   .layout button, #compact button, #compact select { min-height: 44px; padding: 8px 14px; }
   .layout [aria-pressed="true"] { color: #10172b; background: #a6caff; font-weight: 700; }
   .top[data-side] { grid-template-columns: minmax(0, 1fr) 364px; align-items: start; }
   .top[data-side="left"] { grid-template-columns: 364px minmax(0, 1fr); }
   [data-side="left"] #compact { grid-column: 1; grid-row: 1; }
-  [data-side] .side { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .side { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 12px 0; }
   #compact { width: min(100%, 364px); display: grid; gap: 10px; }
   .cluster { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
   [data-side="right"] .cluster { grid-template-columns: 2fr 3fr; }
@@ -118,7 +109,11 @@
   .actions [data-b="CROSS"] { background: #1b3665; border-color: #547ecc; }
   .actions [data-b="CROSS"] span { color: #a6caff; }
   .actions [data-b="CIRCLE"] span { color: var(--circle); }
-  .utilities, #slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .utilities { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #compact #sticks button { min-width: 44px; }
+  #compact #more button, #compact .utilities button { padding: 4px; }
   #compact .utilities button { min-height: 52px; }
   #pins { grid-template-columns: repeat(auto-fit,minmax(72px,1fr)); }
   #pins:empty { display: none; }
@@ -136,10 +131,10 @@
     .top[data-side] { grid-template-columns: minmax(0, 1fr) 308px; gap: 10px; }
     .top[data-side="left"] { grid-template-columns: 308px minmax(0, 1fr); }
     .top[data-side] .card { padding: 10px; }
-    [data-side] .side { grid-template-columns: minmax(0, 1fr); }
+    .side { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 619px) {
-    .top[data-side], [data-side] .side { grid-template-columns: minmax(0, 1fr); }
+    .top[data-side], .side { grid-template-columns: minmax(0, 1fr); }
     [data-side="left"] #compact { grid-row: auto; }
     [data-side="right"] #compact { justify-self: end; }
   }
@@ -165,11 +160,12 @@
   #holdPanel button { min-height: 48px; padding: 6px; }
   #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
-  #held { overflow-wrap: anywhere; }
+  #held { overflow-wrap: anywhere; max-height: 5em; overflow: auto; }  /* A long list never pushes Release all away. */
   #holdBar { display: none; }
-  main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar {
+  main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar,
+  :where(html.onpicture) #holdBar.active {
     display: flex; align-items: center; gap: 12px; justify-content: space-between;
-    position: sticky; top: 0; z-index: 4; padding: 8px;
+    position: sticky; top: 0; z-index: 7; padding: 8px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
     width: min(100%, 364px); justify-self: center; min-width: 0;
   }
@@ -178,23 +174,166 @@
   html:has(#holdMode:checked) { scroll-padding-top: 106px; }
   #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
   #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
-  #standard #holds { max-width: 360px; margin: auto; }
+  /* Beside the picture, fit everything needed in play on a laptop screen. */
+  @media (min-width: 981px) {
+    main:has([data-side]) { padding-block: 8px; gap: 8px; }
+    main:has([data-side]) header { grid-row: 1; padding: 8px 16px; }
+    main:has([data-side]) :is(.cover, .np .label) { display: none; }
+    main:has([data-side]) #holdBar { grid-row: 2; grid-column: 1; }
+    [data-side] .card { padding: 12px; }
+    [data-side] .screen { width: min(100%, max(480px, (100vh - 380px) * 16 / 9)); margin: auto; }
+    #view #holds { margin-top: 4px; grid-template-columns: auto 1fr; align-items: center; }
+    #view #holdPanel { display: contents; }
+    #view #holdPanel[hidden] { display: none; }
+    #view .choices { grid-column: 1 / -1; grid-template-columns: repeat(4,minmax(0,1fr)); }
+    #view #shoulders { grid-template-columns: repeat(8,minmax(0,1fr)); }
+  }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
   #assistBox button { min-height: 48px; white-space: normal; }
   #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
   #assistBox:has(.stop) {
-    position: sticky; top: 0; z-index: 5; background: var(--panel);
+    position: sticky; top: 0; z-index: 8; background: var(--panel);
     display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
   }
   #assistBox:has(.stop) #assistStatus { grid-column: 1; }
   #assistBox:has(.stop) .stop { grid-column: 2; grid-row: 1 / 3; }
   html:has(#assistControl.stop) { scroll-padding-top: 152px; }
   #assistControl.stop { background: #ffdc9b; }
+  /* Full screen: the picture fills everything, with a see-through controller in one corner.
+     --pad, --fill, --ink, --halo and --size come from the player's choices. */
+  #overlay, #fullBar, #look { display: none; }
+  #stage { position: relative; }
+  #extras summary { cursor: pointer; min-height: 28px; font-weight: 600; }
+  header.card { padding: 0 4px; border: 0; background: none; }
+  .cover, .np :is(.label, .sub), .pill.ok { display: none; }  /* Only say so when something is wrong. */
+  .np .title { font-size: 17px; }
+  .power button { min-height: 44px; padding: 6px 14px; }
+  #view > .msg { margin: 0; }
+  #view > .msg:empty { display: none; }
+  /* The picture is the main thing: as large as the window allows, with the controller on it. */
+  html.onpicture { --wide: max(320px, min(100vw - 40px, (100vh - 160px) * 16 / 9)); }
+  html.onpicture main { max-width: calc(var(--wide) + 24px); padding: 8px 12px; gap: 8px; }
+  html.onpicture:not(.full) #view { padding: 0; border: 0; background: none; }
+  #view { position: relative; }  /* Settings opens inside it. */
+  html.onpicture :is(#overlay, #holdBar) { position: absolute; z-index: 2; top: auto; bottom: auto; margin: 0; }
+  html.onpicture:root #holdBar { z-index: 7; }  /* Release all and Stop stay above Settings, which has 6. */
+  html.onpicture[data-place~="bottom"] #overlay, html.onpicture[data-place~="top"] #holdBar { bottom: 12px; }
+  html.onpicture[data-place~="top"] #overlay, html.onpicture[data-place~="bottom"] #holdBar { top: 12px; }
+  html.onpicture[data-place~="right"] #overlay, html.onpicture[data-place~="left"] #holdBar { right: 12px; }
+  html.onpicture[data-place~="left"] #overlay, html.onpicture[data-place~="right"] #holdBar { left: 12px; }
+  html.full body { overflow: hidden; }
+  html.full main { visibility: hidden; }  /* Also keeps Tab away from what the picture covers. */
+  html.full :is(#screenbox, #overlay, #fullBar, #tools, #holdBar, #assistBox) { visibility: visible; }
+  html.full #screenbox { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0; background-color: #000; }
+  html.full #fullBar { display: flex; gap: 8px; }
+  html.full:root :is(#overlay, #fullBar, #tools, #holdBar) { position: fixed; z-index: 4; margin: 0; }
+  html.full:root #holdBar { z-index: 7; }
+  html.full[data-place~="top"] #fullBar { bottom: 12px; }
+  html.full[data-place~="bottom"] #fullBar { top: 12px; }
+  html.full[data-place~="right"] #fullBar, html.full[data-place~="left"] #tools { right: 12px; }
+  html.full[data-place~="left"] #fullBar, html.full[data-place~="right"] #tools { left: 12px; }
+  html.full #assistBox:has(.stop) { z-index: 8; }  /* Before it runs, Release all stays above it. */
+  html.full #assistBox { position: fixed; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); width: min(480px, calc(100vw - 24px)); margin: 0; background: var(--panel); }
+  #fullBar button { min-height: 48px; padding: 8px 14px; background: #10172bd9; border-color: #ffffff73; }
+  html.full #tools:not(.open) { display: none; }
+  html.full #tools { z-index: 6; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 96px); overflow: auto; padding: 4px 14px 14px;
+                     background: var(--panel); border: 1px solid #65708a; border-radius: 16px; }
+  /* Across from the controller, so every change to it shows at once. */
+  html.full[data-place~="bottom"] #tools { top: 84px; }
+  html.full[data-place~="top"] #tools { bottom: 84px; }
+  html.full :is(#full, #pageTools) { display: none; }
+  html.full #look { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  html:not(.full) .open #look {
+    display: grid; gap: 10px; position: absolute; z-index: 6; top: 12px; width: min(440px, 100% - 24px); max-height: calc(var(--wide, 100vh) * 9 / 16 - 24px);
+    overflow: auto; padding: 14px; background: var(--panel); border: 1px solid #65708a; border-radius: 16px;
+  }
+  html[data-place~="right"]:not(.full) #look { left: 12px; }
+  html[data-place~="left"]:not(.full) #look { right: 12px; }
+  /* Beside the big buttons, Settings covers only the picture, not Live view below it. */
+  @media (min-width: 981px) {
+    html:not(.full):has([data-side]) .open #look { max-height: calc(max(480px, (100vh - 380px) * 16 / 9) * 9 / 16 - 12px); }
+  }
+  /* What is held stays beside the open Settings, so neither covers the other. */
+  @media (min-width: 761px) {
+    html.onpicture:not(.full):has(#tools.open) #holdBar { max-width: calc(100% - 476px); }
+    html.onpicture[data-place~="right"]:not(.full):has(#tools.open) #holdBar { left: 464px; }
+    html.onpicture[data-place~="left"]:not(.full):has(#tools.open) #holdBar { right: 464px; }
+  }
+  #look div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  #look label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  #look input:where(:not(#typetext)) { width: 130px; padding: 0; }
+  #look .inline { flex-wrap: nowrap; margin: 0; }
+  #look :is([type="checkbox"], [type="color"]) { width: 24px; height: 24px; }
+  #look [type="color"] { width: 48px; height: 44px; }
+  #look :is(button, select) { min-height: 44px; padding: 6px 12px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; font: inherit; }
+  #look [data-color]::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; border: 1px solid #fff; border-radius: 50%; background: var(--swatch); vertical-align: -2px; }
+  #look [aria-pressed="true"] { border-color: #a6caff; box-shadow: 0 0 0 2px #a6caff; }
+  html.onpicture #overlay {
+    /* One unit is 16 pixels at normal size, and never so large that the controller leaves the picture or covers Exit. */
+    --u: min(16px * var(--size), (var(--room-x) - 24px) / 26, var(--room-y) / var(--tall));
+    --room-x: var(--wide); --room-y: (var(--wide) * 9 / 16 - 24px); --tall: 21;
+    display: grid; justify-content: center; gap: calc(var(--u) * .5); padding: calc(var(--u) * .5);
+    border-radius: calc(var(--u) * 2); font-size: calc(var(--u) * .9); color: var(--ink);
+    background: color-mix(in srgb, var(--pad) calc(var(--fill) / 3), transparent);
+  }
+  html.full #overlay { --room-x: 100vw; --room-y: (100vh - 100px); }
+  html:has(#holdMode:checked) #overlay { --tall: 31.5; }
+  #overlay .halves { display: flex; justify-content: center; align-items: end; gap: calc(var(--u) * .5); }
+  #overlay .half { display: grid; gap: calc(var(--u) * .5); }
+  #overlay .shoulders { gap: calc(var(--u) * .4); }
+  #overlay button, #overlay .stick {
+    color: var(--ink); border: 2px solid var(--ink); background: color-mix(in srgb, var(--pad) var(--fill), transparent);
+    /* An edge of the opposite color keeps text and outlines readable over any scene. */
+    box-shadow: 0 0 0 1.5px var(--halo), inset 0 0 0 1px var(--halo);
+    -webkit-text-stroke: .28em var(--halo); paint-order: stroke fill; stroke-linejoin: round;
+  }
+  #overlay button { min-height: calc(var(--u) * 2.8); padding: 0 calc(var(--u) * .4); font-size: calc(var(--u) * .9); font-weight: 700; }
+  #overlay button:hover { background: color-mix(in srgb, var(--pad) 85%, transparent); }
+  #overlay :is(button.down, button.lit, button:active, [aria-pressed="true"]) { color: #10172b; background: #ffdc9b; border-color: #10172b; -webkit-text-stroke: 0; }
+  #overlay .pad { width: calc(var(--u) * 9); height: calc(var(--u) * 9); }
+  #overlay .pad button { width: calc(var(--u) * 3); height: calc(var(--u) * 3); padding: 0; font-size: calc(var(--u) * 1.4); }
+  /* Drawn here, because the □ sign is much smaller than the other three in Windows. */
+  #overlay .pad [data-b="SQUARE"] { font-size: 0; }
+  #overlay [data-b="SQUARE"]::before { content: ""; display: inline-block; width: var(--u); height: var(--u);
+    border: calc(var(--u) * .18) solid; box-shadow: 0 0 0 1.5px var(--halo), inset 0 0 0 1.5px var(--halo); }
+  #overlay .pad :is(.n, .s) { left: calc(var(--u) * 3); }
+  #overlay .pad :is(.w, .e) { top: calc(var(--u) * 3); }
+  #overlay .middle { display: grid; gap: calc(var(--u) * .4); width: calc(var(--u) * 5.4); }
+  #overlay .sticks { gap: calc(var(--u) * 1); }
+  #overlay .sticks > div { display: flex; align-items: end; gap: calc(var(--u) * .3); }
+  #overlay .sticks > div:nth-child(2) { flex-direction: row-reverse; }
+  #overlay .cap { font-size: 0; }
+  #overlay .sticks { position: relative; }
+  #overlay #jump { position: absolute; left: 50%; translate: -50%; top: 0; width: calc(var(--u) * 6.4); line-height: 1.1; }
+  #overlay .cap button { min-width: calc(var(--u) * 2.8); }
+  #overlay .stick { width: calc(var(--u) * 6.5); height: calc(var(--u) * 6.5); }
+  #overlay .knob { width: 36%; height: 36%; left: 32%; top: 32%; background: var(--ink); border: 1px solid var(--halo); }
+  #view #overlay #holdPanel:not([hidden]) { display: grid; gap: calc(var(--u) * .4); width: calc(var(--u) * 25); }
+  #overlay #holdPanel > span { display: none; }
+  #view #overlay .choices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--u) * .4); }
+  /* A dialog, so it also opens over full screen. */
+  #feedback { width: min(560px, calc(100vw - 24px)); padding: 18px; color: var(--text); background: var(--panel);
+              border: 1px solid #65708a; border-radius: 16px; font-size: 16px; }
+  #feedback::backdrop { background: #000a; }
+  #feedback label { font-size: 20px; font-weight: 600; }
+  #feedback textarea { width: 100%; margin-top: 10px; padding: 10px 12px; color: var(--text); background: var(--bg);
+                       border: 1px solid #65708a; border-radius: 10px; font: inherit; }
+  #feedback p { margin: 8px 0 14px; }
+  #feedback button { min-height: 48px; padding: 8px 18px; }
+  #feedbackSend { color: #10172b; background: #a6caff; font-weight: 700; }
+  /* On a small window the picture has no room for the controller, so it goes below. */
+  @media (max-width: 760px) {
+    header.card { flex-wrap: wrap; }
+    html.onpicture:not(.full) { --wide: calc(100vw - 24px); }
+    html.onpicture:not(.full) #overlay { position: static; margin: 8px auto; width: fit-content; --room-y: 100vh; }
+    html.onpicture:not(.full) #holdBar { position: fixed; top: 8px; bottom: auto; }
+    html:not(.full) .open #look { position: static; width: auto; max-height: none; margin-top: 8px; }
+  }
 </style>
 </head>
 <body>
-<main>
+<main id="main">
   <div id="holdBar">
     <strong id="held" role="status" aria-atomic="true">Held: none</strong>
     <button id="releaseHolds" aria-keyshortcuts="Escape">Release all</button>
@@ -210,6 +349,7 @@
       <span class="pill" id="power">PS5 ?</span>
       <span class="pill" id="link">Remote ?</span>
     </div>
+    <button class="small" id="wake" data-act="wake" hidden>⏻ Power on</button>
   </header>
 
   <section class="card hidden" id="setup">
@@ -227,15 +367,6 @@
     <div class="msg" id="setupmsg"></div>
   </section>
 
-  <div class="layout" role="group" aria-label="Controller layout">
-    <strong>Controller layout</strong>
-    <div>
-      <button data-layout="standard" aria-pressed="true">Standard</button>
-      <button data-layout="left" aria-pressed="false">Left</button>
-      <button data-layout="right" aria-pressed="false">Right</button>
-    </div>
-  </div>
-  <div id="layoutMessage" role="status"></div>
   <section id="assistBox" aria-label="Assist Mode" hidden>
     <strong id="assistTitle"></strong>
     <div id="assistStatus" role="status" aria-atomic="true"></div>
@@ -243,13 +374,98 @@
     <button id="cancelRequest">Cancel request</button>
   </section>
   <div class="top" id="top">
-    <section class="card">
-      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
-      <div class="bar">
+    <section class="card" id="view">
+      <div id="stage">
+      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen" draggable="false"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
+      <div id="overlay" role="group" aria-label="Controller">
+        <div class="halves">
+          <div class="half">
+            <div class="shoulders" data-part="shoulders"><button data-b="L2">L2</button><button data-b="L1">L1</button></div>
+            <div class="pad" data-part="arrows">
+              <button class="n" data-b="UP" aria-label="D-pad up">▲</button><button class="w" data-b="LEFT" aria-label="D-pad left">◀</button>
+              <button class="e" data-b="RIGHT" aria-label="D-pad right">▶</button><button class="s" data-b="DOWN" aria-label="D-pad down">▼</button>
+            </div>
+          </div>
+          <div class="middle" data-part="middle">
+            <button data-b="SHARE">Create</button><button data-b="TOUCHPAD" aria-label="Touchpad">Touch</button>
+            <button data-b="PS" title="Tap for Control Center. Hold for Home.">PS</button><button data-b="OPTIONS">Options</button>
+          </div>
+          <div class="half">
+            <div class="shoulders" data-part="shoulders"><button data-b="R1">R1</button><button data-b="R2">R2</button></div>
+            <div class="pad" data-part="shapes">
+              <button class="n" data-b="TRIANGLE" aria-label="Triangle">△</button><button class="w" data-b="SQUARE" aria-label="Square">□</button>
+              <button class="e" data-b="CIRCLE" aria-label="Circle">○</button><button class="s" data-b="CROSS" aria-label="Cross">✕</button>
+            </div>
+          </div>
+        </div>
+        <div id="overlaySticks" data-part="sticks">
+          <div class="sticks" id="sticks">
+            <div><div class="stick" data-stick="left"><div class="knob"></div></div><div class="cap">L stick · <button class="small" data-b="L3" style="padding:2px 8px">L3</button></div></div>
+            <div><div class="stick" data-stick="right"><div class="knob"></div></div><div class="cap">R stick · <button class="small" data-b="R3" style="padding:2px 8px">R3</button></div></div>
+            <button id="jump" hidden title="Pushes the left stick up and presses ✕">Jump forward</button>
+          </div>
+        </div>
+      </div>
+      <div id="fullBar">
+        <button id="fullTools" aria-controls="tools" aria-expanded="false">Settings</button>
+        <button id="fullExit">Exit full screen</button>
+      </div>
+      </div>
+      <div id="tools">
+      <div class="bar" id="viewBar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
+        <button class="small" id="full">⛶ Full screen</button>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
-        <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
-        <button class="small" id="typebtn">Send</button>
+        <button class="small" id="pageTools" aria-controls="look" aria-expanded="false">Settings</button>
+      </div>
+      <div id="look" role="group" aria-label="Controller settings">
+        <div class="layout" role="group" aria-label="Controller layout">
+          <strong>Controller</strong>
+          <div>
+            <button data-layout="standard" aria-pressed="true">On the picture</button>
+            <button data-layout="left" aria-pressed="false">Big, left</button>
+            <button data-layout="right" aria-pressed="false">Big, right</button>
+          </div>
+        </div>
+        <div id="layoutMessage" role="status"></div>
+        <label class="toggle"><input id="platformer" type="checkbox"> Platformer mode (like Minecraft): adds Jump forward</label>
+        <div>
+          <label>Place <select id="lookPlace">
+            <option value="bottom right">Bottom right</option><option value="bottom left">Bottom left</option>
+            <option value="top right">Top right</option><option value="top left">Top left</option>
+          </select></label>
+          <label>Size <input type="range" id="lookSize" min="70" max="200" step="5"></label>
+          <label>See-through <input type="range" id="lookClear" min="0" max="100" step="5"></label>
+        </div>
+        <div role="group" aria-label="Color">
+          <button data-color="#10172b">Dark</button><button data-color="#ffffff">White</button>
+          <button data-color="#2f6bff">Blue</button><button data-color="#e0559b">Pink</button>
+          <button data-color="#1f9d6b">Green</button>
+          <label>Any color <input type="color" id="lookColor"></label>
+        </div>
+        <div role="group" aria-label="Show">
+          <label><input type="checkbox" data-show="arrows"> Arrows</label>
+          <label><input type="checkbox" data-show="shapes"> ✕ ○ □ △</label>
+          <label><input type="checkbox" data-show="shoulders"> L and R</label>
+          <label><input type="checkbox" data-show="sticks"> Sticks</label>
+          <label><input type="checkbox" data-show="middle"> Middle buttons</label>
+        </div>
+        <span id="lookHelp">To move and press a button together, right-click the button to hold it, then drag the stick. Right-click it again to let go. Esc lets go of everything.</span>
+        <div class="inline">
+          <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
+          <button class="small" id="typebtn">Send</button>
+        </div>
+        <div><button id="lookReset">Reset look</button><button id="feedbackOpen">Give feedback</button><button id="toolsClose">Close</button></div>
+      </div>
+      </div>
+      <p class="msg" id="msg"></p>
+      <div id="holds">
+        <label class="toggle" id="holdToggle"><input id="holdMode" type="checkbox" aria-controls="holdPanel holdBar"> Click to hold</label>
+        <div id="holdPanel" hidden>
+          <span>Left stick · click again to stop · Esc releases all holds</span>
+          <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
+          <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
+        </div>
       </div>
     </section>
     <section class="card" id="compact" aria-label="One-handed controls" hidden>
@@ -265,9 +481,16 @@
           <button data-b="CIRCLE" aria-label="Circle, back"><span aria-hidden="true">○</span>Back</button>
         </div>
       </div>
+      <div id="more">
+        <button data-b="L2">L2</button><button data-b="L1">L1</button>
+        <button data-b="R1">R1</button><button data-b="R2">R2</button>
+        <button data-b="SQUARE" aria-label="Square">□</button><button data-b="TRIANGLE" aria-label="Triangle">△</button>
+        <button data-b="SHARE">Create</button><button data-b="PS">PS</button>
+      </div>
       <div class="utilities">
         <button data-act="home">Home</button>
         <button data-b="OPTIONS">Options</button>
+        <button data-b="TOUCHPAD">Touchpad</button>
       </div>
       <div id="pins"></div>
       <div class="settings">
@@ -276,6 +499,11 @@
       </div>
       <div id="slots" hidden></div>
     </section>
+  </div>
+
+
+  <details class="card" id="extras">
+    <summary>Power, games and shortcuts</summary>
     <div class="side">
       <section class="card">
         <h3>Activity</h3>
@@ -295,63 +523,30 @@
         <div class="results" id="results"></div>
       </section>
     </div>
-  </div>
-
-  <section class="card" id="standard">
-    <div id="holds">
-      <label><input id="holdMode" type="checkbox" aria-controls="holdPanel holdBar"> Click to hold</label>
-      <div id="holdPanel" hidden>
-        <span>Left stick · click again to stop · Esc releases all holds</span>
-        <div id="moves" class="choices" role="group" aria-label="Fixed left stick"></div>
-        <div id="shoulders" class="choices" role="group" aria-label="Hold a button"></div>
-      </div>
-    </div>
-    <div class="remote">
-      <div class="center">
-        <div class="shoulders" style="width:210px">
-          <button data-b="L2">L2</button><button data-b="R2">R2</button>
-          <button data-b="L1">L1</button><button data-b="R1">R1</button>
-        </div>
-        <div class="pad">
-          <button class="n" data-b="UP">▲</button><button class="w" data-b="LEFT">◀</button>
-          <button class="e" data-b="RIGHT">▶</button><button class="s" data-b="DOWN">▼</button>
-        </div>
-      </div>
-
-      <div class="center">
-        <div class="row"><button class="small" data-b="SHARE">Create</button><button class="small" data-b="OPTIONS">Options ☰</button></div>
-        <button class="touch" data-b="TOUCHPAD">Touchpad</button>
-        <button class="ps" data-b="PS" title="Tap for Control Center. Hold for Home.">PS</button>
-        <div class="sticks">
-          <div><div class="stick" data-stick="left"><div class="knob"></div></div><div class="cap">L stick · <button class="small" data-b="L3" style="padding:2px 8px">L3</button></div></div>
-          <div><div class="stick" data-stick="right"><div class="knob"></div></div><div class="cap">R stick · <button class="small" data-b="R3" style="padding:2px 8px">R3</button></div></div>
-        </div>
-      </div>
-
-      <div class="center">
-        <div style="height:92px"></div>
-        <div class="pad face">
-          <button class="n" data-b="TRIANGLE">△</button><button class="w" data-b="SQUARE">□</button>
-          <button class="e" data-b="CIRCLE">○</button><button class="s" data-b="CROSS">✕</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="card">
     <div class="power">
       <button class="on" data-act="wake">⏻ Power on</button>
       <button class="off" data-act="rest">☾ Rest mode</button>
       <button data-act="connect">Connect</button>
       <button data-act="disconnect">Disconnect</button>
     </div>
-    <p class="msg" id="msg"></p>
     <div class="keys">
       Keys: <kbd>←↑→↓</kbd> D-pad · <kbd>Enter</kbd> ✕ · <kbd>Backspace</kbd> ○ · <kbd>T</kbd> △ · <kbd>S</kbd> □ ·
       <kbd>P</kbd> PS · <kbd>O</kbd> Options · <kbd>C</kbd> Create · <kbd>Q</kbd>/<kbd>E</kbd> L1/R1 · <kbd>1</kbd>/<kbd>3</kbd> L2/R2
     </div>
-  </section>
+  </details>
 </main>
+<dialog id="feedback" aria-labelledby="feedbackLabel">
+  <form action="https://github.com/Jeff-Kazzee/ps5-agent-remote/issues/new" target="_blank" rel="noreferrer">
+    <input type="hidden" name="title" value="Feedback">
+    <label id="feedbackLabel" for="feedbackText">What works, and what doesn't?</label>
+    <!-- 800 letters fit in a link GitHub accepts, in any alphabet. -->
+    <textarea id="feedbackText" name="body" rows="5" maxlength="800" aria-describedby="feedbackNote" required></textarea>
+    <p id="feedbackNote">Send opens GitHub with your words filled in. Press Create there to post them.
+      You need a free GitHub account, and <strong>anyone can read your post</strong>.</p>
+    <button id="feedbackSend">Send</button>
+    <button formmethod="dialog" formnovalidate>Close</button>
+  </form>
+</dialog>
 <script>
 const $ = (id) => document.getElementById(id);
 let ws, inputSeq, manualKey, assistView, assistPointer;
@@ -376,7 +571,7 @@ function renderAssist(view) {
   $("assistControl").classList.toggle("stop", view.phase === "active");
   // A hidden button drops focus to the page, where Enter means Cross.
   if (view.phase === "idle" && $("assistBox").contains(focused)) {
-    $("live").focus();
+    focusView();
   } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
              (view.phase !== "waiting" && focused === $("cancelRequest"))) {
     $("assistControl").focus();
@@ -396,18 +591,20 @@ $("assistControl").addEventListener("click", e => {
   assistPointer = null;
   if (assistView?.phase === "ended") {
     $("assistBox").hidden = true;
-    $("live").focus();
+    focusView();
     return;
   }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
-  if (!canSend() || !$("live").checked || !$("screen").hasAttribute("src")) {
+  if (!canSend() || !$("live").checked || !pictureShown()) {
     $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
     return;
   }
   releaseLocalInputs();
   send({type: "assist_start", request_id: assistView.request_id});
 });
+// The start page asks for the picture. It starts once, with the first key that lets this page connect.
+let startLive = location.hash === "#live";
 function connectWs() {
   inputSeq = 0;
   manualKey = null;
@@ -417,7 +614,11 @@ function connectWs() {
   socket.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (socket !== ws) return;
-    if (msg.type === "manual") manualKey = msg.key;
+    if (msg.type === "manual") {
+      manualKey = msg.key;
+      if (startLive && !$("live").checked) $("live").click();
+      startLive = false;
+    }
     if (msg.type === "assist") renderAssist(msg.view);
     // An old reset must not swallow the keyup for a newer press.
     if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
@@ -432,25 +633,39 @@ function connectWs() {
 }
 connectWs();
 const canSend = () => ws.readyState === 1 && !document.hidden;
+// With Live view on, nothing that can stay pressed starts until the player can see the game.
+const canHold = () => canSend() && (pictureShown() || !$("live").checked);
 let sentSinceReset = false;
 function send(o) {
   if (ws.readyState !== 1) return;
   sentSinceReset = o.type !== "release_all";
+  lightUp(o);
   ws.send(JSON.stringify({ ...o, seq: ++inputSeq }));
 }
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
 let movement = null, pendingHold = null, draggingLeft = false;
 function btn(button, action) {
-  if (!heldButtons.has(button)) send({ type: "button", button, action });
+  if (heldButtons.has(button)) return;
+  // A key and the mouse can press the same button. It stays down until the last one lets go.
+  const pressed = [...pressedKeys.values(), ...[...activePointers.keys()].map(end => end.button)];
+  if (action === "release" && pressed.includes(button)) return;
+  send({ type: "button", button, action });
 }
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
-  $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
+  $("holdBar").classList.toggle("active", Boolean(names.length || heldButtons.size));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
   }
+  for (const el of $("overlay").querySelectorAll("[data-b]")) el.setAttribute("aria-pressed", String(heldButtons.has(el.dataset.b)));
+}
+function toggleHold(name) {
+  const down = !heldButtons.delete(name);
+  if (down) heldButtons.add(name);
+  if (down) send({type: "button", button: name, action: "press"});
+  else btn(name, "release");  // Not while a key still presses it.
 }
 function holdControl(group, name, axes) {
   const el = document.createElement("button");
@@ -464,15 +679,14 @@ function holdControl(group, name, axes) {
     if (e.detail && pendingHold !== el) return;
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
+    if (!canHold() && movement !== name && !heldButtons.has(name)) return;
     if (axes) {
       if (draggingLeft) return;
       movement = movement === name ? null : name;
       const [x, y] = movement ? axes : [0, 0];
       send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
     } else {
-      const down = !heldButtons.delete(name);
-      if (down) heldButtons.add(name);
-      send({type: "button", button: name, action: down ? "press" : "release"});
+      toggleHold(name);
     }
     showHolds();
   });
@@ -482,10 +696,17 @@ for (const [name, axes] of Object.entries({Up: [0,-1], Down: [0,1], Left: [-1,0]
   holdControl("moves", name, axes);
 }
 for (const name of ["L1", "R1", "L2", "R2"]) holdControl("shoulders", name);
+for (const [name, shape, spoken] of [["CROSS", "✕", "Cross"], ["CIRCLE", "○", "Circle"], ["SQUARE", "□", "Square"], ["TRIANGLE", "△", "Triangle"]]) {
+  holdControl("shoulders", name);
+  const el = $("shoulders").lastChild;
+  el.textContent = "Hold " + shape;
+  el.setAttribute("aria-label", "Hold " + spoken);
+}
 showHolds();
 $("holdMode").addEventListener("change", () => {
   releaseLocalInputs();
   $("holdPanel").hidden = !$("holdMode").checked;
+  applyLook();
   saveLayout();
 });
 $("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
@@ -505,7 +726,7 @@ function clearLocalInputs() {
   showHolds();
   activePointers.clear();
   pressedKeys.clear();
-  document.querySelectorAll("[data-b].down").forEach(el => el.classList.remove("down"));
+  document.querySelectorAll(":is([data-b], #jump):is(.down, .lit)").forEach(el => el.classList.remove("down", "lit"));
   document.querySelectorAll(".stick .knob").forEach(knob => knob.style.transform = "");
 }
 // Also call before a layout change removes or hides any active control.
@@ -524,6 +745,8 @@ window.addEventListener("blur", leavePage);
 window.addEventListener("pagehide", leavePage);
 document.addEventListener("visibilitychange", () => { if (document.hidden) leavePage(); });
 
+// On the picture, a right-click holds a button, so one hand can press several at once.
+const rightClick = e => onPicture() && e.pointerType === "mouse" && e.button === 2;
 function bindButton(el) {
   const b = el.dataset.b;
   const up = (e) => {
@@ -532,7 +755,13 @@ function bindButton(el) {
     el.classList.remove("down");
     btn(b, "release");
   };
+  up.button = b;
   el.addEventListener("pointerdown", (e) => {
+    if (rightClick(e) && (canHold() || canSend() && heldButtons.has(b))) {
+      e.preventDefault();  // Focus stays on the page, so the game keys keep working.
+      toggleHold(b);
+      return showHolds();
+    }
     if (!canSend() || e.button !== 0 || activePointers.has(up)) return;
     e.preventDefault();
     activePointers.set(up, e.pointerId);
@@ -553,19 +782,30 @@ const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
-  '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+  '[data-b], #jump, [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
+  if ($("feedback").open) return;  // Its keys are its own. Esc closes it.
+  // Also when a click on a control is only half done.
+  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size || activePointers.size || pressedKeys.size || pendingHold || pendingSpace)) {
     releaseLocalInputs(true);
     return;
   }
+  if (e.key === "Escape" && !e.isComposing && isFull()) {
+    if (e.repeat) return;  // One long press must not both stop and leave.
+    if ($("tools").classList.contains("open")) showTools(false);
+    else setFull(false);
+    return;
+  }
+  if (e.key === "Escape" && !e.isComposing && !e.repeat) showTools(false);
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
     return;
   }
-  if (!canSend() || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  // Full screen puts focus on its Settings button. There only Enter belongs to the button.
+  const playing = e.target === document.body || e.target === $("fullTools") && e.key !== "Enter";
+  if (!canSend() || !playing || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
   e.preventDefault(); if (e.repeat) return;
   pressedKeys.set(e.code || e.key, b);
@@ -583,6 +823,131 @@ document.addEventListener("keyup", (e) => {
   if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
   if (e.key === " ") pendingSpace = null;
   releaseKey(e.code || e.key);
+});
+
+// Full screen. The page covers the window by itself and asks the browser for the whole screen,
+// so it still works where the browser refuses.
+const plainLook = {place: "bottom right", size: 100, clear: 50, color: "#10172b", off: []};
+let look = {};
+const isFull = () => document.documentElement.classList.contains("full");
+// The see-through controller is in use, in full screen or on the page. The other choice is big buttons beside the picture.
+const onPicture = () => document.documentElement.classList.contains("onpicture");
+// Show on the see-through controller everything that goes to the PS5, also from keys.
+function lightUp(o) {
+  if (o.type === "button" && onPicture()) for (const el of document.querySelectorAll(`#overlay [data-b="${o.button}"]`)) {
+    el.classList.toggle("lit", o.action !== "release");
+    if (o.action === "tap") setTimeout(() => el.classList.remove("lit"), 200);
+  }
+  if (o.type === "stick") {
+    document.querySelector(`[data-stick="${o.stick}"] .knob`).style.transform = o.phase === "end" ? "" : knobAt(o.x, o.y);
+  }
+}
+// A knob moves in shares of its own size, so it fits a stick of any size.
+function knobAt(x, y) { return `translate(${x * 86}%, ${y * 86}%)`; }
+// Where focus goes when the button that had it disappears. On the page itself, Enter means Cross.
+function focusView() {
+  $(isFull() && !$("tools").classList.contains("open") ? "fullTools" : "live").focus();
+}
+function showTools(open) {
+  const focused = $("look").contains(document.activeElement);
+  $("tools").classList.toggle("open", open);
+  for (const id of ["fullTools", "pageTools"]) $(id).setAttribute("aria-expanded", String(open));
+  if (isFull()) focusView();
+  else if (!open && focused) $("pageTools").focus();
+}
+// The sticks and holds exist once, and move to wherever they are in use.
+function placeControls() {
+  const side = $("top").dataset.side, on = isFull() || !side;
+  document.documentElement.classList.toggle("onpicture", on);
+  $("standardHome").hidden = Boolean(side) && !isFull();
+  if (on) {
+    $("overlaySticks").append($("sticks"));
+    $("sticks").append($("jump"));
+    $("overlay").append($("holdPanel"));
+    $("lookHelp").before($("holdToggle"));
+    $("stage").append($("holdBar"));
+  } else {
+    $("more").before($("sticks"), $("jump"));
+    $("holds").append($("holdToggle"), $("holdPanel"));
+    $("main").prepend($("holdBar"));
+  }
+}
+function setFull(on) {
+  if (on === isFull()) return;
+  releaseLocalInputs(true);  // However full screen starts or ends, nothing stays held.
+  document.documentElement.classList.toggle("full", on);
+  placeControls();
+  showTools(false);
+  if (on) return;
+  navigator.keyboard?.unlock?.();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("full").focus();
+}
+$("full").addEventListener("click", async () => {
+  setFull(true);
+  if (!$("live").checked) $("live").click();
+  try {
+    await document.documentElement.requestFullscreen({navigationUI: "hide"});
+    // Esc then comes to the page first: one press stops everything, and the next leaves. Holding it
+    // always leaves. Browsers without this leave at the first press, which stops everything too.
+    await navigator.keyboard?.lock?.(["Escape"]);
+  } catch {}
+});
+// A right-click that just misses a button must not open the browser's menu over the game.
+for (const id of ["screenbox", "overlay"]) $(id).addEventListener("contextmenu", e => { if (onPicture()) e.preventDefault(); });
+$("fullExit").addEventListener("click", () => setFull(false));
+for (const id of ["fullTools", "pageTools"]) $(id).addEventListener("click", () => showTools(!$("tools").classList.contains("open")));
+$("toolsClose").addEventListener("click", () => showTools(false));
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) setFull(false);
+  else if (!isFull()) document.exitFullscreen().catch(() => {});  // Left before it had started.
+});
+// The inputs hold the player's look, because they keep every saved value in range.
+function applyLook() {
+  const shown = {...plainLook, ...($("top").dataset.side === "left" && {place: "bottom left"}), ...look};
+  if (!Array.isArray(shown.off)) shown.off = [];
+  $("lookPlace").value = shown.place;
+  if (!$("lookPlace").value) $("lookPlace").value = plainLook.place;
+  $("lookSize").value = shown.size;
+  $("lookClear").value = shown.clear;
+  $("lookColor").value = shown.color;
+  const color = $("lookColor").value, root = document.documentElement;
+  root.dataset.place = $("lookPlace").value;
+  root.style.setProperty("--size", $("lookSize").value / 100);
+  root.style.setProperty("--fill", 100 - $("lookClear").value + "%");
+  root.style.setProperty("--pad", color);
+  const [red, green, blue] = [1, 3, 5].map(i => (parseInt(color.slice(i, i + 2), 16) / 255) ** 2.2);
+  const bright = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.3;
+  root.style.setProperty("--ink", bright ? "#10172b" : "#ffffff");
+  root.style.setProperty("--halo", bright ? "#ffffff" : "#10172b");
+  for (const el of document.querySelectorAll("[data-color]")) {
+    el.setAttribute("aria-pressed", String(el.dataset.color === color));
+    el.style.setProperty("--swatch", el.dataset.color);
+  }
+  for (const el of document.querySelectorAll("[data-show]")) el.checked = !shown.off.includes(el.dataset.show);
+  const parts = [...document.querySelectorAll("#overlay [data-part]")];
+  for (const el of parts) el.hidden = shown.off.includes(el.dataset.part);
+  $("overlay").hidden = parts.every(el => el.hidden) && !$("holdMode").checked;
+}
+function changeLook(change) {
+  look = {...look, ...change};
+  applyLook();
+  saveLayout();
+}
+$("lookPlace").addEventListener("change", () => changeLook({place: $("lookPlace").value}));
+for (const [id, key] of [["lookSize", "size"], ["lookClear", "clear"], ["lookColor", "color"]]) {
+  $(id).addEventListener("input", () => changeLook({[key]: $(id).value}));
+}
+for (const el of document.querySelectorAll("[data-color]")) {
+  el.addEventListener("click", () => changeLook({color: el.dataset.color}));
+}
+for (const el of document.querySelectorAll("[data-show]")) el.addEventListener("change", () => changeLook({
+  off: [...document.querySelectorAll("[data-show]:not(:checked)")].map(el => el.dataset.show)
+}));
+$("lookReset").addEventListener("click", () => {
+  look = {};
+  applyLook();
+  saveLayout();
 });
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
@@ -629,16 +994,15 @@ function showLayout(side) {
   if (standard) delete $("top").dataset.side;
   else $("top").dataset.side = side;
   $("compact").hidden = standard;
-  if (standard) $("standard").prepend($("holds"));
-  else $("pins").after($("holds"));
-  $("standard").hidden = $("standardHome").hidden = !standard;
+  placeControls();
   for (const el of layouts) el.setAttribute("aria-pressed", String(el.dataset.layout === side));
   editPins(false);
+  applyLook();
 }
 function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
-      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked
+      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked, look, platformer: $("platformer").checked
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -651,6 +1015,9 @@ function restoreLayout() {
   if (!prefs || !["standard", "left", "right"].includes(prefs.side) || !Array.isArray(prefs.favorites)) return;
   $("holdMode").checked = prefs.holdMode === true;
   $("holdPanel").hidden = !$("holdMode").checked;
+  look = {...prefs.look};
+  $("platformer").checked = prefs.platformer === true;
+  $("jump").hidden = !$("platformer").checked;
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -663,43 +1030,54 @@ $("editPins").addEventListener("click", () => editPins($("slots").hidden));
 $("resetLayout").addEventListener("click", () => {
   $("holdMode").checked = false;
   $("holdPanel").hidden = true;
+  look = {};
+  applyLook();
   for (const slot of slots) slot.value = "";
   renderPins();
   editPins(false);
   saveLayout();
 });
+applyLook();
+placeControls();
 restoreLayout();
 
-// Virtual sticks.
+// Virtual sticks. Both spring back when let go, like real ones.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
   const knob = pad.querySelector(".knob"); const which = pad.dataset.stick;
-  let last;
+  let last, later, x, y;
+  const update = (phase) => {
+    last = performance.now();
+    send({ type: "stick", stick: which, phase, x, y });
+  };
   const move = (e) => {
-    const r = pad.getBoundingClientRect(); const rad = r.width / 2;
-    let x = (e.clientX - r.left - rad) / rad, y = (e.clientY - r.top - rad) / rad;
-    const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
-    knob.style.transform = `translate(${x * 38}px, ${y * 38}px)`;
-    const now = performance.now();
-    if (e.type === "pointerdown" || now - last > 40) {
-      last = now;
-      send({ type: "stick", stick: which, phase: e.type === "pointerdown" ? "start" : "move", x, y });
+    const starting = e.type === "pointerdown";
+    if (starting && which === "left" && movement) {
+      movement = null;
+      showHolds();
     }
+    const r = pad.getBoundingClientRect(); const rad = r.width / 2;
+    x = (e.clientX - r.left - rad) / rad; y = (e.clientY - r.top - rad) / rad;
+    const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+    knob.style.transform = knobAt(x, y);
+    clearTimeout(later);
+    if (starting) return update("start");
+    // At most one every 40 ms, but always the last one, where the mouse stops.
+    const wait = last + 40 - performance.now();
+    if (wait <= 0) update("move");
+    else later = setTimeout(() => { if (activePointers.get(end) === e.pointerId) update("move"); }, wait);
   };
   const end = (e) => {
     if (activePointers.get(end) !== e.pointerId) return;
+    clearTimeout(later);
     activePointers.delete(end);
     if (which === "left") draggingLeft = false;
     knob.style.transform = "";
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
   };
   pad.addEventListener("pointerdown", (e) => {
-    if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
+    if (!canHold() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
-    if (which === "left" && movement) {
-      movement = null;
-      showHolds();
-    }
-    if (which === "left") draggingLeft = true;
+    if (which === "left") draggingLeft = end;
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
     move(e);
@@ -712,6 +1090,49 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     if (!pad.hasPointerCapture(e.pointerId)) end(e);
   });
 });
+
+$("platformer").addEventListener("change", () => {
+  releaseLocalInputs();
+  $("jump").hidden = !$("platformer").checked;
+  saveLayout();
+});
+
+// One button for what one mouse can't do: push the left stick up and press Cross together.
+{
+  const jump = $("jump");
+  const end = e => {
+    if (activePointers.get(end) !== e.pointerId) return;
+    activePointers.delete(end);
+    jump.classList.remove("down");
+    btn("CROSS", "release");
+    if (draggingLeft !== end) return;  // The player has taken the stick since.
+    draggingLeft = false;
+    send({type: "stick", stick: "left", phase: "end", x: 0, y: 0});
+  };
+  end.button = "CROSS";
+  const start = e => {
+    if (!canHold() || draggingLeft) return;
+    activePointers.set(end, e.pointerId);
+    draggingLeft = end;
+    jump.classList.add("down");
+    movement = null;
+    showHolds();
+    send({type: "stick", stick: "left", phase: "start", x: 0, y: -1});
+    btn("CROSS", "press");
+  };
+  jump.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    start(e);
+  });
+  for (const type of ["pointerup", "pointerleave", "pointercancel"]) jump.addEventListener(type, end);
+  jump.addEventListener("click", e => {  // Keyboards and screen readers get one jump's worth.
+    if (e.detail) return;
+    const press = {pointerId: Symbol()};  // Its timer must not end a later jump.
+    start(press);
+    setTimeout(end, 500, press);
+  });
+}
 
 document.querySelectorAll("[data-act]").forEach((el) =>
   el.addEventListener("click", async () => {
@@ -741,14 +1162,20 @@ $("linkbtn").addEventListener("click", async () => {
   $("setupmsg").textContent = r.ok ? "Linked. The remote is ready." : r.error;
 });
 
+$("feedbackOpen").addEventListener("click", () => {
+  releaseLocalInputs(true);  // Nobody should keep walking while they write.
+  $("feedback").showModal();
+});
+
 let lastState = null, stateVersion = 0;
 function render(s) {
   lastState = s;
   renderAssist(s.assist);
-  $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
+  $("app").textContent = s.power === "on" ? (s.app || "PS5") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");
   p.textContent = s.power === "on" ? "PS5 on" : s.power === "standby" ? "PS5 resting" : "PS5 offline";
+  $("wake").hidden = s.power === "on";
   p.className = "pill " + (s.power === "on" ? "ok" : s.power === "standby" ? "warn" : "bad");
   const l = $("link");
   l.textContent = !s.linked ? "Not linked" : s.connected ? "Remote connected" : s.connecting ? "Connecting..." : "Remote idle";
@@ -784,7 +1211,9 @@ async function tick() {
 // Each activation owns its requests. A late response cannot restore a
 // picture after Disconnect, socket loss or a new Live view activation.
 let liveTimer, expiry, liveRequest;
+const pictureShown = () => $("screen").hasAttribute("src") || !$("video").classList.contains("hidden");
 function hidePicture(message) {
+  $("video").classList.add("hidden");
   const img = $("screen");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
   img.removeAttribute("src");
@@ -798,35 +1227,136 @@ function stopLive(message) {
   clearTimeout(expiry);
   liveRequest?.abort();
   liveRequest = null;
+  const lost = $("live").checked;
   $("live").checked = false;
   hidePicture(message);
+  if (lost) releaseLocalInputs(true);  // Nobody should keep walking without a picture.
+  if (lost && isFull()) showTools(true);  // Live view is in there, to turn it on again.
 }
-async function frame(signal) {
+function waitForPicture() {
+  hidePicture("Waiting for a fresh picture…");
+  releaseLocalInputs();
+}
+// Play the PS5's own video. The browser decodes it, on the graphics card if it can.
+// It can start only on a key picture, which may take minutes to come in a running
+// session. Photos (frame() below) fill in: playing(true) says video took over, and
+// playing(false) that it stopped. This keeps listening, so video can come back.
+function playVideo(signal, playing) {
+  if (!window.VideoDecoder) return;
+  const canvas = $("video"), context = canvas.getContext("2d", { alpha: false, desynchronized: true });
+  let decoder, latest, codec, silence, on = false, count = 0, errors = 0, hardwareAcceleration = "no-preference";
+  const stop = () => {
+    clearTimeout(silence);
+    if (decoder && decoder.state !== "closed") decoder.close();
+    latest?.close();
+    decoder = latest = codec = null;
+    if (on && !signal.aborted) playing(false);
+    on = false;
+  };
+  const close = () => { socket.onmessage = null; socket.close(); stop(); };
+  const failed = () => ++errors < 3 ? stop() : close();  // Try again at the next key picture.
+  const draw = () => {
+    if (!latest || signal.aborted) return;
+    if (canvas.width !== latest.displayWidth || canvas.height !== latest.displayHeight) {
+      canvas.width = latest.displayWidth;
+      canvas.height = latest.displayHeight;
+    }
+    context.drawImage(latest, 0, 0);
+    latest.close();
+    latest = null;
+    if (on) return;
+    on = true;
+    playing(true);
+    canvas.classList.remove("hidden");
+    $("screenmsg").classList.add("hidden");
+  };
+  const output = picture => {
+    if (!latest) requestAnimationFrame(draw);
+    latest?.close();  // Only the newest picture matters.
+    latest = picture;
+    clearTimeout(silence);
+    silence = setTimeout(stop, 2000);
+  };
+  const socket = new WebSocket(`ws://${location.host}/ws/video`);
+  socket.binaryType = "arraybuffer";
+  socket.onclose = stop;
+  signal.addEventListener("abort", close);
+  const hardware = VideoDecoder.isConfigSupported({ codec: "avc1.640028", hardwareAcceleration: "prefer-hardware" })
+    .then(result => { if (result.supported) hardwareAcceleration = "prefer-hardware"; }, () => {});
+  socket.onmessage = async e => {
+    await hardware;
+    if (signal.aborted || socket.readyState !== 1) return;
+    const key = new Uint8Array(e.data, 0, 1)[0] === 1, data = new Uint8Array(e.data, 1);
+    if (!key && !decoder) return;
+    // A second behind, and video cannot skip ahead. Photos can.
+    if (decoder?.decodeQueueSize > 60) return failed();
+    try {
+      if (key) {
+        // The SPS comes first: a start code, its type, then the profile and level.
+        const wanted = "avc1." + [...data.subarray(5, 8)].map(b => b.toString(16).padStart(2, "0")).join("");
+        decoder ??= new VideoDecoder({ output, error: failed });
+        if (wanted !== codec) decoder.configure({ codec: wanted, hardwareAcceleration, optimizeForLatency: true });
+        codec = wanted;
+      }
+      decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: count++, data }));
+    } catch { failed(); }
+  };
+}
+async function frame(signal, after = "") {
   if (signal.aborted) return;
   try {
-    const r = await fetch(`/api/screen.jpg?live=1&w=960&t=${Date.now()}`, {
+    const r = await fetch(`/api/screen.jpg?live=1&w=960&after=${after}`, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
     });
     if (!r.ok || r.headers.get("content-type") !== "image/jpeg") throw Error();
     const blob = await r.blob();
     if (signal.aborted) return;
     const img = $("screen");
+    const next = new Image();
+    next.src = URL.createObjectURL(blob);
+    try {
+      await next.decode();  // Swap in a ready picture, or the view blinks between frames.
+    } catch (error) {
+      URL.revokeObjectURL(next.src);
+      throw error;
+    }
+    if (signal.aborted) return URL.revokeObjectURL(next.src);
     if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
-    img.src = URL.createObjectURL(blob);
+    img.src = next.src;
     img.classList.remove("hidden");
     $("screenmsg").classList.add("hidden");
     clearTimeout(expiry);
-    expiry = setTimeout(() => hidePicture("Waiting for a fresh picture…"), 2000);
-    liveTimer = setTimeout(() => frame(signal), 700);
+    expiry = setTimeout(waitForPicture, 2000);
+    // Ask again only once this picture is up. The server skips to the newest one,
+    // so a slow PC shows fewer pictures and never falls behind.
+    liveTimer = setTimeout(() => frame(signal, r.headers.get("X-Frame-Time") || ""));
   } catch {
     if (!signal.aborted) stopLive("No fresh picture. Check the connection and turn Live view on again.");
   }
 }
 $("live").addEventListener("change", async () => {
-  if (!$("live").checked) return stopLive("Live view is off.");
+  if (!$("live").checked) {
+    releaseLocalInputs(true);  // stopLive() can't tell: the box is already empty.
+    return stopLive("Live view is off.");
+  }
   hidePicture("Connecting…");
   liveRequest = new AbortController();
   const { signal } = liveRequest;
+  let photos, video = false;
+  const showPhotos = () => {
+    photos?.abort();  // Video may have stopped before connecting finished.
+    photos = new AbortController();
+    frame(AbortSignal.any([signal, photos.signal]));
+  };
+  // Listen before connecting, because a new session opens with a key picture.
+  playVideo(signal, playing => {
+    video = playing;
+    photos?.abort();
+    clearTimeout(expiry);
+    if (playing) return hidePicture("");
+    waitForPicture();
+    showPhotos();
+  });
   if (!lastState?.connected) {
     try {
       const r = await fetch("/api/action/connect", { method: "POST", signal, headers: manualHeaders() });
@@ -839,7 +1369,7 @@ $("live").addEventListener("change", async () => {
       return;
     }
   }
-  frame(signal);
+  if (!video) showPhotos();
 });
 window.addEventListener("pagehide", () => stopLive("Live view is off."));
 tick(); setInterval(tick, 2000);

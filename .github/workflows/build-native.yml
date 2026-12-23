@@ -2,7 +2,11 @@ name: build-native
 
 # Builds native/ps5bridge.dll from source and runs the unit tests on every pull
 # request and on pushes to prod.
-# On a v* tag it also publishes the DLL and its SHA-256 as a GitHub release.
+# On a v* tag it also makes a draft GitHub release: the DLL, its SHA-256, and
+# PS5-Remote.zip, which holds the app and the DLL for people to download.
+# The draft stays hidden until someone tries the ZIP and publishes it by hand.
+# Every build gives a slightly different DLL, so the draft holds the one that was
+# tried on a PS5: the fingerprint in native/ps5bridge.dll.sha256 (docs/07-building.md).
 
 on:
   push:
@@ -18,9 +22,9 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -45,23 +49,28 @@ jobs:
       - name: Hash
         shell: pwsh
         run: |
-          $sha = (Get-FileHash native/ps5bridge.dll -Algorithm SHA256).Hash.ToLower()
-          "$sha  ps5bridge.dll" | Out-File -Encoding ascii native/ps5bridge.dll.sha256
-          "SHA-256: $sha"
+          Get-Content native/ps5bridge.dll.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ps5bridge
           path: |
             native/ps5bridge.dll
             native/ps5bridge.dll.sha256
 
-      - name: Publish release
+      - name: Draft release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          git checkout -- native/ps5bridge.dll.sha256
+          gh release download v0.2.0 --pattern ps5bridge.dll --dir native --clobber
+          python -c "import ps5native; ps5native.dll()"  # Refuses a file with another fingerprint.
+          if ($LASTEXITCODE -ne 0) { throw "ps5bridge.dll does not match its fingerprint" }
           $sha = (Get-Content native/ps5bridge.dll.sha256).Split(' ')[0]
-          $notes = "Download ps5bridge.dll into the native folder (see docs/01-install.md).`n`nps5bridge.dll SHA-256: $sha`n`nBuilt by GitHub Actions from this tag with tools/build_native.py (chiaki-ng v1.10.0, Mbed TLS 2.28.10)."
-          gh release create $env:GITHUB_REF_NAME native/ps5bridge.dll native/ps5bridge.dll.sha256 --title $env:GITHUB_REF_NAME --notes $notes
+          # Extract All puts everything in one folder, named PS5 Remote.
+          git archive --format=zip -o PS5-Remote.zip --prefix="PS5 Remote/native/" --add-file=native/ps5bridge.dll --prefix="PS5 Remote/" HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Could not make PS5-Remote.zip" }
+          $notes = "Download PS5-Remote.zip, choose Extract All, then open Set up PS5 Remote in the new folder (see docs/01-install.md).`n`nps5bridge.dll SHA-256: $sha`n`nIt is the same file as in v0.2.0, built by GitHub Actions with tools/build_native.py (chiaki-ng v1.10.0, Mbed TLS 2.28.10)."
+          gh release create $env:GITHUB_REF_NAME --draft PS5-Remote.zip native/ps5bridge.dll native/ps5bridge.dll.sha256 --title $env:GITHUB_REF_NAME --notes $notes

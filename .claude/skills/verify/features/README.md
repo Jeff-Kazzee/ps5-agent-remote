@@ -29,13 +29,18 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 
 | Route | Client side proved by | Server side |
 |---|---|---|
-| `GET /` | none | 1 |
+| `GET /` | `PageTests` | 1 |
+| `GET /setup` | `browser-setup.test.cjs` | `setup-windows` workflow |
+| `GET /api/setup` | `browser-setup.test.cjs`, `LaunchTests` | `setup-windows` workflow |
+| `POST /api/setup/find` | `browser-setup.test.cjs` | `FindTests`. A changed address needs a real PS5 |
+| `POST /api/setup/start-with-windows` | `browser-setup.test.cjs` | `AutostartTests`, `setup-windows` workflow |
+| `POST /api/setup/quit` | `browser-setup.test.cjs` | `setup-windows` workflow |
 | `GET /api/state` | `test_ps5_look_returns_screenshot_and_status` (status line) | 2 |
 | `GET /api/activity` | none | 2, the page's Activity feed |
 | `GET /api/debug` | none | 7 |
-| `POST /api/sign-in` | none | 6 |
-| `POST /api/link` | none | 6 |
-| `GET /api/screen.jpg` | `ps5_look` tests | 2, 3 |
+| `POST /api/sign-in` | `browser-setup.test.cjs`, `CodeTests` | 6 |
+| `POST /api/link` | `browser-setup.test.cjs` | 6 |
+| `GET /api/screen.jpg` | `ps5_look` tests, `Live view updates smoothly` browser test, `test_picture.py` | 2, 3 |
 | `POST /api/assist` | `test_assist_observations_and_single_use_picture` | `AssistTests`, browser Stop regression |
 | `POST /api/press` | `ps5_press` tests, probe route check | 7. The page sends presses over `/ws`, not this route |
 | `POST /api/text` | `ps5_type` tests, probe route check | 2, 7 |
@@ -49,6 +54,7 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 | `GET /api/psn/presence` | `psn_now_playing` tests | 7 |
 | `GET /api/psn/library` | `psn_library` test | 3 |
 | `GET /api/psn/store` | `psn_store_search` test | 7 |
+| `GET /ws/video` | `test_h264.py`, `test_input_release.py` viewer test, `original video` and `falls back to photos` browser tests | 2 |
 | `GET /ws` | `browser-release.test.cjs` | `test_input_release.py` and manual step 2 |
 
 On a Windows PC linked to a PS5, use a safe menu. Hold a direction, switch

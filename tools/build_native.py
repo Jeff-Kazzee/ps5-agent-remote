@@ -138,7 +138,10 @@ def build() -> None:
     cmd += [f"-I{i}" for i in incs] + [f"-D{d}" for d in defs] + sources()
     cmd += ["-lws2_32", "-lwsock32", "-lbcrypt", "-liphlpapi", "-ladvapi32"]
     run(cmd)
-    print("built", OUT, OUT.stat().st_size, "bytes")
+    # The app loads only the file with this fingerprint.
+    sha = hashlib.sha256(OUT.read_bytes()).hexdigest()
+    OUT.with_name("ps5bridge.dll.sha256").write_text(f"{sha}  ps5bridge.dll\n", encoding="utf-8")
+    print("built", OUT, OUT.stat().st_size, "bytes, SHA-256", sha)
 
 
 if __name__ == "__main__":

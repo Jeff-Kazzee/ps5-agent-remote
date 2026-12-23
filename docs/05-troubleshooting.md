@@ -1,9 +1,16 @@
 # 5. Troubleshooting
 
-Start with the console window that `start.cmd` opened. Errors show up there.
+Errors are in `server.log` in the PS5 Remote folder, and setup errors in
+`setup.log`. If you used `start.cmd`, look in its window instead.
 For more detail, set `PS5_CHIAKI_LOG_MASK=31` in `.env.local` and restart.
 
-## "No PS5 found on this network"
+## "PS5 Remote could not start"
+
+Restart the PC and try again. Then open **Set up PS5 Remote** in its folder. That
+repairs the install and keeps your sign-in and PS5 link. If you moved the
+folder, this also makes new shortcuts.
+
+## "No PS5 found on this network" or "Can't find your PS5"
 
 - The PS5 must be on or in rest mode, not fully off.
 - The computer and PS5 must be on the same network. Guest Wi-Fi and some
@@ -46,17 +53,17 @@ old session for a few seconds. Wait 10 to 20 seconds and try again.
 - Sign in (step 1) must be done first, with the same account that is
   signed in on the PS5.
 - If your PS5 user has a **login passcode**, linking and connecting don't
-  work yet.
+  work yet. Turn the passcode off or use a user without one.
 
 ## "Sony rejected the token" or PSN lookups fail
 
 The `npsso` token expired, or it was replaced by a newer one. Repeat
 [step 1 of the sign-in](02-ps5-setup.md#step-1-sign-in-to-playstation-network).
 
-## "native\ps5bridge.dll is missing" or a DLL load error
+## "ps5bridge.dll is damaged", missing, or a DLL load error
 
-Download `ps5bridge.dll` from the newest release into the `native` folder
-([install step 1.4](01-install.md#14-get-the-native-library)). Antivirus
+Open **Set up PS5 Remote** in the PS5 Remote folder. It replaces the file if it
+is missing, damaged or not the right one. Antivirus
 tools sometimes quarantine new DLLs. Check its quarantine list.
 
 ## The agent says the server is not running

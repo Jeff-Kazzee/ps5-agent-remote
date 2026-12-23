@@ -10,6 +10,9 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
 after(async () => { await browser?.close(); });
 
+// The page tucks settings and extras away. Most tests use something in there.
+const openAll = page => page.evaluate(() => { showTools(true); $('extras').open = true; });
+
 async function remote(t, context = browser) {
   const page = await context.newPage();
   t.after(() => page.close());
@@ -34,12 +37,14 @@ async function remote(t, context = browser) {
     };
   });
   await page.goto('http://remote.test/');
+  await openAll(page);
   return page;
 }
 
 const button = (root, name) => root.getByRole('button', { name, exact: true });
-const layout = (page, name) => button(page.getByRole('group', { name: 'Controller layout' }), name);
+const layout = (page, name) => page.locator(`[data-layout="${name.toLowerCase()}"]`);
 const compact = (page, key) => page.locator(`#compact [data-b="${key}"]`);
+const favorite = (page, key) => page.locator(`#pins [data-b="${key}"]`);
 const commands = async page => {
   const messages = await page.evaluate(() => window.commands.splice(0));
   return messages.map(item => {
@@ -72,7 +77,7 @@ test('both presets send the selected buttons once and keep direction meanings', 
   assert.ok(positions[0] < positions[1], 'navigation moves to the chosen side');
   await layout(page, 'Standard').click();
   assert.deepEqual(await commands(page), [{type: 'release_all'}]);
-  await page.locator('.remote [data-b="CROSS"]').click();
+  await page.locator('#overlay [data-b="CROSS"]').click();
   assert.deepEqual(await commands(page), pressRelease('CROSS'));
 });
 
@@ -103,20 +108,22 @@ test('keyboard configuration never sends game input, including Enter on a button
   await button(page, 'Done').press('Enter');
   assert.deepEqual(await commands(page), []);
   await page.reload();
-  await compact(page, key).click();
+  await openAll(page);
+  await favorite(page, key).click();
   assert.deepEqual(await commands(page), pressRelease(key));
   await button(page, 'Edit favorites').press('Enter');
   await slot.press('Home');
-  assert.ok(await compact(page, key).isHidden());
+  assert.ok(await favorite(page, key).isHidden());
   assert.deepEqual(await commands(page), [{type: 'release_all'}]);
   await slot.press('ArrowDown');
   await button(page, 'Done').press('Space');
   await button(page, 'Reset layout').press('Enter');
   assert.equal(await layout(page, 'Left').getAttribute('aria-pressed'), 'true');
-  assert.ok(await compact(page, key).isHidden());
+  assert.ok(await favorite(page, key).isHidden());
   assert.deepEqual(await commands(page), []);
   await page.reload();
-  assert.ok(await compact(page, key).isHidden());
+  await openAll(page);
+  assert.ok(await favorite(page, key).isHidden());
   await button(page.locator('#compact'), 'Home').press('Enter');
   assert.deepEqual(await commands(page), ['/api/action/home']);
 });
@@ -128,20 +135,22 @@ test('favorites can be pinned and removed, and the controls fit narrow screens',
   const slot = page.getByRole('combobox', { name: 'Favorite 4', exact: true });
   await slot.selectOption('R1');
   await button(page, 'Done').click();
-  await compact(page, 'R1').click();
+  await favorite(page, 'R1').click();
   assert.deepEqual(await commands(page), pressRelease('R1'));
   for (const width of [360, 640, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    for (const key of ['UP', 'DOWN', 'LEFT', 'RIGHT', 'CROSS', 'CIRCLE', 'OPTIONS', 'R1']) {
+    for (const key of ['UP', 'DOWN', 'LEFT', 'RIGHT', 'CROSS', 'CIRCLE', 'OPTIONS']) {
       const box = await compact(page, key).boundingBox();
       assert.ok(box.width >= 44 && box.height >= 44, `${key} at ${width}px`);
     }
+    const pin = await favorite(page, 'R1').boundingBox();
+    assert.ok(pin.width >= 44 && pin.height >= 44, `favorite at ${width}px`);
   }
   await button(page, 'Edit favorites').click();
   await slot.selectOption('');
   await button(page, 'Done').click();
-  assert.ok(await compact(page, 'R1').isHidden());
+  assert.ok(await favorite(page, 'R1').isHidden());
   assert.deepEqual(await commands(page), [{type: 'release_all'}]);
 });
 
@@ -152,11 +161,11 @@ test('reset releases a pressed favorite before removing its button', async t => 
   await page.getByRole('combobox', { name: 'Favorite 1', exact: true }).selectOption('L1');
   await button(page, 'Done').click();
   await button(page, 'Reset layout').focus();
-  await compact(page, 'L1').hover();
+  await favorite(page, 'L1').hover();
   await page.mouse.down();
   await page.keyboard.press('Enter');
   await page.mouse.up();
-  assert.ok(await compact(page, 'L1').isHidden());
+  assert.ok(await favorite(page, 'L1').isHidden());
   assert.deepEqual(await commands(page), [pressRelease('L1')[0], {type: 'release_all'}]);
 });
 
@@ -164,11 +173,13 @@ test('corrupt preferences fall back to usable Standard controls', async t => {
   const page = await remote(t);
   await page.evaluate(() => localStorage.setItem('ps5-remote-layout', '{invalid'));
   await page.reload();
-  await page.locator('.remote [data-b="CIRCLE"]').click();
+  await openAll(page);
+  await page.locator('#overlay [data-b="CIRCLE"]').click();
   assert.deepEqual(await commands(page), pressRelease('CIRCLE'));
   await page.evaluate(() => localStorage.setItem('ps5-remote-layout',
     JSON.stringify({ side: 'right', favorites: ['L1', 'L1', 'wake', 'constructor', 'R2'] })));
   await page.reload();
+  await openAll(page);
   assert.deepEqual(await page.locator('#pins button').allTextContents(), ['L1']);
   assert.deepEqual(await commands(page), []);
 });
@@ -205,7 +216,8 @@ test('both presets at actual 200% Chrome page zoom', async t => {
 });
 
 async function checkPresets(page, t) {
-  const keys = ['UP', 'RIGHT', 'DOWN', 'LEFT', 'CROSS', 'CIRCLE', 'OPTIONS'];
+  const keys = ['UP', 'RIGHT', 'DOWN', 'LEFT', 'CROSS', 'CIRCLE', 'OPTIONS', 'L3', 'R3', 'L2', 'L1', 'R1', 'R2',
+    'SQUARE', 'TRIANGLE', 'SHARE', 'PS', 'TOUCHPAD'];
   for (const side of ['Left', 'Right']) {
     await layout(page, side).click();
     assert.deepEqual(await commands(page), []);
@@ -227,7 +239,7 @@ async function checkPresets(page, t) {
     await layout(page, side).press('Space');
     assert.deepEqual(await commands(page), []);
     const visited = new Set();
-    for (let n = 0; n < 24 && visited.size < targets.length; n++) {
+    for (let n = 0; n < 60 && visited.size < targets.length; n++) {
       await page.keyboard.press('Tab');
       const id = await page.evaluate(() => {
         const el = document.activeElement;
@@ -280,7 +292,7 @@ async function checkPresets(page, t) {
     assert.deepEqual(await commands(page), [{type:'release_all'}]);
     assert.equal(await page.locator('#held').textContent(), 'Held: none');
     await page.locator('#holdMode').uncheck();
-    t.diagnostic(side + ' width ' + width + ', 8 actions, smallest dimension ' + Math.min(...sizes));
+    t.diagnostic(side + ' width ' + width + ', ' + targets.length + ' actions, smallest dimension ' + Math.min(...sizes));
   }
 }
 
@@ -300,6 +312,7 @@ test('a Standard stick centers once on layout change, blur or lost capture', asy
     if (reason === 'capture') {
       const box = await pad.boundingBox();
       await page.mouse.move(box.x + 101, box.y + 60);
+      await page.waitForTimeout(100);  // The page sends a quick second move up to 40 ms late.
       assert.ok(await pad.evaluate(el => el.hasPointerCapture(1)));
       for (const move of await commands(page)) assert.ok(move.type === 'stick' && move.x > .5);
     }

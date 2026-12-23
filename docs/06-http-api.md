@@ -11,6 +11,10 @@ isn't open.
 
 | Method | Path | Returns |
 |---|---|---|
+| GET | `/api/setup` | Whether a PS5 is linked, and whether PS5 Remote opens with Windows (`null` without a shortcut) |
+| POST | `/api/setup/find` | Look for the linked PS5 again. `{"linking": true}` accepts any PS5 and returns `choices` if several answer. `{"ip": "..."}` picks one of them |
+| POST | `/api/setup/start-with-windows` | `{"on": true}` or `{"on": false}` |
+| POST | `/api/setup/quit` | Stop the server |
 | GET | `/api/state` | Power, running app, linked, connected, keyboard state, `protected_content`, message |
 | GET | `/api/activity` | Last 60 actions |
 | GET | `/api/debug` | Video stats and the raw discovery reply |
@@ -19,7 +23,7 @@ isn't open.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/screen.jpg?w=1280&enhance=1&crop=0.75,0,0.25,0.2` | | Wait up to two seconds for a frame decoded after the request. Reject stale, protected or disconnected pictures with HTTP 503. Add `live=1` to prevent auto-connect. `w` from 320 to 1920. `enhance=1` brightens dark scenes. `crop` is x,y,w,h as fractions |
+| GET | `/api/screen.jpg?w=1280&enhance=1&crop=0.75,0,0.25,0.2` | | Wait up to two seconds for a frame decoded after the request. Reject stale, protected or disconnected pictures with HTTP 503. Add `live=1` to prevent auto-connect. The `X-Frame-Time` header is the picture's time. Send it back as `after` to get the next newer picture without that wait. `w` from 320 to 1920. `enhance=1` brightens dark scenes. `crop` is x,y,w,h as fractions |
 | POST | `/api/play` | `{"steps": [{"left": [1,0], "hold": ["CROSS"], "ms": 400}], "frame_every_ms": 500, "width": 960, "enhance": false}` | Timed controller states, up to 30 s total. Returns `{"frames": [{"t", "jpeg_b64"}]}` (max 12 plus a final frame) |
 | POST | `/api/press` | `{"buttons": ["DOWN","CROSS"], "hold_ms": 100, "gap_ms": 250}` | Taps in order |
 | POST | `/api/text` | `{"text": "lofi", "submit": true}` | PS5 keyboard must be open |
@@ -96,12 +100,22 @@ sequence sent. Start at zero before the first message. Global releases also
 notify idle sockets to cancel pending Space activation. Do not echo a reset
 or replay held input.
 
+### WebSocket `/ws/video`
+
+The PS5's original H.264 video, for Live view. Each binary message is one
+picture. The first byte is `1` for a key picture and `0` for any other. The rest
+is Annex B H.264, and a key picture starts with its SPS and PPS. The first
+message is always a key picture. The PS5 sends one when a session starts and then
+only now and then, so a client that joins later may wait. If the client reads too
+slowly, the server drops the backlog and starts again at the next key picture. This socket does not
+open a Remote Play connection, and sends nothing while the screen is protected.
+
 ## Setup
 
 | Method | Path | Body |
 |---|---|---|
 | POST | `/api/sign-in` | `{"npsso": "<token or the whole {\"npsso\":...} line>"}` |
-| POST | `/api/link` | `{"pin": "12345678"}` |
+| POST | `/api/link` | `{"pin": "12345678"}`. Add `"host"` with the PS5's address to link that one, even if another page chooses a different one meanwhile |
 
 ## PlayStation Network
 

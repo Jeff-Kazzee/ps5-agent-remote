@@ -14,41 +14,25 @@ import os
 import secrets
 import time
 from collections import deque
-from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
 from assist import Assist
+import autostart
+from config import PORT, ROOT  # First, because it loads .env.local.
 import ddp
 import store
 from ps5native import NativeSession, register
 from psn import PSN, PSNError
 
-ROOT = Path(__file__).parent
-
-
-def _load_env_local() -> None:
-    """Read KEY=value lines from .env.local unless already in the environment."""
-    path = ROOT / ".env.local"
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"'))
-
-
-_load_env_local()
-
 PS5_HOST = os.environ.get("PS5_HOST", "").strip()
-PORT = int(os.environ.get("REMOTE_PORT", "8765"))
 IDLE_DISCONNECT_S = int(os.environ.get("IDLE_DISCONNECT_S", "900"))
 RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
 MAX_PLAY_MS = 30000
 MAX_FRAME_AGE_S = 2.0
+PICTURE_RECHECK_S = 0.04  # While waiting for a picture, how often to look at the session again.
 VALID_BUTTONS = {
     "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
     "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
@@ -85,9 +69,36 @@ async def notify_reset(sock, seq):
         pass  # A closing socket cannot acknowledge a reset.
 
 
+class Viewer:
+    """One page playing the PS5's own video. It starts, and restarts, on a key picture.
+
+    The PS5 sends one when a session starts and then only now and then. Reporting
+    a sample as failed does not bring one. It only loses pictures.
+    """
+
+    def __init__(self):
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue(30)  # Half a second, so a burst fits.
+        self.waiting = True
+
+    def restart(self) -> None:
+        """Drop what is queued. Later samples build on it, so wait for a key picture."""
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.waiting = True
+
+    def push(self, key: bool, data: bytes) -> None:
+        if self.queue.full():
+            self.restart()  # The page stopped keeping up.
+        if key:
+            self.waiting = False
+        if not self.waiting:
+            self.queue.put_nowait(bytes([key]) + data)
+
+
 class Remote:
     def __init__(self, host: str):
         self.host = host
+        self.found: dict[str, dict] = {}
         self.status: dict = {}
         self.lock = asyncio.Lock()
         self.last_input = 0.0
@@ -102,6 +113,9 @@ class Remote:
         self.manual_keys = {}
         self.browser_releases = {}
         self._connecting: asyncio.Task | None = None
+        self.signing_in = asyncio.Lock()
+        self.frame_ready = asyncio.Event()
+        self.viewers: set[Viewer] = set()
         self.activity: deque[dict] = deque(maxlen=60)
 
     def note(self, source: str, text: str) -> None:
@@ -156,8 +170,11 @@ class Remote:
         }
 
     async def refresh_status(self) -> None:
-        if not self.host:
+        host = self.host
+        if not host:
             consoles = await asyncio.to_thread(ddp.search, None, 2.0)
+            if self.host:
+                return  # find() chose one meanwhile.
             if not consoles:
                 self.status = {}
                 self.message = "No PS5 found on this network. Turn it on, or set PS5_HOST."
@@ -170,8 +187,43 @@ class Remote:
             if self.message.startswith("No PS5 found"):
                 self.message = ""
             return
-        st = await asyncio.to_thread(ddp.status, self.host)
+        st = await asyncio.to_thread(ddp.status, host)
+        if self.host != host:
+            return  # find() moved on, so this answer is about the old address.
         self.status = st or {}
+
+    async def find(self, linking: bool = False) -> dict:
+        """Look for the linked PS5 again, for example after its address changed. Links are kept.
+
+        When linking, any PS5 will do. If several answer, the player picks one with choose().
+        """
+        if self.connected() and not linking:
+            return {"ok": True}
+        try:
+            consoles = await asyncio.to_thread(ddp.search, None, 3.0)
+        except OSError:  # No network at all.
+            return {"ok": False, "error": "This PC is not on a network. Connect it to the same network as the PS5."}
+        self.found = {c["ip"]: c for c in consoles}
+        saved = store.load()["consoles"]
+        if linking and len(consoles) > 1:
+            return {"ok": False, "error": "More than one PS5 answered. Choose the one to link.", "choices": [
+                {"ip": c["ip"], "name": c.get("host-name", "PS5"), "linked": c.get("host-id", "").upper() in saved}
+                for c in consoles]}
+        pick = next((c for c in consoles if linking or not saved or c.get("host-id", "").upper() in saved), None)
+        if pick:
+            return self.choose(pick["ip"])
+        return {"ok": False, "error": "No PS5 answered.", "other": consoles[0].get("host-name", "PS5") if consoles else ""}
+
+    def choose(self, ip: str) -> dict:
+        """Use one of the consoles that find() saw."""
+        if ip not in self.found:
+            return {"ok": False, "error": "That PS5 is gone. Look again."}
+        if ip != self.host:
+            self.disconnect()
+        self.host, self.status = ip, self.found[ip]
+        if self.message.startswith("No PS5 found"):
+            self.message = ""
+        return {"ok": True}
 
     async def poll(self) -> None:
         while True:
@@ -247,6 +299,24 @@ class Remote:
             if self._connecting is not job:
                 session.stop()
                 return False
+            loop = asyncio.get_running_loop()
+
+            def on_frame():
+                try:
+                    loop.call_soon_threadsafe(self.frame_decoded)
+                except RuntimeError:
+                    pass  # The server is shutting down.
+            session.on_frame = on_frame
+
+            def on_video(key, data):
+                try:
+                    if self.viewers:
+                        loop.call_soon_threadsafe(self.video_sample, session, key, data)
+                except RuntimeError:
+                    pass  # The server is shutting down.
+            session.on_video = on_video
+            for viewer in self.viewers:
+                viewer.restart()
             self.native = session
             if not await asyncio.to_thread(session.wait_connected, 20):
                 if self.native is not session:
@@ -424,8 +494,32 @@ class Remote:
             return jpg
         return None
 
-    async def screenshot(self, width: int, wait_s: float = 2.0, enhance: bool = False,
-                         crop: tuple | None = None, *, assist_id=None, live=False) -> bytes | None:
+    def video_sample(self, session, key: bool, data: bytes) -> None:
+        if session is not self.native:
+            return
+        for viewer in self.viewers:
+            if session.cant_display:
+                viewer.restart()
+            else:
+                viewer.push(key, data)
+
+    def frame_decoded(self):
+        """Wake everyone waiting for a picture. Later waiters get a new event."""
+        ready, self.frame_ready = self.frame_ready, asyncio.Event()
+        ready.set()
+
+    async def screenshot(self, *args, **kw) -> bytes | None:
+        picture = await self.picture(*args, **kw)
+        return picture and picture[1]
+
+    async def picture(self, width: int, wait_s: float = 2.0, enhance: bool = False,
+                      crop: tuple | None = None, *, assist_id=None, live=False,
+                      after: float | None = None) -> tuple[float, bytes] | None:
+        """The newest picture and its time.
+
+        Waits for one decoded after this call, or after the time `after`, so
+        Live view can take a picture that landed while it showed the last one.
+        """
         # Only an independent look can open a connection. Browser polling and
         # a delayed assist follow-up cannot undo a player's disconnect.
         if not self.current_view(assist_id):
@@ -434,16 +528,20 @@ class Remote:
             return None
         self.touch()
         session = self.native
-        requested = time.time()
+        requested = time.time() if after is None else min(after, time.time())
         deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             if (session is not self.native or not self.connected() or session.cant_display
                     or not self.current_view(assist_id)):
                 return None
-            if session.frame_time > requested:
+            ready, stamp = self.frame_ready, session.frame_time
+            if stamp > requested:
                 jpg = await self.capture(session, width, 80, enhance, crop)
-                return jpg if self.current_view(assist_id) else None
-            await asyncio.sleep(0.04)
+                return (stamp, jpg) if jpg and self.current_view(assist_id) else None
+            try:
+                await asyncio.wait_for(ready.wait(), PICTURE_RECHECK_S)
+            except asyncio.TimeoutError:
+                pass
         return None
 
     async def play(self, run, steps: list[dict], frame_every_ms: int, width: int, enhance: bool,
@@ -506,7 +604,7 @@ class Remote:
         await asyncio.sleep(0.4)
         if submit:
             self.controller(run).keyboard_accept()
-        self.note(source, f"type {text!r}" + (" and submit" if submit else ""))
+        self.note(source, f"type {len(text)} characters" + (" and submit" if submit else ""))
         return {
             "ok": True,
             "keyboard_was_open": was_open,
@@ -546,28 +644,41 @@ class Remote:
 
     # ---------- setup ----------
     async def sign_in(self, npsso: str) -> dict:
-        res = await asyncio.to_thread(psn.set_npsso, npsso)
-        if not res.get("ok"):
-            return res
-        account_id = await asyncio.to_thread(lambda: psn.client().me().account_id)
-        store.set_account(res["online_id"], account_id)
+        async with self.signing_in:  # Two at once could save one account's name with the other's number.
+            res = await asyncio.to_thread(psn.set_npsso, npsso)
+            if not res.get("ok"):
+                return res
+            account_id = await asyncio.to_thread(lambda: psn.client().me().account_id)
+            store.set_account(res["online_id"], account_id)
         self.note("setup", f"signed in as {res['online_id']}")
         return {"ok": True, "user": res["online_id"]}
 
-    async def link(self, pin: str) -> dict:
+    async def link(self, pin: str, host: str = "") -> dict:
+        """Link the PS5 at `host`, the one the page showed. Another page may choose a different one meanwhile."""
         data = store.load()
         account_id = store.account_id_bytes(data)
         if not account_id:
             return {"ok": False, "error": "Sign in first (step 1)."}
-        await self.refresh_status()
-        if self.status.get("status_code") != 200:
-            return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
         try:
-            res = await asyncio.to_thread(register, self.host, account_id, pin)
+            if not self.host:
+                await self.refresh_status()
+            host = host or self.host
+            if host != self.host and host not in self.found:
+                return {"ok": False, "error": "That PS5 is gone. Look again."}
+            status = await asyncio.to_thread(ddp.status, host) if host else None
+            if not status or status.get("status_code") != 200:
+                return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
+            res = await asyncio.to_thread(register, host, account_id, pin)
+        except OSError as err:
+            return {"ok": False, "error": "This PC could not reach the PS5. Check that both are on the same network, "
+                                          f"then try again. ({err})"}
         except (ValueError, RuntimeError) as err:
             return {"ok": False, "error": str(err)}
-        mac = res["mac"] if res["mac"] != "000000000000" else self.mac()
-        store.add_console(mac, res["nickname"], self.host, res["regist_key"], res["rp_key"])
+        mac = res["mac"] if res["mac"] != "000000000000" else status["host-id"]
+        store.add_console(mac, res["nickname"], host, res["regist_key"], res["rp_key"])
+        if host != self.host and not self.connected():
+            self.disconnect()  # Drop a connection that is still starting to the other one.
+            self.host, self.status = host, status  # The page opens the remote next, on this PS5.
         self.note("setup", f"linked to {res['nickname'] or mac}")
         return {"ok": True, "nickname": res["nickname"]}
 
@@ -586,8 +697,53 @@ async def body_of(req: web.Request) -> dict:
         return {}
 
 
+# No other website may show these pages inside its own, where a hidden one could start the picture.
+PAGE_HEADERS = {"Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'"}
+
+
 async def index(_req):
-    return web.FileResponse(ROOT / "web" / "index.html")
+    if not store.load()["consoles"]:
+        raise web.HTTPFound("/setup")
+    return web.FileResponse(ROOT / "web" / "index.html", headers=PAGE_HEADERS)
+
+
+# ---------- setup and start page ----------
+async def setup_page(_req):
+    return web.FileResponse(ROOT / "web" / "setup.html", headers=PAGE_HEADERS)
+
+
+async def setup_info(_req):
+    return web.json_response({
+        "app": "ps5-agent-remote",
+        "folder": str(ROOT),
+        "pid": os.getpid(),
+        "saved": bool(store.load()["consoles"]),
+        "start_with_windows": autostart.enabled(),
+    })
+
+
+async def setup_find(req):
+    b = await body_of(req)
+    result = remote.choose(str(b["ip"])) if b.get("ip") else await remote.find(bool(b.get("linking")))
+    return web.json_response({**result, "state": remote.snapshot()})
+
+
+async def setup_autostart(req):
+    try:
+        autostart.turn(bool((await body_of(req)).get("on")))
+    except OSError as err:
+        return web.json_response({"ok": False, "error": f"Windows did not allow that change: {err}"})
+    return web.json_response({"ok": True, "start_with_windows": autostart.enabled()})
+
+
+def stop_server():
+    raise web.GracefulExit
+
+
+async def setup_quit(_req):
+    remote.disconnect()
+    asyncio.get_running_loop().call_later(0.3, stop_server)  # After this answer has gone out.
+    return web.json_response({"ok": True})
 
 
 async def assist_step(req):
@@ -619,7 +775,8 @@ async def sign_in(req):
 
 
 async def link(req):
-    return web.json_response(await remote.link(str((await body_of(req)).get("pin", ""))))
+    b = await body_of(req)
+    return web.json_response(await remote.link(str(b.get("pin", "")), str(b.get("host") or "")))
 
 
 def _crop_of(value: str | None) -> tuple | None:
@@ -634,12 +791,18 @@ def _crop_of(value: str | None) -> tuple | None:
 
 async def screen(req):
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
-    jpg = await remote.screenshot(width, enhance=req.query.get("enhance") == "1",
+    try:
+        after = float(req.query["after"])
+    except (KeyError, ValueError):
+        after = None
+    shot = await remote.picture(width, after=after, enhance=req.query.get("enhance") == "1",
                                   crop=_crop_of(req.query.get("crop")),
                                   assist_id=req.headers.get("X-Assist-Id"), live=remote.manual_only or req.query.get("live") == "1")
-    if jpg is None:
+    if shot is None:
         return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
-    return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    stamp, jpg = shot
+    return web.Response(body=jpg, content_type="image/jpeg",
+                        headers={"Cache-Control": "no-store", "X-Frame-Time": repr(stamp)})
 
 
 async def press(req):
@@ -857,6 +1020,30 @@ async def ws(req):
     return sock
 
 
+async def ws_video(req):
+    """The PS5's own H.264: one byte, 1 for a key picture, then the data. Never connects."""
+    sock = web.WebSocketResponse(heartbeat=5, compress=False)
+    await sock.prepare(req)
+    viewer = Viewer()
+    remote.viewers.add(viewer)
+
+    async def send():
+        while True:
+            data = await viewer.queue.get()
+            remote.touch()
+            await sock.send_bytes(data)
+
+    sending = asyncio.create_task(send())
+    try:
+        async for _ in sock:  # Ends when the page closes the socket.
+            pass
+    finally:
+        remote.viewers.discard(viewer)
+        sending.cancel()
+        await asyncio.gather(sending, return_exceptions=True)
+    return sock
+
+
 async def on_startup(app):
     app["poller"] = asyncio.create_task(remote.poll())
 
@@ -888,6 +1075,11 @@ def main() -> None:
     app = web.Application(middlewares=[web.middleware(local_browser_only)])
     app.add_routes([
         web.get("/", index),
+        web.get("/setup", setup_page),
+        web.get("/api/setup", setup_info),
+        web.post("/api/setup/find", setup_find),
+        web.post("/api/setup/start-with-windows", setup_autostart),
+        web.post("/api/setup/quit", setup_quit),
         web.get("/api/state", state),
         web.get("/api/activity", activity),
         web.get("/api/debug", debug),
@@ -905,12 +1097,13 @@ def main() -> None:
         web.get("/api/psn/library", psn_library),
         web.get("/api/psn/store", psn_store),
         web.get("/ws", ws),
+        web.get("/ws/video", ws_video),
     ])
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
     where = PS5_HOST or "auto-discovery"
     print(f"PS5 Agent Remote: http://127.0.0.1:{PORT}  (PS5: {where})", flush=True)
-    web.run_app(app, host="127.0.0.1", port=PORT, print=None)
+    web.run_app(app, host="127.0.0.1", port=PORT, print=None, shutdown_timeout=1)
 
 
 if __name__ == "__main__":
