@@ -1,6 +1,9 @@
 """Guided setup and the desktop shortcut, with no network, PS5 or Windows."""
+import io
+import json
 import os
 import tempfile
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
@@ -185,12 +188,30 @@ class LaunchTests(TestCase):
 
     def test_a_version_from_before_guided_setup_is_named_not_opened(self):
         with patch.object(launch, "_get", side_effect=lambda path, post=False: {"reachable": True} if path == "/api/state" else {}), \
+                patch.object(launch._local, "open", side_effect=urllib.error.HTTPError("", 404, "", None, None)), \
                 patch.object(launch, "tell") as tell, patch.object(launch, "start_server") as start, \
                 patch.object(launch.webbrowser, "open") as opened:
             self.assertEqual(launch.main(), 1)
         self.assertIn("older PS5 Remote", tell.call_args[0][0])
         start.assert_not_called()
         opened.assert_not_called()
+
+    def test_our_own_server_that_is_still_starting_is_not_called_old(self):
+        info = {"app": "ps5-agent-remote", "folder": str(launch.ROOT)}
+        asked = []
+
+        def reply(request, data=None, timeout=None):
+            path = request.removeprefix(launch.URL)
+            asked.append(path)
+            if asked == ["/api/setup"]:
+                raise urllib.error.URLError("refused")  # It starts right after this question.
+            return io.BytesIO(json.dumps(info if path == "/api/setup" else {"reachable": True}).encode())
+        with patch.object(launch._local, "open", side_effect=reply), patch.object(launch, "start_server") as start, \
+                patch.object(launch, "tell") as tell, patch.object(launch.webbrowser, "open") as opened:
+            self.assertEqual(launch.main(), 0)
+        tell.assert_not_called()
+        start.assert_not_called()
+        opened.assert_called_once_with(launch.URL + "/setup")
 
     def test_another_program_on_the_port_is_not_the_remote(self):
         with patch.object(launch._local, "open", side_effect=launch.http.client.BadStatusLine("SSH-2.0")):
