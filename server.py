@@ -676,7 +676,8 @@ class Remote:
             return {"ok": False, "error": str(err)}
         mac = res["mac"] if res["mac"] != "000000000000" else status["host-id"]
         store.add_console(mac, res["nickname"], host, res["regist_key"], res["rp_key"])
-        if not self.connected():
+        if host != self.host and not self.connected():
+            self.disconnect()  # Drop a connection that is still starting to the other one.
             self.host, self.status = host, status  # The page opens the remote next, on this PS5.
         self.note("setup", f"linked to {res['nickname'] or mac}")
         return {"ok": True, "nickname": res["nickname"]}

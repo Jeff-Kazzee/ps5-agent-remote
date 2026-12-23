@@ -108,6 +108,7 @@ class LinkTests(IsolatedAsyncioTestCase):
     async def test_a_second_page_cannot_move_a_link_to_another_ps5(self):
         async def choose_other(remote):
             self.assertTrue(remote.choose(OTHER["ip"])["ok"])
+            remote._connecting = asyncio.create_task(asyncio.sleep(0))  # And started to connect to it.
         for mac in (MINE["host-id"], "000000000000"):  # Some PS5s answer without their own address.
             with self.subTest(mac=mac):
                 remote, result, consoles, _, other = await self.link(choose_other, mac)
@@ -116,6 +117,7 @@ class LinkTests(IsolatedAsyncioTestCase):
                 self.assertEqual(consoles[MINE["host-id"]]["regist_key"], b"new".hex())
                 self.assertEqual(consoles[OTHER["host-id"]], other)
                 self.assertEqual(remote.host, MINE["ip"])  # The page now opens the PS5 it linked.
+                self.assertIsNone(remote._connecting)  # Or the controls would still go to the other one.
 
     async def test_the_number_goes_to_the_ps5_the_page_showed(self):
         async def nothing(_remote):
