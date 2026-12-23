@@ -126,8 +126,8 @@ Recommended for Grand Theft Auto VI. It adds these to walking and looking:
 - **Jump:** roll the wheel up, while walking, sprinting or standing. This
   presses Cross, so it also climbs.
 - **FISTS:** click the wheel to get ready to fight, and click it again to stop.
-  The page keeps L2 down for you, which locks on to someone near you. The mouse
-  moves you, a left-click punches, and rolling up blocks.
+  The mouse walks you up to someone, and a left-click punches. Roll the wheel up
+  to block for a second, or down to dodge.
 - **AIM:** right-click and choose **Gun** first. Then a wheel click aims, the
   mouse moves the aim, and a left-click fires a short burst. Roll the wheel up
   to swap weapons, or down to take or leave cover. **Gun** starts off, because
@@ -156,8 +156,9 @@ needs a mouse with a wheel button.
 
 Looking, walking, stopping, sprinting, jumping, menus and the weapon wheel
 worked on a real PS5. So did gas, steering, braking, reverse, the handbrake,
-Radio, and getting in and out of a car, on an empty beach. Driving in traffic,
-fighting, aiming, Partner and Places have not been proven on one yet.
+Radio, and getting in and out of a car, on an empty beach. Square alone landed a
+punch. Driving in traffic, blocking, dodging, aiming, Partner and Places have not
+been proven on one yet.
 
 Suggested settings in the game, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):

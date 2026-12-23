@@ -791,13 +791,27 @@ test('Mouse play aims, shoots and punches without holding anything', async t => 
   await click();
   now = await sent(page);
   assert.equal(last(now, 'left').y, -1);
-  assert.equal(last(now, 'right'), undefined);
-  assert.deepEqual(buttons(now), [['L2', 'press'], ['SQUARE', 'tap']]);
+  assert.equal(last(now, 'right'), undefined, 'straight ahead needs no turn');
+  assert.deepEqual(buttons(now), [['SQUARE', 'tap']], 'with L2 down the game does not punch');
+  await move(70, 70);
+  assert.ok(last(await sent(page), 'right').x > 0, 'the camera follows as in walking');
+  await page.mouse.wheel(0, -100); await page.waitForTimeout(300);
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'press']]);
+  await page.waitForTimeout(900);
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'release']], 'one roll is one block');
+  await page.mouse.wheel(0, 100); await page.waitForTimeout(300);
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'tap']]);
   await wheelClick();
   assert.equal(await mode(), 'LOOK');
   now = await sent(page);
   assert.equal(last(now, 'left').phase, 'end');
-  assert.deepEqual(buttons(now), [['L2', 'release']]);
+  assert.deepEqual(buttons(now), []);
+  await wheelClick();
+  await page.mouse.wheel(0, -100); await page.waitForTimeout(100);
+  await sent(page);
+  await page.mouse.click(600, 400, {button: 'right'});
+  await held(false);
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'release']], 'letting go lets go of the block');
 });
 
 test('Mouse play drives with steering and gas together, then stops on a click', async t => {
