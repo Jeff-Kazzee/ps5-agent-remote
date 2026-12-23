@@ -756,6 +756,88 @@ test('nothing moves the player once the left stick is let go', async t => {
   await stopped('a double click');
 });
 
+test('on the normal page, Esc lets go of whatever is pressed, and later moves are ignored', async t => {
+  const page = await videoPage(t);
+  await page.evaluate(() => { $('platformer').click(); document.activeElement.blur(); });
+  const esc = async () => {
+    await sent(page);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#look').isVisible(), true, 'the first Esc only lets go');
+    await isNeutral(page);
+  };
+  for (const layout of ['standard', 'left', 'right']) {
+    await page.locator(`[data-layout="${layout}"]`).click();
+    const pad = layout === 'standard' ? '#overlay' : '#compact';
+    for (const control of [`${pad} [data-b="R2"]`, '#jump', '[data-stick="left"]', '[data-stick="right"]']) {
+      const box = await page.locator(control).boundingBox();
+      await page.locator(control).hover({position: {x: box.width * .8, y: box.height / 2}});
+      await page.mouse.down();
+      assert.ok((await sent(page)).length, `${layout} ${control} is pressed`);
+      await esc();
+      await page.mouse.move(box.x + 5, box.y + 5);
+      await page.mouse.up();
+      await page.waitForTimeout(60);
+      assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${layout} ${control}`);
+    }
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.down('ArrowUp');  // The same for a key.
+    await esc();
+    await page.keyboard.up('ArrowUp');
+    assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${layout} key`);
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#look').isVisible(), false, 'with nothing pressed, Esc closes Settings');
+});
+
+test('open Settings never covers Release all or Stop and take over, by mouse or keyboard', async t => {
+  const page = await videoPage(t);
+  let version = 1;
+  // Every part of the button can be clicked, not just its middle.
+  const clear = selector => page.locator(selector).evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return [.05, .5, .95].every(x => [.1, .5, .9].every(y => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+  });
+  const tabTo = async selector => {
+    await page.evaluate(() => $('live').focus());
+    for (let i = 0; i < 80 && !await page.locator(selector).evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Shift+Tab');
+    assert.ok(await page.locator(selector).evaluate(el => el === document.activeElement), `Tab reaches ${selector}`);
+  };
+  for (const [width, height] of [[1366, 768], [1540, 788]]) {
+    await page.setViewportSize({width, height});
+    for (const layout of ['standard', 'left', 'right']) {
+      for (const place of layout === 'standard' ? ['bottom right', 'bottom left', 'top right', 'top left'] : ['bottom right']) {
+        const name = `${width} ${layout} ${place}`;
+        await page.evaluate(() => { scrollTo(0, 0); showTools(true); });
+        await page.locator(`[data-layout="${layout}"]`).click();
+        await page.locator('#lookPlace').selectOption(place);
+        for (const way of ['mouse', 'keyboard']) {
+          await page.evaluate(() => { toggleHold('L2'); showHolds(); if (!onPicture()) $('holdMode').checked = true; });
+          assert.ok(await clear('#releaseHolds'), `${name} Release all`);
+          assert.ok(await clear('[data-layout="left"]'), `${name} Settings`);
+          await sent(page);
+          if (way === 'mouse') await page.locator('#releaseHolds').click();
+          else { await tabTo('#releaseHolds'); await page.keyboard.press('Enter'); }
+          assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${name} ${way}`);
+          assert.equal(await page.locator('#held').textContent(), 'Held: none');
+          await page.evaluate(() => { $('holdMode').checked = false; });
+
+          await requestAssist(page, 'active', version++);
+          for (const y of [0, 300]) {
+            await page.evaluate(y => scrollTo(0, y), y);
+            assert.ok(await clear('#assistControl'), `${name} Stop, scrolled ${y}`);
+          }
+          await sent(page);
+          if (way === 'mouse') await page.locator('#assistControl').click();
+          else { await tabTo('#assistControl'); await page.keyboard.press('Enter'); }
+          assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop'], `${name} ${way}`);
+          assert.ok(await page.locator('#look').isVisible(), 'Settings stays open');
+          await requestAssist(page, 'idle', version++);
+        }
+      }
+    }
+  }
+});
+
 test('Jump forward walks and jumps while it is pressed, and lets go of both', async t => {
   const {page} = await fullPage(t);
   await page.evaluate(() => $('platformer').click());
