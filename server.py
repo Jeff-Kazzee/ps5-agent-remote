@@ -49,6 +49,7 @@ IDLE_DISCONNECT_S = int(os.environ.get("IDLE_DISCONNECT_S", "900"))
 RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
+SHORTCUT = "shortcut"  # The client name of a saved move, which the page may cut short.
 MAX_FRAME_AGE_S = 2.0
 
 log = logging.getLogger("ps5remote")
@@ -120,6 +121,8 @@ class Remote:
     def __init__(self, host: str):
         self.host = host
         self.status: dict = {}
+        self.last_status: dict = {}
+        self.missed = 0
         self.lock = asyncio.Lock()
         self.last_input = 0.0
         self.retry_after = 0.0
@@ -163,14 +166,20 @@ class Remote:
 
     def helper_stopped(self, req) -> bool:
         """The player stopped or turned off the character, but its last command was already on the way."""
-        return req.headers.get("X-Client") == HELPER and self.helper.phase != "working"
+        return req.headers.get("X-Client") == HELPER and (
+            self.helper.phase != "working" or req.headers.get("X-Helper-Key") != self.helper.key)
 
     def request_epoch(self, req):
         # Snapshot before awaiting the HTTP body. A tab may release while idle.
         return self.input_epoch, self.browser_releases.get(self.from_browser(req), 0)
 
+    def game(self) -> tuple[str, str]:
+        """Title id and name. A lost status reply says nothing about the game, so the last one counts for a few."""
+        status = self.status or (self.last_status if self.missed <= 3 else {})
+        return status.get("running-app-titleid") or "", status.get("running-app-name") or ""
+
     def title_id(self) -> str:
-        return self.status.get("running-app-titleid") or ""
+        return self.game()[0]
 
     def snapshot(self) -> dict:
         st = self.status
@@ -216,6 +225,8 @@ class Remote:
             return
         st = await asyncio.to_thread(ddp.status, self.host)
         self.status = st or {}
+        self.missed = 0 if st else self.missed + 1
+        self.last_status = st or self.last_status
 
     async def poll(self) -> None:
         while True:
@@ -362,11 +373,8 @@ class Remote:
             self.native.set_state(set())
 
     def take_over(self) -> None:
-        """The player pressed something while someone else had the controller."""
-        run = self.inputs
-        self.release_all()
-        if run and run.client == HELPER:
-            self.helper.stop("You took over, so I stopped.")
+        """The player acted on the page. That ends the character's whole job, even while it is only thinking."""
+        self.helper.stop("You took over, so I stopped.")
 
     def begin_assist(self, owner) -> str:
         """Internal hook for the player start action. No client can mint an ID."""
@@ -409,6 +417,9 @@ class Remote:
                 return stale
             if self.assist.phase in ("waiting", "active"):
                 self.assist.stop("You took manual control.")
+            self.take_over()
+            if self.inputs and self.inputs.client == SHORTCUT:
+                self.release_all()
         self.retire_lost_session()
         run = self.inputs
         # A manual Home or Rest from the tab holding the controls is also a
@@ -749,6 +760,8 @@ def _crop_of(value: str | None) -> tuple | None:
 
 
 async def screen(req):
+    if remote.helper_stopped(req):  # A picture can reconnect, for example after the player chose Rest mode.
+        return web.json_response({"ok": False, "error": "The player stopped you."}, status=409)
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
     try:
         after = float(req.query["after"])
@@ -801,7 +814,7 @@ async def play(req):
 
 async def shortcuts(req):
     """GET the running game's shortcuts. POST {"name", "steps"} saves one, and empty steps remove it."""
-    title_id, game = remote.title_id(), remote.status.get("running-app-name") or ""
+    title_id, game = remote.game()
     if req.method == "POST":
         b = await body_of(req)
         if remote.helper_stopped(req):
@@ -906,9 +919,11 @@ def start_shortcut(sock, name, seq):
     if remote.assist.phase == "waiting":
         remote.assist.stop("You took manual control.")
     remote.retire_lost_session()
+    remote.take_over()
     if remote.inputs:
-        remote.take_over()
+        remote.release_all()
     run = remote.inputs = InputRun(sock)
+    run.client = SHORTCUT
     run.http = True  # One whole move. The player's next press replaces it instead of joining in.
     run.seq = seq
     remote.input_epoch += 1
@@ -975,13 +990,16 @@ def manual_input(sock, data):
         if data.get("seq") is not None and (not run or run.owner is not sock):
             asyncio.create_task(notify_reset(sock, data["seq"]))
         return
+    if not releasing:
+        remote.take_over()
+        run = remote.inputs
     if not run or run.owner is not sock or run.assist_id or run.http:
         if releasing:  # A late key-up from a previous browser cannot take over.
             if data.get("seq") is not None:
                 asyncio.create_task(notify_reset(sock, data["seq"]))
             return
         if run:
-            remote.take_over()
+            remote.release_all()
         run = remote.inputs = InputRun(sock)
     if phase == "start":
         run.drags.add(which)
@@ -1025,6 +1043,8 @@ async def ws(req):
         remote.browser_releases.pop(sock, None)
         remote.browser_seqs.pop(sock, None)
         remote.release_all(sock)
+        if not remote.browser_seqs:
+            remote.helper.stop("The page closed, so I stopped.")
     return sock
 
 

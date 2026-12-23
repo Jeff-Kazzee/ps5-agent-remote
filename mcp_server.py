@@ -20,6 +20,8 @@ from mcp.types import ToolAnnotations
 
 BASE = os.environ.get("PS5_REMOTE_URL", "http://127.0.0.1:8765")
 HEADERS = {"X-Client": os.environ.get("PS5_REMOTE_CLIENT", "agent")}
+if "PS5_REMOTE_HELPER_KEY" in os.environ:  # Set by helper.py for the character on the page.
+    HEADERS["X-Helper-Key"] = os.environ["PS5_REMOTE_HELPER_KEY"]
 SETTLE_S = 0.9
 
 INSTRUCTIONS = """\

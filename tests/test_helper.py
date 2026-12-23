@@ -33,7 +33,6 @@ for line in sys.stdin:
         out(type="result", subtype="success", is_error=False, result="Rifle is out.")
 '''
 MOVE = [{"hold": ["L1"], "ms": 5000}]
-AS_PIP = {"X-Client": "helper"}
 
 
 class HelperTests(unittest.IsolatedAsyncioTestCase):
@@ -60,6 +59,18 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
     def say(self, kind, **data):
         server.manual_input(None, {"type": kind, **data})
 
+    def as_pip(self):
+        return {"X-Client": "helper", "X-Helper-Key": self.pip.key}
+
+    async def page(self):
+        req = Request()
+        req.ready = asyncio.get_running_loop().create_future()
+        task = asyncio.create_task(server.ws(req))
+        self.addCleanup(task.cancel)
+        sock = await asyncio.wait_for(req.ready, 2)
+        self.addAsyncCleanup(sock.close)
+        return sock
+
     def texts(self):
         return [message["text"] for message in self.pip.messages]
 
@@ -71,7 +82,7 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
     async def test_off_until_the_player_turns_it_on(self):
         self.say("helper_ask", text="rifle")
         self.assertEqual((self.pip.phase, self.texts()), ("off", []))
-        self.assertFalse((await server.press(Request(headers=AS_PIP, buttons=["CROSS"])))["ok"])
+        self.assertFalse((await server.press(Request(headers=self.as_pip(), buttons=["CROSS"])))["ok"])
         self.assertEqual(self.pad.writes, [])
 
     async def test_talks_and_keeps_one_process_for_the_next_ask(self):
@@ -86,15 +97,15 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_lets_go_at_once_and_refuses_what_is_still_coming(self):
         await self.start("slow")
-        move = asyncio.create_task(server.play(Request(headers=AS_PIP, steps=MOVE)))
+        move = asyncio.create_task(server.play(Request(headers=self.as_pip(), steps=MOVE)))
         await self.pad.wait_for({"L1"})
         self.say("helper_stop")
         self.assertEqual(self.pad.state, NEUTRAL)
         self.assertFalse((await move)["ok"])
         writes = len(self.pad.writes)
-        for late in (server.press(Request(headers=AS_PIP, buttons=["CROSS"])),
-                     server.action(Request("home", headers=AS_PIP)),
-                     server.action(Request("wake", headers=AS_PIP))):
+        for late in (server.press(Request(headers=self.as_pip(), buttons=["CROSS"])),
+                     server.action(Request("home", headers=self.as_pip())),
+                     server.action(Request("wake", headers=self.as_pip()))):
             self.assertFalse((await late)["ok"])
         self.assertEqual(len(self.pad.writes), writes)
         await self.until(lambda: self.pip.phase == "idle")
@@ -102,12 +113,55 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_any_press_by_the_player_stops_it(self):
         await self.start("slow")
-        move = asyncio.create_task(server.play(Request(headers=AS_PIP, steps=MOVE)))
+        move = asyncio.create_task(server.play(Request(headers=self.as_pip(), steps=MOVE)))
         await self.pad.wait_for({"L1"})
         self.say("button", button="CROSS", action="press")
         await self.pad.wait_for({"CROSS"})
         self.assertFalse((await move)["ok"])
         self.assertIn("You took over, so I stopped.", self.texts())
+
+    async def test_acting_on_the_page_stops_it_while_it_only_thinks(self):
+        sock = await self.page()
+        key = {"X-Manual-Key": self.remote.manual_keys[sock]}
+        self.pad.go_home = lambda: None
+        for act in ("press", "stick", "home", "shortcut"):
+            with self.subTest(act):
+                await self.start("slow")
+                self.assertIsNone(self.remote.inputs)
+                if act == "press":
+                    server.manual_input(sock, {"type": "button", "button": "CIRCLE", "action": "tap"})
+                elif act == "stick":
+                    server.manual_input(sock, {"type": "stick", "stick": "left", "x": 1, "y": 0, "phase": "start"})
+                elif act == "home":
+                    self.assertTrue((await server.action(Request("home", headers=key)))["ok"])
+                else:
+                    with patch.object(self.remote.shortcuts, "of", return_value={"Rifle": [{"hold": ["L1"], "ms": 10}]}):
+                        server.manual_input(sock, {"type": "shortcut", "name": "Rifle"})
+                self.assertNotEqual(self.pip.phase, "working")
+                self.assertEqual(self.texts()[-1], "You took over, so I stopped.")
+                self.assertFalse((await server.screen(Request(headers=self.as_pip())))["ok"])
+                await self.until(lambda: self.pip.phase == "idle")
+                self.remote.release_all()
+
+    async def test_closing_the_last_page_stops_it(self):
+        first, last = await self.page(), await self.page()
+        await self.start("slow")
+        await first.close()
+        await self.until(lambda: len(self.remote.browser_seqs) == 1)
+        self.assertEqual(self.pip.phase, "working")
+        await last.close()
+        await self.until(lambda: self.pip.phase != "working")
+
+    async def test_nothing_left_from_an_ended_process_can_act_in_the_next_job(self):
+        self.pip.command = self.real_command
+        with patch("shutil.which", return_value="claude"):
+            self.pip.command()
+            old = self.as_pip()
+            self.pip.kill()
+            self.pip.command()
+        self.pip.phase = "working"
+        self.assertFalse((await server.press(Request(headers=old, buttons=["CROSS"])))["ok"])
+        self.assertTrue((await server.press(Request(headers=self.as_pip(), buttons=["CROSS"])))["ok"])
 
     async def test_an_unresponsive_or_crashed_brain_never_blocks_the_next_ask(self):
         with patch.dict(self.pip.stop.__func__.__globals__, STOP_S=0.1):
@@ -159,13 +213,14 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(process.wait(), 5)
 
     def test_command_switches_off_every_tool_but_the_ps5(self):
-        with patch("shutil.which", return_value="claude"):
+        with patch("shutil.which", return_value="claude"), patch.dict(os.environ, PS5_HELPER_MODEL=""):
             command = self.real_command()
         def after(flag):
             return command[command.index(flag) + 1]
         self.assertEqual((after("--tools"), after("--setting-sources")), ("", ""))
         self.assertEqual((after("--allowedTools"), after("--permission-mode")), ("mcp__ps5__*", "dontAsk"))
         self.assertIn("--strict-mcp-config", command)
+        self.assertEqual(after("--model"), "sonnet")  # Empty means the default.
         self.assertIn("ps5_assist", after("--disallowedTools"))
 
 

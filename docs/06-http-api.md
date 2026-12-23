@@ -106,7 +106,8 @@ Pip is run by the page with `{"type": "helper_on"}`, `helper_off`,
 `helper_stop`, and `{"type": "helper_ask", "text": "..."}`. The server answers
 with `{"type": "helper", "view": {"phase", "doing", "messages", "total",
 "version"}}`, which is also in `/api/state`. Pip's own tools send
-`X-Client: helper`, and are refused unless the player's request is running.
+`X-Client: helper` and an `X-Helper-Key` that changes each time Claude Code
+starts. They are refused unless the player's request is running.
 
 ### WebSocket `/ws/video`
 

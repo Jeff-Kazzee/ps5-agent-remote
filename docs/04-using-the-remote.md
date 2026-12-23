@@ -97,8 +97,8 @@ and Pip does it and tells you what changed.
    browser that can turn speech into words on this PC, and may first download
    an English speech pack.
 
-- **Stop:** click **Stop**, press **Esc**, or press any control while Pip is
-  acting. It lets go at once.
+- **Stop:** click **Stop**, press **Esc**, or use any control. Pip lets go at once,
+  and closing the page stops it too.
 - **Let go while Pip works:** it cannot move while you are holding something.
 - **Speak out loud** uses a voice on your PC. Untick it for silence.
 - **Hide** keeps Pip on. **Turn off** ends it and clears the chat.
@@ -106,8 +106,8 @@ and Pip does it and tells you what changed.
 **What leaves your PC:** your words and pictures of the game go to Anthropic
 through Claude Code, and use your Claude plan or API credit. Pip gets this
 remote's PS5 tools only. It cannot run commands or open files on your PC. It is
-told never to buy or delete anything, but nothing in the code can recognize a
-Buy button, so [ask for a password at checkout](02-ps5-setup.md#24-recommended-require-a-password-for-purchases).
+told never to buy anything and to ask before it deletes something, but nothing
+in the code can recognize a Buy button, so [ask for a password at checkout](02-ps5-setup.md#24-recommended-require-a-password-for-purchases).
 
 **How fast:** Pip needs time to look and think, so it is for getting things
 ready, not for fights. Ask it to save a move as a [shortcut](#shortcuts) for

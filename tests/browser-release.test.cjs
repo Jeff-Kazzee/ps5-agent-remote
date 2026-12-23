@@ -682,6 +682,26 @@ test('a shortcut runs with one click, and a second click or Escape stops it', as
     { type: 'shortcut', name: 'Map', ok: true, error: '' }) }));
   assert.equal(await page.locator('#shortcutStatus').textContent(), 'Map: done.');
   assert.equal(await page.locator('#shortcutList .running').count(), 0);
+  await page.getByRole('button', { name: 'Map' }).click();
+  await setShortcuts(page, []);  // The buttons are gone, but the move may still be running.
+  await sent(page);
+  await page.keyboard.press('Escape');
+  assert.deepEqual((await sent(page)).map(c => c.type), ['release_all']);
+});
+
+test('Remove mode stays on after a removal, and ends with the game', async t => {
+  const page = await remote(t);
+  const pressed = () => page.locator('#editShortcuts').getAttribute('aria-pressed');
+  await page.evaluate(() => { window.fetch = async () => Response.json({ ok: true, shortcuts: { Map: [] } }); });
+  await setShortcuts(page, ['Rifle', 'Map']);
+  await page.getByRole('button', { name: 'Remove…' }).click();
+  await page.getByRole('button', { name: 'Remove Rifle' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('#shortcutList button').length === 1);
+  assert.equal(await pressed(), 'true');
+  await page.getByRole('button', { name: 'Remove Map' }).waitFor();
+  await page.evaluate(() => render({ connected: true, linked: true, power: 'on', title_id: 'OTHER', shortcuts: ['Map'] }));
+  assert.equal(await pressed(), 'false');
+  assert.deepEqual((await sent(page)).filter(c => c.type === 'shortcut'), []);
 });
 
 test('removing a shortcut never runs it, and a vanishing button never turns Enter into Cross', async t => {
@@ -704,6 +724,30 @@ test('removing a shortcut never runs it, and a vanishing button never turns Ente
   await page.waitForFunction(() => document.querySelector('#shortcuts').hidden);
   assert.deepEqual(await page.evaluate(() => posts), [['/api/shortcuts', { name: 'Rifle', steps: [] }]]);
   assert.deepEqual((await sent(page)).filter(c => c.type === 'shortcut'), []);
+});
+
+test('canceling Talk while speech is still being installed never opens the microphone', async t => {
+  const page = await remote(t);
+  await page.addInitScript(() => {
+    window.started = 0;
+    window.SpeechRecognition = class {
+      static available = async () => 'downloadable';
+      static install = () => new Promise(done => { window.installed = done; });
+      processLocally = false;
+      start() { started++; }
+      abort() {}
+    };
+    SpeechRecognition.prototype.processLocally = false;
+  });
+  await page.reload();
+  await showPip(page, 1, 'idle');
+  await page.getByRole('button', { name: 'Call Pip' }).click();
+  await page.locator('#helperMic').click();
+  await page.waitForFunction(() => window.installed);
+  await page.locator('#helperMic').click();
+  await page.evaluate(async () => { installed(true); await new Promise(done => setTimeout(done, 50)); });
+  assert.equal(await page.evaluate(() => started), 0);
+  assert.match(await page.locator('#helperMic').textContent(), /Talk/);
 });
 
 const showPip = (page, version, phase, messages = [], doing = '') => page.evaluate(view =>

@@ -5,6 +5,7 @@
 import asyncio
 import json
 import unittest
+from unittest.mock import patch
 
 from test_input_release import Controller, NEUTRAL, Request, ZERO, server
 
@@ -58,6 +59,23 @@ class ShortcutTests(unittest.IsolatedAsyncioTestCase):
         states = [s for i, s in enumerate(self.pad.writes) if s != self.pad.writes[i - 1] or not i]
         self.assertEqual(states, [(frozenset({"L1"}), ZERO, ZERO), (frozenset({"L1"}), ZERO, (1.0, 0.0)), NEUTRAL])
         self.assertIsNone(self.remote.inputs)
+
+    async def test_home_from_the_page_cuts_a_running_move_short(self):
+        await self.save(steps=LONG)
+        sock = await self.socket()
+        sock.inbox.put_nowait({"type": "shortcut", "name": "Rifle", "seq": 1})
+        await self.pad.wait_for({"L1"})
+        key = {"X-Manual-Key": self.remote.manual_keys[sock]}
+        self.pad.go_home = lambda: None
+        self.assertTrue((await server.action(Request("home", headers=key)))["ok"])
+        self.assertFalse((await self.told(sock))["ok"])
+
+    async def test_a_few_lost_status_replies_keep_the_shortcuts(self):
+        await self.save()
+        with patch.object(server.ddp, "status", create=True, side_effect=[dict(self.remote.status)] + [None] * 4):
+            for expected in (["Rifle"],) * 4 + ([],):
+                await self.remote.refresh_status()
+                self.assertEqual(self.remote.snapshot()["shortcuts"], expected)
 
     async def test_any_press_stop_or_lost_page_ends_a_running_move(self):
         await self.save(steps=LONG)
