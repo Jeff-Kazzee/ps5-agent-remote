@@ -4,8 +4,8 @@ Open **PS5 Remote** on your desktop. It starts the server and opens the page.
 
 ## The page
 
-- **Top bar:** what the PS5 is running, its power state, and whether the
-  remote is connected.
+- **Top line:** what the PS5 is running. If the PS5 is off or the remote is not
+  connected, it says so, with a **Power on** button when needed.
 - **Screen:** tick **Live view** to see the PS5 screen move, at up to 60
   pictures a second. The page plays the PS5's original video. When that is not
   available, it shows a fast series of photos instead, by itself. If you turn
@@ -14,30 +14,73 @@ Open **PS5 Remote** on your desktop. It starts the server and opens the page.
   disconnecting clears the picture. If no fresh frame arrives or the video
   is protected, the picture disappears. Check the connection and enable
   **Live view** again to retry.
-- **Type box:** select a search box on the PS5 first (press ✕ on it so the
-  PS5 keyboard opens), then type here and press Enter. Your text replaces
-  the keyboard's contents and submits.
-- **Home** jumps to the PS5 Home screen.
-- **Activity:** everything the remote and agents did, newest first.
-  Agent actions have a 🤖.
-- **PlayStation Network:** type a game name, then **My library** or
-  **Store**. Store results show the price, or **Owned**.
-- **Controller:** choose **Standard** for all buttons and both sticks.
-  Hold a button to hold it on the console. Drag inside the round pads to
-  move the sticks.
-- **Power on / Rest mode / Connect / Disconnect.**
+- **Controller:** a see-through controller on the picture, with every button and
+  both sticks. On a small window it sits below the picture. See
+  [The controller](#the-controller).
+- **Full screen** and **Home** (the PS5 Home screen) are under the picture.
+- **Settings:** the controller's look, the big one-handed layouts, **Click to
+  hold** and the PS5 keyboard. To type, select a search box on the PS5 first
+  (press ✕ on it so the PS5 keyboard opens), then type in **PS5 keyboard** and
+  press Enter. Your text replaces the keyboard's contents and submits.
+- **Give feedback**, in Settings: write what works, what doesn't, or what you
+  would like, then press **Send**. GitHub opens with your words filled in, and
+  nothing is posted until you press **Create** there. You need a free GitHub
+  account, and the post is public.
+- **Power, games and shortcuts** opens the rest:
+  - **Power on / Rest mode / Connect / Disconnect.**
+  - **Activity:** everything the remote and agents did, newest first. Agent
+    actions have a 🤖.
+  - **PlayStation Network:** type a game name, then **My library** or **Store**.
+    Store results show the price, or **Owned**.
+  - the keyboard shortcuts
 
 The Remote Play connection opens on the first button press, screenshot or
 Live view, and closes after 15 minutes without input.
 
+## The controller
+
+It works the same on the page and in full screen, and the mouse pointer stays
+free. This is still a work in progress.
+
+- **Drag the left stick** to walk and the **right stick** to look around. Both
+  spring back when you let go, like on a real controller.
+- **Click a button** to press it. It stays down for as long as you press the mouse.
+- **Right-click a button** to hold it down. Right-click it again to let go. To move
+  and press a button together with one mouse, hold the button this way, then drag
+  the stick. You can hold as many as you like. **Click to hold** in Settings does
+  this without a right-click, and can hold the left stick too.
+
+**Platformer mode** in Settings adds one button, **Jump forward**. It pushes the left
+stick up and presses ✕ together, for as long as you press it. Use it in games where
+you run and jump with ✕, such as Minecraft. It is off until you tick it, and your
+choice is remembered.
+
+A list shows everything that is held. **Release all** or **Esc** lets go of all
+of it. So does leaving the window, and losing the connection or the picture.
+
+**Settings** changes its corner, size and color, how see-through it is and which
+buttons show. You see each change at once. If small buttons are hard to hit,
+make it bigger with **Size**. Click a slider's line to move it there. The choices
+are saved in this browser. **Reset look** goes back to the original.
+
+## Full screen
+
+Choose **Full screen** under the picture. The game fills your screen, and Live
+view turns on if it was off. **Settings** is in a corner.
+
+**To leave,** choose **Exit full screen** or press **Esc**. In Chrome and Edge,
+the first Esc lets go of what is held and stays in full screen. The next one
+closes Settings or leaves. In other browsers one Esc does both. Leaving also lets
+go of everything.
+
 ## One-handed controls
 
-Under **Controller layout**, choose **Left** or **Right** to put the
-controls on the side you can reach most easily. On the PS5 Home screen,
+In **Settings**, choose **Big, left** or **Big, right** to put large buttons
+beside the picture, on the side you can reach most easily. On the PS5 Home screen,
 use the D-pad to move, **Cross (✕)** to select and **Circle (○)** to go
 back. Both sticks and every other button are in the same group, beside the
-picture, and **Click to hold** is under the picture. Choose **Standard**
-to return to the default layout.
+picture, and **Click to hold** is under the picture. Choose **On the
+picture** to return to the see-through controller.
 
 Choose **Edit favorites** and pick a button in any of the four lists.
 Choose **None** to remove a favorite. **Done** closes the editor.
@@ -46,9 +89,9 @@ Changes save immediately in this browser if local storage is available.
 
 ## Click to hold
 
-Ordinary controls work as before. Enable **Click to hold** in the active
-controller. Choose **Move Right**, then click Cross. Releasing Cross leaves
-the left stick pointing right. Choose **Move Right** again to center it,
+Ordinary controls work as before. Turn on **Click to hold** in Settings, or
+under the picture with the big buttons. It needs no right-click. Choose
+**Move Right**, then click Cross. Releasing Cross leaves the left stick pointing right. Choose **Move Right** again to center it,
 choose another direction to replace it, or press **Release all**. These
 directions are full-strength left-stick movements, separate from the D-pad.
 Dragging the left stick takes over from fixed movement.
@@ -64,8 +107,8 @@ Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
-aim, simultaneous stick control or timed combinations. Game compatibility
-has not been verified on hardware.
+aim or timed combinations. To walk and look around with one mouse,
+choose a **Move** direction, then drag the right stick. Game compatibility has not been verified on hardware.
 
 ## Assist Mode
 

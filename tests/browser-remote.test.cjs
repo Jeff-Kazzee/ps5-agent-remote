@@ -10,6 +10,9 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
 after(async () => { await browser?.close(); });
 
+// The page tucks settings and extras away. Most tests use something in there.
+const openAll = page => page.evaluate(() => { showTools(true); $('extras').open = true; });
+
 async function remote(t, context = browser) {
   const page = await context.newPage();
   t.after(() => page.close());
@@ -34,11 +37,12 @@ async function remote(t, context = browser) {
     };
   });
   await page.goto('http://remote.test/');
+  await openAll(page);
   return page;
 }
 
 const button = (root, name) => root.getByRole('button', { name, exact: true });
-const layout = (page, name) => button(page.getByRole('group', { name: 'Controller layout' }), name);
+const layout = (page, name) => page.locator(`[data-layout="${name.toLowerCase()}"]`);
 const compact = (page, key) => page.locator(`#compact [data-b="${key}"]`);
 const favorite = (page, key) => page.locator(`#pins [data-b="${key}"]`);
 const commands = async page => {
@@ -73,7 +77,7 @@ test('both presets send the selected buttons once and keep direction meanings', 
   assert.ok(positions[0] < positions[1], 'navigation moves to the chosen side');
   await layout(page, 'Standard').click();
   assert.deepEqual(await commands(page), [{type: 'release_all'}]);
-  await page.locator('.remote [data-b="CROSS"]').click();
+  await page.locator('#overlay [data-b="CROSS"]').click();
   assert.deepEqual(await commands(page), pressRelease('CROSS'));
 });
 
@@ -104,6 +108,7 @@ test('keyboard configuration never sends game input, including Enter on a button
   await button(page, 'Done').press('Enter');
   assert.deepEqual(await commands(page), []);
   await page.reload();
+  await openAll(page);
   await favorite(page, key).click();
   assert.deepEqual(await commands(page), pressRelease(key));
   await button(page, 'Edit favorites').press('Enter');
@@ -117,6 +122,7 @@ test('keyboard configuration never sends game input, including Enter on a button
   assert.ok(await favorite(page, key).isHidden());
   assert.deepEqual(await commands(page), []);
   await page.reload();
+  await openAll(page);
   assert.ok(await favorite(page, key).isHidden());
   await button(page.locator('#compact'), 'Home').press('Enter');
   assert.deepEqual(await commands(page), ['/api/action/home']);
@@ -167,11 +173,13 @@ test('corrupt preferences fall back to usable Standard controls', async t => {
   const page = await remote(t);
   await page.evaluate(() => localStorage.setItem('ps5-remote-layout', '{invalid'));
   await page.reload();
-  await page.locator('.remote [data-b="CIRCLE"]').click();
+  await openAll(page);
+  await page.locator('#overlay [data-b="CIRCLE"]').click();
   assert.deepEqual(await commands(page), pressRelease('CIRCLE'));
   await page.evaluate(() => localStorage.setItem('ps5-remote-layout',
     JSON.stringify({ side: 'right', favorites: ['L1', 'L1', 'wake', 'constructor', 'R2'] })));
   await page.reload();
+  await openAll(page);
   assert.deepEqual(await page.locator('#pins button').allTextContents(), ['L1']);
   assert.deepEqual(await commands(page), []);
 });
@@ -231,7 +239,7 @@ async function checkPresets(page, t) {
     await layout(page, side).press('Space');
     assert.deepEqual(await commands(page), []);
     const visited = new Set();
-    for (let n = 0; n < 40 && visited.size < targets.length; n++) {
+    for (let n = 0; n < 60 && visited.size < targets.length; n++) {
       await page.keyboard.press('Tab');
       const id = await page.evaluate(() => {
         const el = document.activeElement;

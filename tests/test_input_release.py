@@ -459,12 +459,13 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         shown = self.pad.frame_time = time.time() - .01
         self.assertEqual(await self.remote.picture(480, live=True, after=shown - 1), (shown, b"frame"))
         self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=shown))
-        waiting = asyncio.create_task(self.remote.picture(480, live=True, after=shown))
-        await asyncio.sleep(0)
-        self.pad.frame_time = shown + .005
-        self.remote.frame_decoded()
-        # Well inside the 40 ms recheck, so only the wake-up can deliver it.
-        self.assertEqual(await asyncio.wait_for(waiting, .03), (shown + .005, b"frame"))
+        # Put the recheck out of reach, so only the wake-up can deliver the next one.
+        with patch.object(server, "PICTURE_RECHECK_S", 60):
+            waiting = asyncio.create_task(self.remote.picture(480, live=True, after=shown))
+            await asyncio.sleep(0)
+            self.pad.frame_time = shown + .005
+            self.remote.frame_decoded()
+            self.assertEqual(await asyncio.wait_for(waiting, 5), (shown + .005, b"frame"))
         self.pad.frame_time -= 10
         self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=0))
 
