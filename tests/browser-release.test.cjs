@@ -818,3 +818,45 @@ test('a quick stick drag always sends where the mouse stopped', async t => {
   await page.waitForTimeout(100);
   assert.equal((await sent(page)).at(-1).phase, 'end');  // Nothing late moves it again.
 });
+
+test('feedback sends only what was written, and only when asked', async t => {
+  const page = await remote(t);
+  const asked = [];
+  await page.context().route('https://github.com/**', route => {
+    asked.push(route.request().url());
+    return route.fulfill({contentType: 'text/html', body: ''});
+  });
+  await page.locator('header .feedbackOpen').click();
+  await page.locator('#feedbackSend').click();
+  assert.equal(await page.locator('#feedback').evaluate(el => el.open), true, 'an empty box stays open');
+  const words = '跳&?'.repeat(200);
+  await page.locator('#feedbackText').fill(words);
+  assert.deepEqual(asked, []);
+  const [opened] = await Promise.all([page.waitForEvent('popup'), page.locator('#feedbackSend').click()]);
+  await opened.waitForLoadState();
+  await opened.close();
+  assert.equal(asked.length, 1);
+  assert.deepEqual([...new URL(asked[0]).searchParams], [['title', 'Feedback'], ['body', words]]);
+  assert.ok(encodeURIComponent('跳'.repeat(800)).length < 8000, 'the longest text still fits');
+  await page.locator('#feedback').getByRole('button', {name: 'Close'}).click();
+  assert.equal(await page.locator('#feedback').evaluate(el => el.open), false);
+});
+
+test('feedback opens over full screen, lets go of everything and keeps keys from the game', async t => {
+  const {page, full, push, holding} = await fullPage(t);
+  await push('left', 0, -1);
+  assert.notEqual(await holding(), 'Held: none');
+  await page.locator('#fullTools').click();
+  await page.locator('#look .feedbackOpen').click();
+  assert.equal(await holding(), 'Held: none');
+  await sent(page);
+  await page.locator('#feedbackNote').click();
+  await page.evaluate(() => document.activeElement.blur());
+  for (const key of ['Enter', 'ArrowUp', 's']) await page.keyboard.press(key);
+  assert.deepEqual(await sent(page), []);
+  await page.setViewportSize({width: 640, height: 480});
+  assert.ok(await inside(page, '#feedback'));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#feedback').evaluate(el => el.open), false);
+  assert.deepEqual(await full(), [true, true], 'Esc closes only the form');
+});

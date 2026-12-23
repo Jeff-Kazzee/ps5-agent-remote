@@ -27,6 +27,11 @@ Start the server with `start.cmd` and open http://127.0.0.1:8765.
   move the sticks.
 - **Power on / Rest mode / Connect / Disconnect.**
 
+- **Give feedback:** write what works, what doesn't, or what you would like,
+  then press **Send**. It is also under **Settings** in full screen. GitHub
+  opens with your words filled in, and nothing is posted until you press
+  **Create** there. You need a free GitHub account, and the post is public.
+
 The Remote Play connection opens on the first button press, screenshot or
 Live view, and closes after 15 minutes without input.
 

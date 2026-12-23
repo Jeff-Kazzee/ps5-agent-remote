@@ -281,6 +281,17 @@
   #view #overlay #holdPanel:not([hidden]) { display: grid; gap: calc(var(--u) * .4); width: calc(var(--u) * 25); }
   #overlay #holdPanel > span { display: none; }
   #view #overlay .choices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--u) * .4); }
+  /* A dialog, so it also opens over full screen. */
+  .feedbackOpen { min-height: 44px; padding: 8px 14px; }
+  #feedback { width: min(560px, calc(100vw - 24px)); padding: 18px; color: var(--text); background: var(--panel);
+              border: 1px solid #65708a; border-radius: 16px; font-size: 16px; }
+  #feedback::backdrop { background: #000a; }
+  #feedback label { font-size: 20px; font-weight: 600; }
+  #feedback textarea { width: 100%; margin-top: 10px; padding: 10px 12px; color: var(--text); background: var(--bg);
+                       border: 1px solid #65708a; border-radius: 10px; font: inherit; }
+  #feedback p { margin: 8px 0 14px; }
+  #feedback button { min-height: 48px; padding: 8px 18px; }
+  #feedbackSend { color: #10172b; background: #a6caff; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -300,6 +311,7 @@
       <span class="pill" id="power">PS5 ?</span>
       <span class="pill" id="link">Remote ?</span>
     </div>
+    <button class="feedbackOpen">Give feedback</button>
   </header>
 
   <section class="card hidden" id="setup">
@@ -393,7 +405,7 @@
           <label><input type="checkbox" data-show="middle"> Middle buttons</label>
         </div>
         <span>The left stick stays where you push it, so you keep walking. Click it to stop. To hold a button, right-click it. Right-click it again to let go. Esc lets go of everything.</span>
-        <div><button id="lookReset">Reset look</button><button id="toolsClose">Done</button></div>
+        <div><button id="lookReset">Reset look</button><button class="feedbackOpen">Give feedback</button><button id="toolsClose">Done</button></div>
       </div>
       </div>
     </section>
@@ -504,6 +516,18 @@
     </div>
   </section>
 </main>
+<dialog id="feedback" aria-labelledby="feedbackLabel">
+  <form action="https://github.com/Jeff-Kazzee/ps5-agent-remote/issues/new" target="_blank" rel="noreferrer">
+    <input type="hidden" name="title" value="Feedback">
+    <label id="feedbackLabel" for="feedbackText">What works, and what doesn't?</label>
+    <!-- 800 letters fit in a link GitHub accepts, in any alphabet. -->
+    <textarea id="feedbackText" name="body" rows="5" maxlength="800" aria-describedby="feedbackNote" required></textarea>
+    <p id="feedbackNote">Send opens GitHub with your words filled in. Press Create there to post them.
+      You need a free GitHub account, and <strong>anyone can read your post</strong>.</p>
+    <button id="feedbackSend">Send</button>
+    <button formmethod="dialog" formnovalidate>Close</button>
+  </form>
+</dialog>
 <script>
 const $ = (id) => document.getElementById(id);
 let ws, inputSeq, manualKey, assistView, assistPointer;
@@ -720,6 +744,7 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
+  if ($("feedback").open) return;  // Its keys are its own. Esc closes it.
   if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
@@ -1058,6 +1083,11 @@ $("linkbtn").addEventListener("click", async () => {
   const r = await (await fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pin: $("pin").value }) })).json();
   $("setupmsg").textContent = r.ok ? "Linked. The remote is ready." : r.error;
+});
+
+for (const el of document.querySelectorAll(".feedbackOpen")) el.addEventListener("click", () => {
+  releaseLocalInputs(true);  // Nobody should keep walking while they write.
+  $("feedback").showModal();
 });
 
 let lastState = null, stateVersion = 0;
