@@ -299,3 +299,22 @@ test('a late answer does not take the player off the step they went back to', as
   assert.equal(page.url(), 'http://remote.test/setup?settings');
   await heading(page, 'Turn on Remote Play on your PS5');
 });
+
+test('going back during a search cancels the number that was waiting to be sent', async t => {
+  let searched;
+  const search = new Promise(resolve => { searched = resolve; });
+  const state = { reachable: true, power: 'on', signed_in: 'player' };
+  const { page, posts } = await open(t, {
+    '/api/setup': { saved: false }, '/api/state': state, '/api/link': { ok: true },
+    '/api/setup/find': () => search,
+  });
+  await button(page, 'Remote Play is on').click();
+  await page.getByLabel('Number from the TV').fill('12345678');
+  await button(page, 'Link this PC').click();
+  await status(page, 'Linking');
+  await button(page, 'Back').click();
+  searched({ ok: true, state });
+  await page.waitForTimeout(300);
+  await heading(page, 'Turn on Remote Play on your PS5');
+  assert.deepEqual(posts.map(([url]) => url), ['/api/setup/find']);
+});

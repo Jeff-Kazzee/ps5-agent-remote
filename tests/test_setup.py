@@ -135,6 +135,14 @@ class LaunchTests(TestCase):
     def test_second_quick_click_uses_the_first_server(self):
         self.assertEqual(self.run_main([None, "/setup"], stopped=1), (0, 1, 0, [launch.URL + "/setup"]))
 
+    def test_a_server_that_another_click_just_started_is_reused(self):
+        info = {"app": "ps5-agent-remote", "folder": str(launch.ROOT)}
+        with patch.object(launch, "running_page", return_value=None), patch.object(launch, "_get", return_value=info), \
+                patch.object(launch.time, "sleep", side_effect=AssertionError("waited")), \
+                patch.object(launch, "start_server") as start:
+            self.assertEqual(launch.ensure_running(), "/setup")
+        start.assert_not_called()
+
     def test_failure_is_told_and_opens_nothing(self):
         self.assertEqual(self.run_main([None, None], stopped=1), (1, 1, 1, []))
 

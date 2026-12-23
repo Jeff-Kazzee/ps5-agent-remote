@@ -190,7 +190,12 @@ let waiting = false;
 async function act(text, work, search = false) {
   if (busy && (!busy.search || search || waiting)) return;
   say(text);
-  if (busy) { waiting = true; await busy.done; waiting = false; say(text); }
+  if (busy) {
+    const from = view;
+    waiting = true; await busy.done; waiting = false;
+    if (view !== from) return;  // The player left this step, so the click no longer counts.
+    say(text);
+  }
   let finish;
   busy = { search, done: new Promise((resolve) => { finish = resolve; }) };
   try { await work(); } finally { busy = null; finish(); }

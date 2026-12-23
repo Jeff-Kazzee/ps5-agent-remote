@@ -62,7 +62,9 @@ def ensure_running() -> str | None:
     if page:
         return page
     deadline = time.monotonic() + START_TIMEOUT_S
-    while _get("/api/setup") and time.monotonic() < deadline:
+    while (info := _get("/api/setup")) and time.monotonic() < deadline:
+        if Path(info.get("folder", "")) == ROOT:
+            return "/setup"  # Another quick click started it just now.
         time.sleep(0.3)  # The other copy is still closing.
     server = start_server()
     while time.monotonic() < deadline:
