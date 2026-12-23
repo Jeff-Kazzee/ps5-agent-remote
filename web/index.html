@@ -291,13 +291,17 @@
     color: var(--ink); border: 2px solid var(--ink); background: color-mix(in srgb, var(--pad) var(--fill), transparent);
     /* An edge of the opposite color keeps text and outlines readable over any scene. */
     box-shadow: 0 0 0 1.5px var(--halo), inset 0 0 0 1px var(--halo);
-    text-shadow: 0 0 2px var(--halo), 0 0 2px var(--halo), 1px 1px 1px var(--halo), -1px -1px 1px var(--halo), 1px -1px 1px var(--halo), -1px 1px 1px var(--halo);
+    -webkit-text-stroke: .28em var(--halo); paint-order: stroke fill; stroke-linejoin: round;
   }
   #overlay button { min-height: calc(var(--u) * 2.8); padding: 0 calc(var(--u) * .4); font-size: calc(var(--u) * .9); font-weight: 700; }
   #overlay button:hover { background: color-mix(in srgb, var(--pad) 85%, transparent); }
-  #overlay :is(button.down, button.lit, button:active, [aria-pressed="true"]) { color: #10172b; background: #ffdc9b; border-color: #10172b; text-shadow: none; }
+  #overlay :is(button.down, button.lit, button:active, [aria-pressed="true"]) { color: #10172b; background: #ffdc9b; border-color: #10172b; -webkit-text-stroke: 0; }
   #overlay .pad { width: calc(var(--u) * 9); height: calc(var(--u) * 9); }
-  #overlay .pad button { width: calc(var(--u) * 3); height: calc(var(--u) * 3); font-size: calc(var(--u) * 1.4); }
+  #overlay .pad button { width: calc(var(--u) * 3); height: calc(var(--u) * 3); padding: 0; font-size: calc(var(--u) * 1.4); }
+  /* Drawn here, because the □ sign is much smaller than the other three in Windows. */
+  #overlay .pad [data-b="SQUARE"] { font-size: 0; }
+  #overlay [data-b="SQUARE"]::before { content: ""; display: inline-block; width: var(--u); height: var(--u);
+    border: calc(var(--u) * .18) solid; box-shadow: 0 0 0 1.5px var(--halo), inset 0 0 0 1.5px var(--halo); }
   #overlay .pad :is(.n, .s) { left: calc(var(--u) * 3); }
   #overlay .pad :is(.w, .e) { top: calc(var(--u) * 3); }
   #overlay .middle { display: grid; gap: calc(var(--u) * .4); width: calc(var(--u) * 5.4); }

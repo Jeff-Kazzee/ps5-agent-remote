@@ -194,8 +194,13 @@ the first Esc stops everything that is held and stays in full screen. The next
 one closes Settings or leaves. In other browsers one Esc does both. However full
 screen ends, everything held is released.
 
+Chrome shows its own message about Esc for a few seconds, over the help line. If
+the controller covers something in the game, such as button hints in a corner,
+choose another corner in **Settings**.
+
 Buttons keep a light and a dark edge, so they stay readable over bright and dark
-scenes. Full screen has not been tried on a real PS5 yet.
+scenes. Full screen was checked in GTA 6 on a real PS5, by walking and looking
+only. It added no delay that could be measured.
 
 ## Assist Mode
 
