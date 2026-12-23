@@ -47,6 +47,10 @@ made the files. You may see:
 Choose **Turn off PS5 Remote** in **PS5 Remote settings**. Download the new ZIP
 and extract it over the same folder, then open **Set up PS5 Remote** again. Your sign-in and PS5 link are kept.
 
+From version 0.2, close the old PS5 Agent Remote window first. If you made a
+`.env.local` file in the old folder, copy it into the new folder before you open
+**Set up PS5 Remote**.
+
 With Git, run `git pull` and then open **Set up PS5 Remote**. It keeps the
 `native\ps5bridge.dll` you have. If the release notes say that file changed,
 delete it first, and setup gets the one from the newest release.

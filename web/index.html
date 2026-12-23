@@ -723,6 +723,7 @@ function bindButton(el) {
   };
   el.addEventListener("pointerdown", (e) => {
     if (canSend() && rightClick(e)) {
+      e.preventDefault();  // Focus stays on the page, so the game keys keep working.
       toggleHold(b);
       return showHolds();
     }
@@ -1193,7 +1194,7 @@ function stopLive(message) {
   const lost = $("live").checked;
   $("live").checked = false;
   hidePicture(message);
-  if (lost && onPicture()) releaseLocalInputs(true);  // Nobody should keep walking without a picture.
+  if (lost) releaseLocalInputs(true);  // Nobody should keep walking without a picture.
   if (lost && isFull()) showTools(true);  // Live view is in there, to turn it on again.
 }
 // Play the PS5's own video. The browser decodes it, on the graphics card if it can.
@@ -1295,7 +1296,7 @@ async function frame(signal, after = "") {
 }
 $("live").addEventListener("change", async () => {
   if (!$("live").checked) {
-    if (onPicture()) releaseLocalInputs(true);  // stopLive() can't tell: the box is already empty.
+    releaseLocalInputs(true);  // stopLive() can't tell: the box is already empty.
     return stopLive("Live view is off.");
   }
   hidePicture("Connecting…");

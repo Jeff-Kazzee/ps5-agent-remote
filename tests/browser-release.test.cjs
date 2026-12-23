@@ -870,6 +870,32 @@ test('in full screen, a click taps a button and a right-click holds it', async t
   assert.deepEqual(await sent(page), [], 'outside full screen, right-click is the browser\'s own');
 });
 
+test('game keys keep working after a right-click hold', async t => {
+  const page = await videoPage(t);
+  await page.evaluate(() => { showTools(false); document.activeElement.blur(); });
+  await page.locator('#overlay [data-b="L2"]').click({button: 'right'});
+  await sent(page);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['UP', 'press'], ['UP', 'release'], ['CROSS', 'press'], ['CROSS', 'release']]);
+});
+
+test('with the big buttons, losing the picture or turning it off stops a held Move', async t => {
+  const page = await videoPage(t);
+  await page.locator('[data-layout="left"]').click();
+  await page.locator('#holdMode').check();
+  const stops = [() => page.evaluate(() => stopLive('No fresh picture.')), () => page.locator('#live').uncheck()];
+  for (const stop of stops) {
+    await page.locator('#live').check();
+    await page.locator('[data-hold="Right"]').click();
+    assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+    await sent(page);
+    await stop();
+    assert.ok((await sent(page)).some(m => m.type === 'release_all'));
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  }
+});
+
 test('Esc, a lost window, a lost connection, a lost picture and leaving full screen all let go', async t => {
   const {page, full, holding} = await fullPage(t);
   const ways = {
