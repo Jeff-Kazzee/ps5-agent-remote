@@ -692,7 +692,8 @@ document.addEventListener("keyup", (e) => {
 //   Wheels: the page holds the button that keeps a pick wheel open. The mouse points, a click takes.
 //   Get in: one press of the vehicle button, and the mouse starts to steer.
 // Everything else is on the ring, a wheel that a right-click opens. Its lists name what each direction
-// does, clockwise from the top: a controller button, one of the setup's wheels, or a name in ringDo.
+// does, clockwise from the top: a controller button, two at once such as L1+R1, one of the setup's
+// wheels, or a name in ringDo.
 // Only the setups know a game. Leaving out gas, punch, aim or jump leaves out that control.
 // Pulling back stops the walk. Backing up takes a new pull, once the hand has paused for stopMs.
 // Distances are mouse pixels from the center. The rest are pushes from 0 to 1.
@@ -728,9 +729,11 @@ const setups = {any: anyGame, gta6: {
   camera: [[1, .36], [2, .41], [6, .48], [10, .55], [19, .62], [58, .8], [170, 1]],
   sliders: {lookSpeed: 6},
   ring: ["ride", "TRIANGLE", "Weapons", "fight", "pause", "free", "gun", "more"],
-  carRing: ["ride", "TRIANGLE", "Weapons", "Radio", "pause", "free", "look", "more"],
-  more: ["driving", "look", "CIRCLE", "Partner", "menus", "Places", "SQUARE", "back"],
-  labels: {TRIANGLE: "Use △"},
+  carRing: ["ride", "hotwire", "Weapons", "Radio", "pause", "free", "look", "more"],
+  more: ["driving", "look", "L3+R3", "Partner", "menus", "Places", "L1+R1", "back"],
+  labels: {TRIANGLE: "Use △", "L3+R3": "Focus"},
+  // Where most cars want the two sticks held until the engine starts.
+  hotwire: {left: [1, 0], right: [-1, 0]},
   // Rolling the wheel while standing still opens the first. next and previous step through one slot.
   wheels: [
     {name: "Weapons", hold: "L1", next: "R2", previous: "L2"},
@@ -743,6 +746,7 @@ const setups = {any: anyGame, gta6: {
     AIM: "Click: fire. Wheel up: swap gun, down: cover, click: done.",
     FISTS: "Click: punch. Wheel up: block, down: dodge, click: done.",
     DRIVING: "Click: stop. Wheel click: look around. Right-click: menu.",
+    HOTWIRE: "Keep still while both circles fill. One stays empty? Point that stick. Wheel click: other stick. Click: done.",
     PICK: "Point, then click to take it. Weapons: scroll for more in a slot.",
   },
 }};
@@ -754,6 +758,7 @@ let handX = 0, handY = 0;  // Where the hand is from the stick's center.
 let justTaken = false;     // The first movement after taking the mouse can include the jump there.
 let owedX = 0, owedY = 0;  // Degrees the camera still has to turn. A stick can only turn so fast.
 let pushed = {};           // What Mouse play is holding: each stick and trigger, as last sent.
+let hotwire = null;        // While hotwiring: where each stick is held, and which one the mouse points.
 let ring = null;           // While the ring is open: its list, the picked direction, and where the hand points.
 let holdUntil = {};        // Buttons one click holds for a moment, and when to let go.
 const mouseHeld = () => document.pointerLockElement === $("screenbox");
@@ -804,6 +809,7 @@ function centerHand() {
   sprinting = false;  // Standing still ends a sprint.
   shooting = false;
   looking = false;
+  hotwire = null;
   pressesLeft = restUntil = shootUntil = stopUntil = 0;
   handX = handY = owedX = owedY = 0;
 }
@@ -817,7 +823,7 @@ function showPlay() {
   drawRing();
   $("menus").textContent = menus ? "Back to game" : "Menus";
   $("cursor").setAttribute("aria-pressed", String(cursor));
-  const mode = looking ? "LOOK" : driving ? "DRIVING" : fighting ? gun ? "AIM" : "FISTS"
+  const mode = hotwire ? "HOTWIRE" : looking ? "LOOK" : driving ? "DRIVING" : fighting ? gun ? "AIM" : "FISTS"
     : sprinting ? "SPRINT" : "ON FOOT";
   if (picking || menus) {
     $("playMode").textContent = picking ? picking.name.toUpperCase() : cursor ? "MENU CURSOR" : "MENUS";
@@ -923,13 +929,18 @@ function setMenus(on) {
 }
 const glyphs = {TRIANGLE: "△", CROSS: "✕", SQUARE: "□", CIRCLE: "○", UP: "▲", DOWN: "▼", LEFT: "◀", RIGHT: "▶",
   pause: "Pause", free: "Free mouse", more: "More", back: "Back", look: "Look around", fight: "Fight", gun: "Aim gun",
-  menus: "Menus"};
+  menus: "Menus", hotwire: "Hotwire"};
 const ringLabel = name => name === "ride" ? driving ? "Get out" : "Get in"
   : name === "driving" ? driving ? "On foot" : "Driving" : setup.labels?.[name] || glyphs[name] || name;
 const ringDo = {
   ride: () => { btn(setup.vehicle, "tap"); setDriving(!driving); },
   driving: () => setDriving(!driving),  // For when the page and the game disagree.
   look: () => setLooking(true),
+  hotwire: () => {
+    restHand();
+    hotwire = {...setup.hotwire, stick: "left"};
+    showPlay();
+  },
   fight: () => setFighting(false),
   gun: () => setFighting(true),
   pause: () => { btn("OPTIONS", "tap"); setMenus(true); },
@@ -941,6 +952,7 @@ const ringDo = {
 function openRing(list = driving && setup.carRing || setup.ring) {
   if (looking) setLooking(false);
   shooting = false;
+  hotwire = null;
   ring = {list, picked: 0, x: 0, y: 0};
   menuRoll = 0;
   showPlay();
@@ -973,6 +985,7 @@ function takeFromRing() {
   closeRing();
   if (ringDo[name]) ringDo[name]();
   else if (wheel) openWheel(wheel);
+  else if (name.includes("+")) for (const button of name.split("+")) holdFor(button, 200);
   else btn(name, "tap");
 }
 function drawRing() {
@@ -1058,7 +1071,8 @@ function play(now) {
   let left = [0, 0], right = [0, 0];
   const pull = {R2: 0, L2: 0};
   if (looking && now > movedAt + setup.lookMs) setLooking(false);
-  if (driving) {
+  if (hotwire) ({left, right} = hotwire);
+  else if (driving) {
     if (ring) handX = 0;  // Nobody steers while choosing, so the car rolls straight on without gas.
     else if (now > movedAt + setup.steerRestMs) handX *= Math.exp(-1000 * seconds / setup.steerBackMs);
     if (looking) right = turnOwed(seconds);
@@ -1066,7 +1080,7 @@ function play(now) {
     if (steer) left = [Math.sign(handX) * ease(setup.steerFrom, steer ** setup.steerCurve), 0];
     if (pedal && handY < 0) pull[setup.gas] = ease(setup.pedalFrom, pedal);
     if (pedal && handY > 0) pull[setup.brake] = ease(setup.pedalFrom, pedal);
-    if (pedal) endHolds();
+    if (pedal && holdUntil[setup.handbrake]) holdUntil[setup.handbrake] = 0;  // Driving off ends the stop.
   } else if (fighting && gun) {
     pull[setup.aim] = 1;
     if (shooting || now < shootUntil) pull[setup.shoot] = 1;
@@ -1097,6 +1111,14 @@ $("screenbox").addEventListener("mousemove", e => {
   if (justTaken) { justTaken = false; return; }
   if (ring) return pointRing(e);
   let x = e.movementX, y = e.movementY;
+  if (hotwire) {
+    handX += x;
+    handY += y;
+    const far = Math.hypot(handX, handY);
+    if (far > 20) hotwire[hotwire.stick] = [handX / far, handY / far];
+    if (far > 45) { handX *= 45 / far; handY *= 45 / far; }
+    return;
+  }
   if (looking) movedAt = performance.now();
   else if (driving) {
     if (x) movedAt = performance.now();
@@ -1138,6 +1160,12 @@ $("screenbox").addEventListener("mousedown", e => {
   }
   if (ring) return e.button === 0 ? takeFromRing() : closeRing();
   if (e.button === 2) return openRing();
+  if (hotwire) {
+    if (e.button === 1) hotwire.stick = hotwire.stick === "left" ? "right" : "left";
+    else hotwire = null;
+    handX = handY = 0;
+    return showPlay();
+  }
   if (e.button === 1) {
     if (driving || !setup.aim) return setLooking(!looking);
     if (!fighting) return setFighting(gun);

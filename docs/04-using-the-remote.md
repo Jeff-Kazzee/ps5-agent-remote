@@ -130,13 +130,19 @@ Recommended for Grand Theft Auto VI. It adds these:
 - **Get in:** stand by a car, right-click and left-click. **Get in** is already
   picked when the wheel opens. The page presses △ and the mouse starts to drive.
   **Get out** works the same way.
+- **Hotwire:** in the car, right-click and choose it. The page holds the left stick
+  right and the right stick left, which starts most cars. If a half circle stays
+  empty, point that stick with the mouse. A wheel click changes to the other
+  stick, and a left-click ends it. After a slim jim there is one ring, so change to
+  the right stick and point it down. This has not been tried on a real PS5. The game
+  can also make it easier: **Settings**, **Gameplay**, **Simplified Mini Games**.
 - **Driving:** push forward for gas, and pull back to brake and then reverse. Left
   and right steer, and the steering eases back to straight when the mouse rests.
   Left-click lets go of the gas and holds the handbrake for a second, so it stops
   you in either direction. Click the wheel to look around while the gas stays on
   and the car goes straight. While the right-click wheel is open the car rolls
   without gas.
-- **Use △:** right-click and choose it for doors, registers and cash.
+- **Use △:** on foot, right-click and choose it for doors, registers and cash.
 - **Sprint:** while walking, roll the wheel down once. Do it again to drop back to
   a walk and save stamina. The picture shows whether sprint is on, but it cannot
   see when the game slows you down by itself.
@@ -149,6 +155,9 @@ Recommended for Grand Theft Auto VI. It adds these:
   cover. Click the wheel to stop. From then on a wheel click aims, until you
   choose **Fight**. A click while aiming draws and fires a gun even with empty
   hands.
+- **Focus:** right-click, choose **More**, then **Focus**. It presses both sticks in
+  at once, L3 and R3. **L1+R1** beside it presses those two together. Neither has
+  been tried on a real PS5.
 - **Weapons:** while standing still, roll the wheel down. The page
   keeps L1 down for you, so the weapon wheel stays open. Point at a weapon and
   left-click to take it and play on. Roll the wheel for more in the same slot,

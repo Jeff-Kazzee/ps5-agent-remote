@@ -871,6 +871,11 @@ test('A right-click opens a wheel of buttons, and the mouse never lets go', asyn
   assert.equal(await mode(), 'ON FOOT', 'a second right-click closes it');
   await choose('Use △');
   assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'TRIANGLE', action: 'tap'}], 'using something leaves the walk alone');
+  for (const [name, one, two] of [['Focus', 'L3', 'R3'], ['L1+R1', 'L1', 'R1']]) {
+    await choose('More', name);
+    await page.waitForTimeout(250);
+    assert.deepEqual(buttons(await sent(page)), [[one, 'press'], [two, 'press'], [one, 'release'], [two, 'release']], 'both are down together');
+  }
   await press('right');
   await click();
   assert.equal(await mode(), 'DRIVING', 'stealing a car is a right-click and a click');
@@ -880,7 +885,7 @@ test('A right-click opens a wheel of buttons, and the mouse never lets go', asyn
   await move(60, -70);
   await sent(page);
   await press('right');
-  assert.deepEqual(await labels(), ['Get out', 'Use △', 'Weapons', 'Radio', 'Pause', 'Free mouse', 'Look around', 'More']);
+  assert.deepEqual(await labels(), ['Get out', 'Hotwire', 'Weapons', 'Radio', 'Pause', 'Free mouse', 'Look around', 'More']);
   now = await sent(page);
   assert.equal(last(now, 'left').phase, 'end');
   assert.deepEqual(buttons(now), [['R2', 'release']], 'the car rolls straight on while choosing');
@@ -897,6 +902,35 @@ test('A right-click opens a wheel of buttons, and the mouse never lets go', asyn
   await page.waitForTimeout(200);
   await held(false);
   assert.match(await mode(), /Click the picture/, 'only a left-click takes the pointer');
+});
+
+test('Mouse play holds both sticks to hotwire a car', async t => {
+  const {page, move, start, click, press, mode, choose} = await playPage(t);
+  const at = (messages, stick) => { const m = last(messages, stick); return m && [m.phase, Math.round(m.x), Math.round(m.y)]; };
+  await start();
+  await choose('Get in');
+  await sent(page);
+  await choose('Hotwire');
+  assert.equal(await mode(), 'HOTWIRE');
+  let now = await sent(page);
+  assert.deepEqual([at(now, 'left'), at(now, 'right')], [['start', 1, 0], ['start', -1, 0]]);
+  await page.waitForTimeout(500);
+  assert.deepEqual(await sent(page), [], 'they stay there with the hand off the mouse');
+  await move(0, -30);
+  now = await sent(page);
+  assert.deepEqual([at(now, 'left'), at(now, 'right')], [['move', 0, -1], undefined]);
+  await press('middle');
+  await move(0, 30);
+  now = await sent(page);
+  assert.deepEqual([at(now, 'left'), at(now, 'right')], [undefined, ['move', 0, 1]]);
+  await click();
+  assert.equal(await mode(), 'DRIVING');
+  now = await sent(page);
+  assert.deepEqual([last(now, 'left').phase, last(now, 'right').phase], ['end', 'end']);
+  assert.deepEqual(buttons(now), [], 'the click that ends it does not brake');
+  await choose('Hotwire');
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
 });
 
 test('Esc, a takeover, a lost picture and Assist all stop Mouse play', async t => {
