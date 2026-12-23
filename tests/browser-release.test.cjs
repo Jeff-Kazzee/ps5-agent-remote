@@ -619,6 +619,7 @@ for (const side of ['left', 'right']) {
   test(side + ' layout keeps both sticks and every button beside the picture', async t => {
     const page = await remote(t);
     await page.setViewportSize({width: 1540, height: 788});  // Chrome on a 1920x1080 laptop at 125%.
+    await page.locator('#platformer').check();
     const names = await page.locator('#overlay [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
     await page.locator('[data-layout="' + side + '"]').click();
     const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
@@ -700,6 +701,7 @@ test('the page shows the picture with the same controller on it, and tucks the r
   await sent(page);
   // Hold Jump forward to walk and jump, and hold a button as well.
   await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
+  await page.evaluate(() => render({...lastState, app: 'Minecraft'}));
   await page.locator('#jump').click();
   assert.deepEqual((await sent(page)).map(m => [m.button || m.stick, m.action || m.phase]),
     [['R2', 'press'], ['left', 'start'], ['CROSS', 'press'], ['CROSS', 'release'], ['left', 'end']]);
@@ -755,6 +757,7 @@ test('nothing moves the player once the left stick is let go', async t => {
 
 test('Jump forward walks and jumps while it is pressed, and lets go of both', async t => {
   const {page} = await fullPage(t);
+  await page.evaluate(() => render({...lastState, app: 'Minecraft'}));
   const jump = page.locator('#jump');
   const steps = async () => (await sent(page)).map(m => m.type === 'release_all' ? m.type : `${m.button || m.stick} ${m.action || m.phase} ${m.y ?? ''}`.trim());
   await jump.hover();
@@ -798,6 +801,35 @@ test('full screen shows only the picture and a controller that works', async t =
   assert.equal((await sent(page)).at(-1).type, 'release_all');
   assert.deepEqual(await full(), [false, false]);
   assert.ok(await page.locator('#compact [data-stick="left"]').isVisible() && await page.locator('#view #holds #holdMode').isVisible());
+});
+
+test('platformer mode adds Jump forward, and is remembered for each game', async t => {
+  const page = await remote(t);
+  const jump = page.locator('#jump'), mode = page.locator('#platformer');
+  const play = app => page.evaluate(app => render({...lastState, app}), app);
+  assert.equal(await jump.isVisible(), false, 'the plain controller comes first');
+  await play('Grand Theft Auto VI');
+  assert.equal(await jump.isVisible(), false);
+  await play('Minecraft');
+  assert.ok(await jump.isVisible() && await mode.isChecked());
+  await play('');  // The PS5 did not answer for a moment.
+  assert.ok(await jump.isVisible());
+  await mode.uncheck();
+  assert.equal(await jump.isVisible(), false);
+  await play('ASTRO BOT');
+  await mode.check();
+  await page.reload();
+  await openAll(page);
+  for (const [app, on] of [['Minecraft', false], ['ASTRO BOT', true], ['Grand Theft Auto VI', false], ['constructor', false]]) {
+    await play(app);
+    assert.equal(await jump.isVisible(), on, app);
+  }
+  await play('ASTRO BOT');
+  await jump.hover();
+  await page.mouse.down();
+  await sent(page);
+  await play('Another game');  // Hiding it must not leave the player running.
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
 });
 
 test('in full screen, a click taps a button and a right-click holds it', async t => {
