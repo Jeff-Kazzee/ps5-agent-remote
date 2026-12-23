@@ -74,6 +74,11 @@ class PageTests(IsolatedAsyncioTestCase):
         with patch.object(server.store, "load", return_value=SAVED):
             self.assertEqual((await server.index(None)).status, 200)
 
+    async def test_no_website_can_embed_the_pages(self):
+        with patch.object(server.store, "load", return_value=SAVED):
+            for page in (await server.index(None), await server.setup_page(None)):
+                self.assertEqual(page.headers["Content-Security-Policy"], "frame-ancestors 'none'")
+
 
 class CodeTests(TestCase):
     CODE = "aB3" * 21 + "z"

@@ -261,3 +261,41 @@ test('a number sent while the page is still searching is not lost', async t => {
   searched({ ok: true, state });
   await heading(page, 'Your PS5 is linked');
 });
+
+test('a number sent during a search does not link when the search finds two PS5s', async t => {
+  let searched;
+  const search = new Promise(resolve => { searched = resolve; });
+  const state = { reachable: true, power: 'on', signed_in: 'player' };
+  const { page, posts } = await open(t, {
+    '/api/setup': { saved: false }, '/api/state': state, '/api/link': { ok: true },
+    '/api/setup/find': () => search,
+  });
+  await button(page, 'Remote Play is on').click();
+  await page.getByLabel('Number from the TV').fill('12345678');
+  await button(page, 'Link this PC').click();
+  await status(page, 'Linking');
+  searched({ ok: false, state, error: 'More than one', choices: [{ ip: '10.0.0.4', name: 'Den' }, { ip: '10.0.0.5', name: 'Bedroom' }] });
+  await status(page, 'First choose which PS5');
+  assert.deepEqual(posts.map(([url]) => url), ['/api/setup/find']);
+});
+
+test('a late answer does not take the player off the step they went back to', async t => {
+  let asked, answer;
+  const polled = new Promise(resolve => { asked = resolve; });
+  const late = new Promise(resolve => { answer = resolve; });
+  const answers = { '/api/state': LINKED, '/api/setup/find': { ok: true, state: LINKED } };
+  const { page } = await open(t, answers, 'http://remote.test/setup?settings');
+  await button(page, 'Link a PS5').click();
+  await button(page, 'Remote Play is on').click();
+  await status(page, 'Found PS5-1');
+  answers['/api/state'] = () => { asked(); return late; };
+  await polled;
+  await button(page, 'Back').click();
+  await heading(page, 'Turn on Remote Play on your PS5');
+  const answered = page.waitForResponse('**/api/state');
+  answer(LINKED);
+  await (await answered).finished();
+  await page.waitForTimeout(200);
+  assert.equal(page.url(), 'http://remote.test/setup?settings');
+  await heading(page, 'Turn on Remote Play on your PS5');
+});

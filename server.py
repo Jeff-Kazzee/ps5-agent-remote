@@ -682,15 +682,19 @@ async def body_of(req: web.Request) -> dict:
         return {}
 
 
+# No other website may show these pages inside its own, where a hidden one could start the picture.
+PAGE_HEADERS = {"Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'"}
+
+
 async def index(_req):
     if not store.load()["consoles"]:
         raise web.HTTPFound("/setup")
-    return web.FileResponse(ROOT / "web" / "index.html")
+    return web.FileResponse(ROOT / "web" / "index.html", headers=PAGE_HEADERS)
 
 
 # ---------- setup and start page ----------
 async def setup_page(_req):
-    return web.FileResponse(ROOT / "web" / "setup.html", headers={"Cache-Control": "no-cache"})
+    return web.FileResponse(ROOT / "web" / "setup.html", headers=PAGE_HEADERS)
 
 
 async def setup_info(_req):

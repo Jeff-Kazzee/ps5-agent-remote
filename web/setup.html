@@ -296,10 +296,17 @@ for (const key of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Clear", "0", "D
 }
 $("pinform").addEventListener("submit", (e) => {
   e.preventDefault();
-  if ($("choices").children.length) { say("First choose which PS5 to link."); return $("choices").firstChild.focus(); }
+  const unchosen = () => {
+    if (!$("choices").children.length) return false;
+    say("First choose which PS5 to link.");
+    $("choices").firstChild.focus();
+    return true;
+  };
+  if (unchosen()) return;
   const pin = $("pin").value.replace(/\D/g, "");
   if (pin.length !== 8) { say(`The number has 8 digits. You have ${pin.length}.`); return $("pin").focus(); }
   act("Linking…", async () => {
+    if (unchosen()) return;  // A search was still running, and it found more than one PS5.
     const r = await api("/api/link", { pin });
     if (!r.ok) return say(r.error);
     $("pin").value = "";
@@ -334,8 +341,8 @@ $("quit").addEventListener("click", () => act("Turning off…", async () => {
 let polls = 0;
 async function poll() {
   if (["rest", "missing", "other", "pin"].includes(view) && !busy) {
-    const s = await api("/api/state");
-    if (busy) return;  // A click came in meanwhile, and its answer is newer.
+    const from = view, s = await api("/api/state");
+    if (busy || view !== from) return;  // The player did something meanwhile, and that is newer.
     if (s.lost) say(STOPPED);
     else if (s.ok !== false) {
       if ($("status").textContent === STOPPED) say("");
