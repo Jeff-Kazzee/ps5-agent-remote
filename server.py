@@ -664,6 +664,12 @@ async def index(_req):
     return web.FileResponse(ROOT / "web" / "index.html")
 
 
+async def setups_script(_req):
+    # no-cache: after an update, an old copy must not run with a new page.
+    return web.FileResponse(ROOT / "web" / "setups.js",
+                            headers={"Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache"})
+
+
 async def assist_step(req):
     result = await remote.assist.handle(await body_of(req))
     return web.json_response(result, headers={"Cache-Control": "no-store"})
@@ -993,6 +999,7 @@ def main() -> None:
     app = web.Application(middlewares=[web.middleware(local_browser_only)])
     app.add_routes([
         web.get("/", index),
+        web.get("/setups.js", setups_script),
         web.get("/api/state", state),
         web.get("/api/activity", activity),
         web.get("/api/debug", debug),

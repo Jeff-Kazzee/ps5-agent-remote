@@ -21,6 +21,11 @@ PS5 Agent Remote runs a small server on your Windows PC. It connects to your PS5
 over Sony's Remote Play protocol on your home network. The server listens on
 127.0.0.1 only.
 
+You can also play in the browser by hand, with one mouse or a few keys. Make your
+own controls: put several presses on one click, turn any hold into on and off,
+and share your setup as a file. See
+[Make your own controls](docs/04-using-the-remote.md#make-your-own-controls).
+
 ## Example
 
 These prompts come from the [agent guide](docs/03-agents.md):

@@ -113,7 +113,8 @@ not been tried on a PS5.
 
 The list beside **Mouse play** starts at **Any game**. A game setup adds
 controls and speeds made for one game, and nothing from it shows until you
-choose it. Each setup keeps its own slider positions.
+choose it. Each setup keeps its own slider positions. You can also
+[make your own](#make-your-own-controls), for any game.
 
 #### GTA 6
 
@@ -169,6 +170,69 @@ Suggested settings in the game, from
 
 For a long drive, set a point on the map and use the game's Auto Drive.
 
+## Make your own controls
+
+Everyone's hands and games are different, so please change anything that doesn't
+work for you. Choose a setup in the list under the picture, then **Make it
+yours** and **Make my own copy**. The setups that come with the app never change.
+
+Every change is saved at once in this browser. **Undo** takes back the last one.
+Everything is a list, a button or a text box, so it works with one mouse
+and no dragging, or with only a keyboard.
+
+### My buttons
+
+One button can do the work of two hands. Choose **Add a button**, then choose up
+to six things for it to press: any button, or a push on either stick. They
+go down in the order you list them. Your buttons appear under the picture.
+
+| How it works | What happens |
+|---|---|
+| Press once | Presses everything together, then lets go |
+| Hold while I hold | Stays down for as long as you hold it |
+| Click on, click off | Stays on until you click again. Nothing to hold |
+| Hold for a time | Holds for up to five seconds, then lets go by itself |
+| Press one after another | Plays a short series, one press at a time |
+
+For example, L1, then right stick up, on **Hold for 0.5 seconds** picks the
+top item in many weapon wheels with one click. The line called **Held** shows
+everything that is still on.
+
+### Mouse and Keys
+
+**Mouse** sets what a click and a roll of the wheel do in Mouse play, separately for
+looking, walking, aiming, fists and driving. Aiming, fists and driving
+appear when you choose a button for **Aim holds** or **Gas, for driving**.
+
+**Keys** puts any PS5 button, stick direction or button of yours on a key.
+Switches and foot pedals that act as a keyboard work too, including F13 to F24.
+A key that is already used shows what uses it. Set that one to **No key** first.
+
+**Esc**, **Release all** and right-click in Mouse play always work and can't be
+changed.
+
+### Save and share
+
+**Save to a file** makes a small file to keep or give to someone. They choose
+**Make it yours**, then **Open a file**. It is added to their list and
+replaces nothing, and they can change all of it.
+
+The file holds only settings and the words you typed. It has no PS5 name, account
+or sign-in, and **See everything in the file** shows all of it. A setup can't run
+code or open links. The app checks every value and refuses a file that doesn't fit.
+
+Some online games don't allow buttons that play a move by themselves. The app says
+when a setup has one, so check the game's rules.
+
+### What one input can't do
+
+Moving one way while aiming exactly another way, at speed, needs two controls at
+the same moment. One mouse alone can't do both well. Let the app or the
+game's own aim help handle one of them, or add a second input, such as a key or a
+pedal.
+
+These controls were tested in a browser, not yet on a real PS5.
+
 ## Assist Mode
 
 On **Games**, start one tile to the left of an installed Terraria tile.
@@ -190,7 +254,8 @@ validation.
 
 Press Tab to move between controls. Enter or Space activates the focused
 button. In a favorites list, use the arrow keys to change the selection.
-Click the page background to use the PS5 shortcuts below.
+Click the page background to use the PS5 shortcuts below. To change them, see
+[Make your own controls](#make-your-own-controls).
 
 | Key | Button |
 |---|---|

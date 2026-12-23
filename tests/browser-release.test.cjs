@@ -16,6 +16,8 @@ async function remote(t) {
   t.after(() => assert.deepEqual(errors, []));
   await page.route('**/*', route => route.request().url() === 'http://remote.test/'
     ? route.fulfill({ path: path.join(__dirname, '../web/index.html'), contentType: 'text/html' })
+    : route.request().url() === 'http://remote.test/setups.js'
+    ? route.fulfill({ path: path.join(__dirname, '../web/setups.js'), contentType: 'text/javascript' })
     : route.abort());
   await page.addInitScript(() => {
     window.commands = [];
