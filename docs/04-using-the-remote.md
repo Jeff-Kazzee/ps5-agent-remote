@@ -80,7 +80,9 @@ picture, and it runs without the agent.
 - **Remove:** click **Remove…**, then the shortcut. Click **Remove…** again
   when you are done.
 
-Only the shortcuts for the game that is running are shown. A shortcut
+Only the shortcuts for the game that is running are shown. Some PS5s don't
+report which game that is. There, every shortcut shows all the time, so put the
+game in its name, such as "GTA rifle". A shortcut
 cannot see the screen, so use it where it was made to be used. They are saved
 on this PC in `.ps5-remote\shortcuts.json` in your user folder.
 
@@ -180,7 +182,7 @@ variables before `start.cmd`.
 | `REMOTE_PORT` | `8765` | Port for the page and API |
 | `PS5_RESOLUTION` | `720p` | `360p`, `540p`, `720p` or `1080p` |
 | `PS5_FPS` | `60` | `30` or `60` |
-| `PS5_HELPER_MODEL` | `sonnet` | Claude model Pip thinks with, such as `haiku` or `opus` |
+| `PS5_HELPER_MODEL` | `opus` | Claude model Pip thinks with, such as `haiku` or `sonnet` |
 | `IDLE_DISCONNECT_S` | `900` | Close Remote Play after this many idle seconds |
 | `PS5_CHIAKI_LOG_MASK` | `7` | Native log detail. `31` logs everything |
 | `PS5_REMOTE_URL` | `http://127.0.0.1:8765` | Where the MCP server finds the remote |

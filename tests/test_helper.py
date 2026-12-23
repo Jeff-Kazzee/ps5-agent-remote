@@ -243,7 +243,7 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((after("--tools"), after("--setting-sources")), ("", ""))
         self.assertEqual((after("--allowedTools"), after("--permission-mode")), ("mcp__ps5__*", "dontAsk"))
         self.assertIn("--strict-mcp-config", command)
-        self.assertEqual(after("--model"), "sonnet")  # Empty means the default.
+        self.assertEqual(after("--model"), "opus")  # Empty means the default.
         self.assertIn("ps5_assist", after("--disallowedTools"))
 
 

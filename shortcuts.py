@@ -12,6 +12,7 @@ import math
 from store import HOME
 
 FILE = HOME / "shortcuts.json"
+ANY_GAME = ("any", "Any game, because this PS5 does not say which one is running")
 MAX_PER_GAME = 12
 MAX_NAME = 24
 MAX_STEP_MS = 10000

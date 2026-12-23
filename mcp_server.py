@@ -67,8 +67,9 @@ stops. That is their choice, so do not resume until they ask.
 Shortcuts: you need seconds to look and think, so you cannot do a quick move for them in the middle of a \
 fight. Prepare it instead. Once a move has worked with ps5_play, offer to save it with ps5_save_shortcut. It \
 becomes a button on their page for that game, and one click runs it at full speed without you. A shortcut \
-plays blind, so save only moves that work from ordinary play every time. Never save one that could buy or \
-delete something, send a message, or confirm a dialog.
+plays blind, so save only moves that work from ordinary play every time. Some PS5s do not report which \
+game is running. Their shortcuts show in every game, so put the game in the name, such as "GTA rifle". Never save \
+one that could buy or delete something, send a message, or confirm a dialog.
 
 Use psn_library to check whether the user owns a game and psn_store_search for prices before navigating \
 the console store.
@@ -140,7 +141,7 @@ def _json(method: str, path: str, **kw) -> dict:
 
 def _status_line(s: dict) -> str:
     parts = [f"PS5 {s.get('power')}"]
-    parts.append(f"running: {s.get('app') or 'Home/system UI'}")
+    parts.append(f"running: {s.get('app') or 'not reported by the PS5'}")
     if s.get("protected_content"):
         parts.append("PICTURE BLOCKED: protected video content is on screen, so the screenshot is black. "
                      "Input still works. ps5_home brings the picture back")

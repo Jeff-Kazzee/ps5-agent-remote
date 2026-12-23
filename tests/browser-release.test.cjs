@@ -804,6 +804,14 @@ test('a question from Pip can be answered with one click, and by voice after a s
   assert.equal(await page.evaluate(() => mics.length), 2);
 });
 
+test('Pip opens at the newest message', async t => {
+  const page = await remote(t);
+  await showPip(page, 1, 'idle', Array.from({ length: 25 }, (_, i) => ({ who: 'pip', text: 'Message ' + i })));
+  await page.getByRole('button', { name: 'Call Pip' }).click();
+  assert.ok(await page.locator('#bubbles').evaluate(el =>
+    el.scrollHeight > el.clientHeight && el.scrollTop + el.clientHeight >= el.scrollHeight - 1));
+});
+
 test('asking Pip lets go first, sends no controller keys, and Stop or Escape stops it', async t => {
   const page = await remote(t);
   await showPip(page, 1, 'idle');

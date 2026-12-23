@@ -70,6 +70,17 @@ class ShortcutTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await server.action(Request("home", headers=key)))["ok"])
         self.assertFalse((await self.told(sock))["ok"])
 
+    async def test_a_ps5_that_never_names_the_game_keeps_one_list(self):
+        self.remote.status = {"status_code": 200}
+        await self.save()
+        self.assertEqual(self.remote.snapshot()["shortcuts"], ["Rifle"])
+        self.remote.status = {"status_code": 620}  # Rest mode.
+        self.assertEqual(self.remote.snapshot()["shortcuts"], [])
+        self.play("GAME1", "Terraria")
+        self.assertEqual(self.remote.snapshot()["shortcuts"], [])
+        self.remote.status = {"status_code": 200}  # This one does name games, so it is at Home.
+        self.assertEqual(self.remote.snapshot()["title_id"], "")
+
     async def test_a_few_lost_status_replies_keep_the_shortcuts(self):
         await self.save()
         with patch.object(server.ddp, "status", create=True, side_effect=[dict(self.remote.status)] + [None] * 4):

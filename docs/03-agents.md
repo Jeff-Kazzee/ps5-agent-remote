@@ -165,7 +165,7 @@ game. See [Using the remote](04-using-the-remote.md#shortcuts).
 The agent is told never to save a move that could buy or delete something, send
 a message or confirm a dialog. The server cannot check that, because it does not
 know what a button does in each game. It does check that the same game is
-running. Each game can have 12 shortcuts of up to 30 seconds.
+running, where the PS5 reports that. Each game can have 12 shortcuts of up to 30 seconds.
 
 ## Several agents at once
 

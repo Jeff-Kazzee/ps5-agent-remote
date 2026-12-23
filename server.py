@@ -24,7 +24,7 @@ import store
 from helper import CLIENT as HELPER, Helper
 from ps5native import NativeSession, register
 from psn import PSN, PSNError
-from shortcuts import VALID_BUTTONS, Shortcuts, check_steps
+from shortcuts import ANY_GAME, Shortcuts, VALID_BUTTONS, check_steps
 
 ROOT = Path(__file__).parent
 
@@ -123,6 +123,7 @@ class Remote:
         self.status: dict = {}
         self.last_status: dict = {}
         self.missed = 0
+        self.names_games = False
         self.lock = asyncio.Lock()
         self.last_input = 0.0
         self.retry_after = 0.0
@@ -180,7 +181,11 @@ class Remote:
     def game(self) -> tuple[str, str]:
         """Title id and name. A lost status reply says nothing about the game, so the last one counts for a few."""
         status = self.status or (self.last_status if self.missed <= 3 else {})
-        return status.get("running-app-titleid") or "", status.get("running-app-name") or ""
+        title_id = status.get("running-app-titleid") or ""
+        self.names_games = self.names_games or bool(title_id)
+        if not self.names_games and status.get("status_code") == 200:
+            return ANY_GAME  # Some PS5s never report what is running. Their shortcuts share one list.
+        return title_id, status.get("running-app-name") or ""
 
     def title_id(self) -> str:
         return self.game()[0]

@@ -49,8 +49,8 @@ answer. Go on only after a clear yes to that question. With anything else, leave
 their answer was unclear.
 
 Some apps, such as YouTube, hide their picture from you while the player still sees it on the TV. The tools then say \
-that the picture is blocked. Input still works, and you can still tell which app is running, whether the PS5 \
-keyboard is open and what is typed in it. Say that you cannot see it, and never claim that something there worked. Make \
+that the picture is blocked. Input still works, and you can still tell whether the PS5 keyboard is open and \
+what is typed in it. Say that you cannot see it, and never claim that something there worked. Make \
 one small move at a time and ask them what they see, such as which item is highlighted. Take directions such as \
 "second one down" or "go back" from them.
 
@@ -174,7 +174,7 @@ class Helper:
                 "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
                 "--permission-mode", "dontAsk", "--allowedTools", "mcp__ps5__*",
                 "--disallowedTools", BLOCKED,
-                "--model", os.environ.get("PS5_HELPER_MODEL") or "sonnet", "--effort", "low",
+                "--model", os.environ.get("PS5_HELPER_MODEL") or "opus", "--effort", "low",
                 "--system-prompt-file", str(folder / "prompt.txt")]
 
     async def start(self) -> bool:

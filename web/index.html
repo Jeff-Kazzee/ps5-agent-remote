@@ -936,7 +936,7 @@ function render(s) {
   renderShortcuts(s.shortcuts, s.title_id);
   if (s.helper) renderHelper(s.helper);
   $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
-  $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
+  $("sub").textContent = [s.name, s.title_id !== "any" && s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");
   p.textContent = s.power === "on" ? "PS5 on" : s.power === "standby" ? "PS5 resting" : "PS5 offline";
   p.className = "pill " + (s.power === "on" ? "ok" : s.power === "standby" ? "warn" : "bad");
@@ -1200,6 +1200,7 @@ function renderHelper(view) {
 function showHelper(open) {
   $("helper").hidden = !open;
   $("helperCall").setAttribute("aria-expanded", String(open));
+  $("bubbles").scrollTop = $("bubbles").scrollHeight;  // A hidden chat cannot scroll, so it is still at the top.
   if (open) (helperPhase === "off" ? $("helperOn") : $("helperText")).focus();
   else {
     speech?.cancel();
