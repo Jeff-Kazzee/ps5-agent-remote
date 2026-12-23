@@ -25,6 +25,10 @@ START_TIMEOUT_S = 60  # The first start on a slow PC can take a while.
 _local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+class OldVersion(Exception):
+    """A version from before guided setup is running. It cannot be asked to stop."""
+
+
 def _get(path: str, post: bool = False) -> dict:
     try:
         with _local.open(URL + path, data=b"" if post else None, timeout=3) as reply:
@@ -43,8 +47,9 @@ def running_page() -> str | None:
         # Another copy, such as the one before an update. Only one can use the PS5, so this one replaces it.
         _get("/api/setup/quit", post=True)
         return None
-    # A version from before guided setup cannot be asked to stop.
-    return "/" if "reachable" in _get("/api/state") else None
+    if "reachable" in _get("/api/state"):
+        raise OldVersion
+    return None
 
 
 def start_server() -> subprocess.Popen:
@@ -89,6 +94,10 @@ def tell(text: str) -> None:
 def main() -> int:
     try:
         page = ensure_running()
+    except OldVersion:
+        tell("An older PS5 Remote is still running.\n\n"
+             "Close its window, or restart the PC. Then open PS5 Remote again.")
+        return 1
     except OSError as err:
         page = None
         try:

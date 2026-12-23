@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import requests
 from psnawp_api import PSNAWP
 from psnawp_api.models.search.games_search_datatypes import SearchDomain
 
@@ -53,14 +54,20 @@ class PSN:
         if not found:
             return {"ok": False, "error": "That does not hold the 64-character code. Copy everything on the code page and try again."}
         npsso = found[0]
+        before = os.environ.get("PSN_NPSSO"), self._client
         os.environ["PSN_NPSSO"] = npsso
         self._client = None
         try:
             me = self.client().me()
             name = me.online_id
         except Exception as err:  # noqa: BLE001
-            os.environ.pop("PSN_NPSSO", None)
-            self._client = None
+            # The sign-in from before still works, so keep it.
+            os.environ.pop("PSN_NPSSO")
+            if before[0]:
+                os.environ["PSN_NPSSO"] = before[0]
+            self._client = before[1]
+            if isinstance(err.__cause__ or err, (requests.ConnectionError, requests.Timeout)):
+                return {"ok": False, "error": "This PC could not reach Sony. Check the internet connection and try again."}
             return {"ok": False, "error": f"Sony rejected the token: {err}"}
         lines = []
         if ENV_LOCAL.exists():

@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aiohttp import web
 
@@ -66,6 +66,20 @@ class FindTests(IsolatedAsyncioTestCase):
             self.assertEqual(remote.host, "10.0.0.2")
 
 
+class LinkTests(IsolatedAsyncioTestCase):
+    async def test_a_lost_network_is_explained_at_every_step(self):
+        for step in ("status", "register"):
+            remote = server.Remote("10.0.0.2")
+            with patch.object(server.store, "load", return_value=SAVED), \
+                    patch.object(server.store, "account_id_bytes", return_value=b"12345678"), \
+                    patch.object(server.ddp, "status", return_value=MINE) as status, \
+                    patch.object(server, "register") as register:
+                (status if step == "status" else register).side_effect = ConnectionResetError("reset")
+                result = await remote.link("12345678")
+            self.assertFalse(result["ok"])
+            self.assertIn("could not reach the PS5", result["error"])
+
+
 class PageTests(IsolatedAsyncioTestCase):
     async def test_remote_page_leads_to_setup_until_a_ps5_is_linked(self):
         with patch.object(server.store, "load", return_value=EMPTY), self.assertRaises(web.HTTPFound) as moved:
@@ -91,6 +105,19 @@ class CodeTests(TestCase):
                     patch.object(psn.PSN, "client", return_value=me):
                 self.assertTrue(psn.PSN().set_npsso(text)["ok"])
                 self.assertEqual(psn.ENV_LOCAL.read_text(), f"PSN_NPSSO={self.CODE}\n")
+
+    def test_a_failed_sign_in_keeps_the_one_from_before(self):
+        for cause, words in ((psn.requests.ConnectionError("no route"), "could not reach Sony"), (ValueError("bad"), "Sony rejected")):
+            for wrapped in (True, False):  # Making the client wraps the error, and using it does not.
+                account, working = psn.PSN(), object()
+                account._client = working
+                made = {"side_effect": cause} if wrapped else {
+                    "return_value": SimpleNamespace(me=Mock(side_effect=cause))}
+                with patch.dict(os.environ, PSN_NPSSO="old"), patch.object(psn, "PSNAWP", **made):
+                    result = account.set_npsso(self.CODE)
+                    self.assertEqual((result["ok"], os.environ["PSN_NPSSO"]), (False, "old"))
+                self.assertIn(words, result["error"])
+                self.assertIs(account._client, working)
 
     def test_anything_else_is_refused_before_it_reaches_sony(self):
         with patch.object(psn.PSN, "client") as client:
@@ -155,6 +182,15 @@ class LaunchTests(TestCase):
         with patch.object(launch, "_get", side_effect=reply):
             self.assertIsNone(launch.running_page())
         self.assertEqual(calls[-1], ("/api/setup/quit", True))
+
+    def test_a_version_from_before_guided_setup_is_named_not_opened(self):
+        with patch.object(launch, "_get", side_effect=lambda path, post=False: {"reachable": True} if path == "/api/state" else {}), \
+                patch.object(launch, "tell") as tell, patch.object(launch, "start_server") as start, \
+                patch.object(launch.webbrowser, "open") as opened:
+            self.assertEqual(launch.main(), 1)
+        self.assertIn("older PS5 Remote", tell.call_args[0][0])
+        start.assert_not_called()
+        opened.assert_not_called()
 
     def test_another_program_on_the_port_is_not_the_remote(self):
         with patch.object(launch._local, "open", side_effect=launch.http.client.BadStatusLine("SSH-2.0")):

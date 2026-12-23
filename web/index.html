@@ -160,7 +160,7 @@
   #holdPanel button { min-height: 48px; padding: 6px; }
   #holdPanel button[aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
-  #held { overflow-wrap: anywhere; }
+  #held { overflow-wrap: anywhere; max-height: 5em; overflow: auto; }  /* A long list never pushes Release all away. */
   #holdBar { display: none; }
   main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar,
   :where(html.onpicture) #holdBar.active {
@@ -232,7 +232,8 @@
   html.full[data-place~="bottom"] #fullBar { top: 12px; }
   html.full[data-place~="right"] #fullBar, html.full[data-place~="left"] #tools { right: 12px; }
   html.full[data-place~="left"] #fullBar, html.full[data-place~="right"] #tools { left: 12px; }
-  html.full #assistBox { position: fixed; z-index: 8; top: 12px; left: 50%; transform: translateX(-50%); width: min(480px, calc(100vw - 24px)); margin: 0; background: var(--panel); }
+  html.full #assistBox:has(.stop) { z-index: 8; }  /* Before it runs, Release all stays above it. */
+  html.full #assistBox { position: fixed; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); width: min(480px, calc(100vw - 24px)); margin: 0; background: var(--panel); }
   #fullBar button { min-height: 48px; padding: 8px 14px; background: #10172bd9; border-color: #ffffff73; }
   html.full #tools:not(.open) { display: none; }
   html.full #tools { z-index: 6; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 96px); overflow: auto; padding: 4px 14px 14px;
@@ -248,6 +249,10 @@
   }
   html[data-place~="right"]:not(.full) #look { left: 12px; }
   html[data-place~="left"]:not(.full) #look { right: 12px; }
+  /* Beside the big buttons, Settings covers only the picture, not Live view below it. */
+  @media (min-width: 981px) {
+    html:not(.full):has([data-side]) .open #look { max-height: calc(max(480px, (100vh - 380px) * 16 / 9) * 9 / 16 - 12px); }
+  }
   /* What is held stays beside the open Settings, so neither covers the other. */
   @media (min-width: 761px) {
     html.onpicture:not(.full):has(#tools.open) #holdBar { max-width: calc(100% - 476px); }
@@ -597,6 +602,8 @@ $("assistControl").addEventListener("click", e => {
   releaseLocalInputs();
   send({type: "assist_start", request_id: assistView.request_id});
 });
+// The start page asks for the picture. It starts once, with the first key that lets this page connect.
+let startLive = location.hash === "#live";
 function connectWs() {
   inputSeq = 0;
   manualKey = null;
@@ -606,7 +613,11 @@ function connectWs() {
   socket.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (socket !== ws) return;
-    if (msg.type === "manual") manualKey = msg.key;
+    if (msg.type === "manual") {
+      manualKey = msg.key;
+      if (startLive && !$("live").checked) $("live").click();
+      startLive = false;
+    }
     if (msg.type === "assist") renderAssist(msg.view);
     // An old reset must not swallow the keyup for a newer press.
     if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
@@ -1339,8 +1350,6 @@ $("live").addEventListener("change", async () => {
 });
 window.addEventListener("pagehide", () => stopLive("Live view is off."));
 tick(); setInterval(tick, 2000);
-// The start page asks for the picture. The socket's first message brings the key that lets this page connect.
-if (location.hash === "#live") ws.addEventListener("message", () => { if (!$("live").checked) $("live").click(); }, { once: true });
 
 async function sendText() {
   const text = $("typetext").value; if (!text) return;

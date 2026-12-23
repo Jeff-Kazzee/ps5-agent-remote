@@ -47,7 +47,8 @@ made the files. You may see:
 Choose **Turn off PS5 Remote** in **PS5 Remote settings**. Download the new ZIP
 and extract it over the same folder, then open **Set up PS5 Remote** again. Your sign-in and PS5 link are kept.
 
-From version 0.2, close the old PS5 Agent Remote window first. If you made a
+From version 0.2, close the old PS5 Agent Remote window first. The new version
+reminds you if you forget. If you made a
 `.env.local` file in the old folder, copy it into the new folder before you open
 **Set up PS5 Remote**.
 

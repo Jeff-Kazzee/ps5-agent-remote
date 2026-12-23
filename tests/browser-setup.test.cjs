@@ -236,6 +236,37 @@ test('the remote page turns Live view on when the start page asks for it', async
   }
 });
 
+test('Live view still starts by itself when the first connection drops, and only once', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('**/*', route => route.request().url() === 'http://remote.test/'
+    ? route.fulfill({ path: path.join(__dirname, '../web/index.html'), contentType: 'text/html' }) : route.abort());
+  await page.addInitScript(() => {
+    window.sockets = [];
+    window.WebSocket = class {
+      readyState = 1;
+      constructor(url) { if (url.endsWith('/ws')) sockets.push(this); }
+      send() {}
+      close() {}
+    };
+    window.fetch = async url => url.startsWith('/api/screen') ? new Promise(() => {})
+      : Response.json(url === '/api/activity' ? [] : { ok: true, reachable: true, linked: true, power: 'on' });
+  });
+  const key = () => page.evaluate(() => sockets.at(-1).onmessage({ data: '{"type":"manual","key":"k1"}' }));
+  const drop = async () => {
+    const before = await page.evaluate(() => { sockets.at(-1).readyState = 3; sockets.at(-1).onclose(); return sockets.length; });
+    await page.waitForFunction(n => sockets.length > n, before);
+  };
+  await page.goto('http://remote.test/#live');
+  await drop();
+  assert.equal(await page.locator('#live').isChecked(), false);
+  await key();
+  assert.equal(await page.locator('#live').isChecked(), true);
+  await drop();
+  await key();
+  assert.equal(await page.locator('#live').isChecked(), false, 'later it is the player who turns it on');
+});
+
 test('signing in again on a linked PC does not ask to link it again', async t => {
   const { page } = await open(t, { '/api/state': LINKED, '/api/sign-in': { ok: true, user: 'player2' } }, 'http://remote.test/setup?settings');
   await button(page, 'Sign in to PlayStation again').click();

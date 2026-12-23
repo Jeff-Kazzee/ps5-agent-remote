@@ -656,12 +656,15 @@ class Remote:
         account_id = store.account_id_bytes(data)
         if not account_id:
             return {"ok": False, "error": "Sign in first (step 1)."}
-        await self.refresh_status()
-        if self.status.get("status_code") != 200:
-            return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
         try:
+            await self.refresh_status()
+            if self.status.get("status_code") != 200:
+                return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
             res = await asyncio.to_thread(register, self.host, account_id, pin)
-        except (ValueError, RuntimeError, OSError) as err:
+        except OSError as err:
+            return {"ok": False, "error": "This PC could not reach the PS5. Check that both are on the same network, "
+                                          f"then try again. ({err})"}
+        except (ValueError, RuntimeError) as err:
             return {"ok": False, "error": str(err)}
         mac = res["mac"] if res["mac"] != "000000000000" else self.mac()
         store.add_console(mac, res["nickname"], self.host, res["regist_key"], res["rp_key"])

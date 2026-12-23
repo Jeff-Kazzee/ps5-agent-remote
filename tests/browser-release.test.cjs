@@ -865,6 +865,43 @@ test('open Settings never covers Release all or Stop and take over, by mouse or 
   }
 });
 
+test('in small or zoomed windows, Release all and Live view stay clear', async t => {
+  const page = await videoPage(t);
+  const clear = selector => page.locator(selector).evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return [.05, .5, .95].every(x => [.1, .5, .9].every(y => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+  });
+  const holdMany = () => page.evaluate(() => {
+    for (const name of ['L1', 'L2', 'R1', 'R2', 'UP', 'TRIANGLE', 'CIRCLE', 'SQUARE', 'CROSS']) toggleHold(name);
+    showHolds();
+  });
+  await page.setViewportSize({width: 911, height: 512});
+  await page.evaluate(() => { scrollTo(0, 0); showTools(true); });
+  await holdMany();
+  assert.ok(await clear('#releaseHolds'), 'with many holds beside open Settings');
+  await page.locator('#releaseHolds').click();
+
+  await page.setViewportSize({width: 1093, height: 614});
+  for (const layout of ['left', 'right']) {
+    await page.evaluate(() => { scrollTo(0, 0); showTools(true); });
+    await page.locator(`[data-layout="${layout}"]`).click();
+    assert.ok(await clear('#live') && await clear('#pageTools') && await clear('#full'), `${layout}: the row under the picture`);
+    await page.locator('#feedbackOpen').scrollIntoViewIfNeeded();
+    assert.ok(await clear('#feedbackOpen'), `${layout}: the end of Settings`);
+  }
+  await page.locator('[data-layout="standard"]').click();
+
+  await page.evaluate(() => setFull(true));
+  await requestAssist(page, 'waiting');
+  for (const place of ['bottom right', 'bottom left', 'top right', 'top left']) {
+    await page.evaluate(place => { $('lookPlace').value = place; $('lookPlace').dispatchEvent(new Event('change', {bubbles: true})); }, place);
+    await holdMany();
+    assert.ok(await clear('#releaseHolds'), `full screen, ${place}, with a waiting request`);
+    await page.locator('#releaseHolds').click();
+    assert.ok(await clear('#assistControl') && await clear('#cancelRequest'), `${place}: the request, once nothing is held`);
+  }
+});
+
 test('Jump forward walks and jumps while it is pressed, and lets go of both', async t => {
   const {page} = await fullPage(t);
   await page.evaluate(() => $('platformer').click());

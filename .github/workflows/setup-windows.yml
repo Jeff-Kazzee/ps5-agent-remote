@@ -18,7 +18,7 @@ jobs:
       run:
         shell: powershell  # Windows PowerShell 5.1, the one every PC has.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Put the app in a folder with spaces and letters this PC's code page lacks
         run: |
