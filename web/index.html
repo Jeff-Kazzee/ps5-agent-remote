@@ -288,8 +288,10 @@
   #overlay .middle { display: grid; gap: calc(var(--u) * .4); width: calc(var(--u) * 5.4); }
   #overlay .sticks { gap: calc(var(--u) * 1); }
   #overlay .sticks > div { display: flex; align-items: end; gap: calc(var(--u) * .3); }
-  #overlay .sticks > div:last-child { flex-direction: row-reverse; }
+  #overlay .sticks > div:nth-child(2) { flex-direction: row-reverse; }
   #overlay .cap { font-size: 0; }
+  #overlay .sticks { position: relative; }
+  #overlay #jump { position: absolute; left: 50%; translate: -50%; top: 0; width: calc(var(--u) * 6.4); line-height: 1.1; }
   #overlay .cap button { min-width: calc(var(--u) * 2.8); }
   #overlay .stick { width: calc(var(--u) * 6.5); height: calc(var(--u) * 6.5); }
   #overlay .knob { width: 36%; height: 36%; left: 32%; top: 32%; background: var(--ink); border: 1px solid var(--halo); }
@@ -376,6 +378,7 @@
           <div class="sticks" id="sticks">
             <div><div class="stick" data-stick="left"><div class="knob"></div></div><div class="cap">L stick · <button class="small" data-b="L3" style="padding:2px 8px">L3</button></div></div>
             <div><div class="stick" data-stick="right"><div class="knob"></div></div><div class="cap">R stick · <button class="small" data-b="R3" style="padding:2px 8px">R3</button></div></div>
+            <button id="jump" title="Pushes the left stick up and presses ✕">Jump forward</button>
           </div>
         </div>
       </div>
@@ -422,7 +425,7 @@
           <label><input type="checkbox" data-show="sticks"> Sticks</label>
           <label><input type="checkbox" data-show="middle"> Middle buttons</label>
         </div>
-        <span id="lookHelp">The left stick stays where you push it, so you keep walking. Click it to stop. To hold a button, right-click it. Right-click it again to let go. Esc lets go of everything.</span>
+        <span id="lookHelp">Jump forward walks and jumps for as long as you press it. To hold a button, right-click it. Right-click it again to let go. Esc lets go of everything.</span>
         <div class="inline">
           <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
           <button class="small" id="typebtn">Send</button>
@@ -666,7 +669,7 @@ function clearLocalInputs() {
   showHolds();
   activePointers.clear();
   pressedKeys.clear();
-  document.querySelectorAll("[data-b]:is(.down, .lit)").forEach(el => el.classList.remove("down", "lit"));
+  document.querySelectorAll(":is([data-b], #jump):is(.down, .lit)").forEach(el => el.classList.remove("down", "lit"));
   document.querySelectorAll(".stick .knob").forEach(knob => knob.style.transform = "");
 }
 // Also call before a layout change removes or hides any active control.
@@ -769,13 +772,12 @@ const isFull = () => document.documentElement.classList.contains("full");
 const onPicture = () => document.documentElement.classList.contains("onpicture");
 // Show on the see-through controller everything that goes to the PS5, also from keys.
 function lightUp(o) {
-  if (!onPicture()) return;
-  if (o.type === "button") for (const el of document.querySelectorAll(`#overlay [data-b="${o.button}"]`)) {
+  if (o.type === "button" && onPicture()) for (const el of document.querySelectorAll(`#overlay [data-b="${o.button}"]`)) {
     el.classList.toggle("lit", o.action !== "release");
     if (o.action === "tap") setTimeout(() => el.classList.remove("lit"), 200);
   }
   if (o.type === "stick") {
-    document.querySelector(`#overlay [data-stick="${o.stick}"] .knob`).style.transform = o.phase === "end" ? "" : knobAt(o.x, o.y);
+    document.querySelector(`[data-stick="${o.stick}"] .knob`).style.transform = o.phase === "end" ? "" : knobAt(o.x, o.y);
   }
 }
 // A knob moves in shares of its own size, so it fits a stick of any size.
@@ -798,11 +800,12 @@ function placeControls() {
   $("standardHome").hidden = Boolean(side) && !isFull();
   if (on) {
     $("overlaySticks").append($("sticks"));
+    $("sticks").append($("jump"));
     $("overlay").append($("holdPanel"));
     $("lookHelp").before($("holdToggle"));
     $("stage").append($("holdBar"));
   } else {
-    $("more").before($("sticks"));
+    $("more").before($("sticks"), $("jump"));
     $("holds").append($("holdToggle"), $("holdPanel"));
     $("main").prepend($("holdBar"));
   }
@@ -974,22 +977,16 @@ applyLook();
 placeControls();
 restoreLayout();
 
-// Virtual sticks. On the picture the left one stays where the player lets go, so the mouse is free
-// to look and jump while they walk. A click on it stops.
+// Virtual sticks. Both spring back when let go, like real ones.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
   const knob = pad.querySelector(".knob"); const which = pad.dataset.stick;
   let last, later, x, y;
-  let stopping = null;  // Where a press began on a stick that had stayed. It stops unless the mouse moves away.
   const update = (phase) => {
     last = performance.now();
     send({ type: "stick", stick: which, phase, x, y });
   };
   const move = (e) => {
-    const starting = e.type === "pointerdown" || stopping;
-    if (stopping) {
-      if (Math.hypot(e.clientX - stopping.x, e.clientY - stopping.y) < 10) return;
-      stopping = null;
-    }
+    const starting = e.type === "pointerdown";
     if (starting && which === "left" && movement) {
       movement = null;
       showHolds();
@@ -1009,24 +1006,17 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     if (activePointers.get(end) !== e.pointerId) return;
     clearTimeout(later);
     activePointers.delete(end);
-    if (which === "left") {
-      draggingLeft = false;
-      const stays = onPicture() && e.type === "pointerup" && !stopping && Math.hypot(x, y) > .25;
-      movement = stays ? "left stick" : null;
-      showHolds();
-      if (stays) return update("move");
-    }
+    if (which === "left") draggingLeft = false;
     knob.style.transform = "";
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
   };
   pad.addEventListener("pointerdown", (e) => {
     if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
-    stopping = onPicture() && which === "left" && movement ? {x: e.clientX, y: e.clientY} : null;
     if (which === "left") draggingLeft = true;
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
-    if (!stopping) move(e);
+    move(e);
   });
   pad.addEventListener("pointermove", (e) => activePointers.get(end) === e.pointerId && move(e));
   pad.addEventListener("pointerup", end); pad.addEventListener("pointercancel", end);
@@ -1036,6 +1026,41 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     if (!pad.hasPointerCapture(e.pointerId)) end(e);
   });
 });
+
+// One button for what one mouse can't do: push the left stick up and press Cross together.
+{
+  const jump = $("jump");
+  const end = e => {
+    if (activePointers.get(end) !== e.pointerId) return;
+    activePointers.delete(end);
+    draggingLeft = false;
+    jump.classList.remove("down");
+    btn("CROSS", "release");
+    send({type: "stick", stick: "left", phase: "end", x: 0, y: 0});
+  };
+  const start = e => {
+    if (!canSend() || draggingLeft) return;
+    activePointers.set(end, e.pointerId);
+    draggingLeft = true;
+    jump.classList.add("down");
+    movement = null;
+    showHolds();
+    send({type: "stick", stick: "left", phase: "start", x: 0, y: -1});
+    btn("CROSS", "press");
+  };
+  jump.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    start(e);
+  });
+  for (const type of ["pointerup", "pointerleave", "pointercancel"]) jump.addEventListener(type, end);
+  jump.addEventListener("click", e => {  // Keyboards and screen readers get one jump's worth.
+    if (e.detail) return;
+    const press = {pointerId: "click"};
+    start(press);
+    setTimeout(end, 500, press);
+  });
+}
 
 document.querySelectorAll("[data-act]").forEach((el) =>
   el.addEventListener("click", async () => {
