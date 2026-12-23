@@ -378,7 +378,7 @@
           <div class="sticks" id="sticks">
             <div><div class="stick" data-stick="left"><div class="knob"></div></div><div class="cap">L stick · <button class="small" data-b="L3" style="padding:2px 8px">L3</button></div></div>
             <div><div class="stick" data-stick="right"><div class="knob"></div></div><div class="cap">R stick · <button class="small" data-b="R3" style="padding:2px 8px">R3</button></div></div>
-            <button id="jump" title="Pushes the left stick up and presses ✕">Jump forward</button>
+            <button id="jump" hidden title="Pushes the left stick up and presses ✕">Jump forward</button>
           </div>
         </div>
       </div>
@@ -404,6 +404,7 @@
           </div>
         </div>
         <div id="layoutMessage" role="status"></div>
+        <label class="toggle"><input id="platformer" type="checkbox"> Platformer mode (like Minecraft): adds Jump forward</label>
         <div>
           <label>Place <select id="lookPlace">
             <option value="bottom right">Bottom right</option><option value="bottom left">Bottom left</option>
@@ -425,7 +426,7 @@
           <label><input type="checkbox" data-show="sticks"> Sticks</label>
           <label><input type="checkbox" data-show="middle"> Middle buttons</label>
         </div>
-        <span id="lookHelp">Jump forward walks and jumps for as long as you press it. To hold a button, right-click it. Right-click it again to let go. Esc lets go of everything.</span>
+        <span id="lookHelp">To move and press a button together, right-click the button to hold it, then drag the stick. Right-click it again to let go. Esc lets go of everything.</span>
         <div class="inline">
           <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
           <button class="small" id="typebtn">Send</button>
@@ -890,6 +891,7 @@ $("lookReset").addEventListener("click", () => {
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
 const layoutKey = "ps5-remote-layout";
+let game = "", platformers = {};  // Game names, each with platformer mode on (true) or off.
 const layouts = document.querySelectorAll("[data-layout]");
 const favorites = { SQUARE: "Square", TRIANGLE: "Triangle", L1: "L1", R1: "R1",
   L2: "L2", R2: "R2", L3: "L3", R3: "R3", PS: "PS", SHARE: "Create", TOUCHPAD: "Touchpad" };
@@ -940,7 +942,7 @@ function showLayout(side) {
 function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
-      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked, look
+      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked, look, platformers
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -954,6 +956,7 @@ function restoreLayout() {
   $("holdMode").checked = prefs.holdMode === true;
   $("holdPanel").hidden = !$("holdMode").checked;
   look = {...prefs.look};
+  platformers = {...prefs.platformers};
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -1027,6 +1030,19 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
   });
 });
 
+// Platformer mode is remembered for each game. Minecraft starts with it on.
+function showMode() {
+  const on = Object.hasOwn(platformers, game) ? platformers[game] : /minecraft/i.test(game);
+  if (!on && $("jump").classList.contains("down")) releaseLocalInputs(true);
+  $("platformer").checked = on;
+  $("jump").hidden = !on;
+}
+$("platformer").addEventListener("change", () => {
+  platformers[game] = $("platformer").checked;
+  showMode();
+  saveLayout();
+});
+
 // One button for what one mouse can't do: push the left stick up and press Cross together.
 {
   const jump = $("jump");
@@ -1094,6 +1110,10 @@ let lastState = null, stateVersion = 0;
 function render(s) {
   lastState = s;
   renderAssist(s.assist);
+  if (s.app && s.app !== game) {
+    game = s.app;
+    showMode();
+  }
   $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");

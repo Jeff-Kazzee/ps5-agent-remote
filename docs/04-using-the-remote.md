@@ -41,11 +41,15 @@ free. This is still a work in progress.
 - **Drag the left stick** to walk and the **right stick** to look around. Both
   spring back when you let go, like on a real controller.
 - **Click a button** to press it. It stays down for as long as you press the mouse.
-- **Jump forward** pushes the left stick up and presses ✕ together, for as long as
-  you press it. One mouse can't do both. It suits games where ✕ jumps, such as
-  Minecraft.
-- **Right-click a button** to hold it down. Right-click it again to let go. You
-  can hold as many as you like, so you can walk while **R2** is held.
+- **Right-click a button** to hold it down. Right-click it again to let go. To move
+  and press a button together with one mouse, hold the button this way, then drag
+  the stick. You can hold as many as you like. **Click to hold** in Settings does
+  this without a right-click, and can hold the left stick too.
+
+**Platformer mode** in Settings adds one button, **Jump forward**. It pushes the left
+stick up and presses ✕ together, for as long as you press it. Use it in games where
+you run and jump with ✕. It starts on in Minecraft and off in other games, and your
+choice is remembered for each game.
 
 A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
