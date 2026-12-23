@@ -1082,6 +1082,37 @@ test('with the big buttons, losing the picture or turning it off stops a held Mo
   }
 });
 
+test('when the pictures stop, held controls let go before new ones come', async t => {
+  const page = await videoPage(t);
+  await page.locator('#holdMode').check();
+  const hold = async () => {
+    await page.locator('[data-hold="Right"]').click();
+    assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+    await sent(page);
+  };
+  const letGo = async () => {
+    await page.waitForFunction(() => document.querySelector('#held').textContent === 'Held: none', null, {timeout: 4000});
+    assert.deepEqual((await sent(page)).map(m => m.type), ['release_all']);
+  };
+  await hold();
+  await page.evaluate(() => { clearInterval(feeding); });
+  await letGo();
+  await page.locator('#screen').waitFor({state: 'visible', timeout: 4000});
+  await hold();
+  await page.evaluate(() => { fetch = () => new Promise(() => {}); });  // The photos stop too.
+  await letGo();
+  assert.equal(await page.locator('#live').isChecked(), true);
+});
+
+test('turning a hold off keeps a button that a key still presses', async t => {
+  const {page} = await fullPage(t);
+  await page.keyboard.down('q');
+  for (let i = 0; i < 2; i++) await page.locator('#overlay [data-b="L1"]').click({button: 'right'});
+  assert.deepEqual((await sent(page)).filter(m => m.action === 'release'), []);
+  await page.keyboard.up('q');
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['L1', 'release']]);
+});
+
 test('Esc, a lost window, a lost connection, a lost picture and leaving full screen all let go', async t => {
   const {page, full, holding} = await fullPage(t);
   const ways = {

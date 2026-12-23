@@ -662,7 +662,8 @@ function showHolds() {
 function toggleHold(name) {
   const down = !heldButtons.delete(name);
   if (down) heldButtons.add(name);
-  send({type: "button", button: name, action: down ? "press" : "release"});
+  if (down) send({type: "button", button: name, action: "press"});
+  else btn(name, "release");  // Not while a key still presses it.
 }
 function holdControl(group, name, axes) {
   const el = document.createElement("button");
@@ -1229,6 +1230,10 @@ function stopLive(message) {
   if (lost) releaseLocalInputs(true);  // Nobody should keep walking without a picture.
   if (lost && isFull()) showTools(true);  // Live view is in there, to turn it on again.
 }
+function waitForPicture() {
+  hidePicture("Waiting for a fresh picture…");
+  releaseLocalInputs();
+}
 // Play the PS5's own video. The browser decodes it, on the graphics card if it can.
 // It can start only on a key picture, which may take minutes to come in a running
 // session. Photos (frame() below) fill in: playing(true) says video took over, and
@@ -1318,7 +1323,7 @@ async function frame(signal, after = "") {
     img.classList.remove("hidden");
     $("screenmsg").classList.add("hidden");
     clearTimeout(expiry);
-    expiry = setTimeout(() => hidePicture("Waiting for a fresh picture…"), 2000);
+    expiry = setTimeout(waitForPicture, 2000);
     // Ask again only once this picture is up. The server skips to the newest one,
     // so a slow PC shows fewer pictures and never falls behind.
     liveTimer = setTimeout(() => frame(signal, r.headers.get("X-Frame-Time") || ""));
@@ -1344,8 +1349,9 @@ $("live").addEventListener("change", async () => {
     video = playing;
     photos?.abort();
     clearTimeout(expiry);
-    hidePicture(playing ? "" : "Waiting for a fresh picture…");
-    if (!playing) showPhotos();
+    if (playing) return hidePicture("");
+    waitForPicture();
+    showPhotos();
   });
   if (!lastState?.connected) {
     try {
