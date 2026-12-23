@@ -115,7 +115,7 @@ open a Remote Play connection, and sends nothing while the screen is protected.
 | Method | Path | Body |
 |---|---|---|
 | POST | `/api/sign-in` | `{"npsso": "<token or the whole {\"npsso\":...} line>"}` |
-| POST | `/api/link` | `{"pin": "12345678"}` |
+| POST | `/api/link` | `{"pin": "12345678"}`. Add `"host"` with the PS5's address to link that one, even if another page chooses a different one meanwhile |
 
 ## PlayStation Network
 

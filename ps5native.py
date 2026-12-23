@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import ctypes as C
+import hashlib
 import io
 import logging
 import os
@@ -45,9 +46,18 @@ LOG_MASK = int(os.environ.get("PS5_CHIAKI_LOG_MASK", str((1 << 0) | (1 << 1) | (
 _dll = None
 
 
+def _check_dll() -> None:
+    """Only load the file this version was tried with, or one that tools/build_native.py made here."""
+    expected = DLL_PATH.with_name("ps5bridge.dll.sha256").read_text(encoding="utf-8").split()
+    if hashlib.sha256(DLL_PATH.read_bytes()).hexdigest() not in [word.lower() for word in expected[:1]]:
+        raise RuntimeError("ps5bridge.dll is damaged or is not the right one. "
+                           "Open Set up PS5 Remote in the PS5 Remote folder to replace it.")
+
+
 def dll() -> C.CDLL:
     global _dll
     if _dll is None:
+        _check_dll()
         d = C.CDLL(str(DLL_PATH))
         d.ps5_lib_init.restype = C.c_int
         d.ps5_error_string.restype = C.c_char_p

@@ -633,6 +633,8 @@ function connectWs() {
 }
 connectWs();
 const canSend = () => ws.readyState === 1 && !document.hidden;
+// With Live view on, nothing that can stay pressed starts until the player can see the game.
+const canHold = () => canSend() && (pictureShown() || !$("live").checked);
 let sentSinceReset = false;
 function send(o) {
   if (ws.readyState !== 1) return;
@@ -677,6 +679,7 @@ function holdControl(group, name, axes) {
     if (e.detail && pendingHold !== el) return;
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
+    if (!canHold() && movement !== name && !heldButtons.has(name)) return;
     if (axes) {
       if (draggingLeft) return;
       movement = movement === name ? null : name;
@@ -754,7 +757,7 @@ function bindButton(el) {
   };
   up.button = b;
   el.addEventListener("pointerdown", (e) => {
-    if (canSend() && rightClick(e)) {
+    if (rightClick(e) && (canHold() || canSend() && heldButtons.has(b))) {
       e.preventDefault();  // Focus stays on the page, so the game keys keep working.
       toggleHold(b);
       return showHolds();
@@ -1072,7 +1075,7 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
   };
   pad.addEventListener("pointerdown", (e) => {
-    if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
+    if (!canHold() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
     if (which === "left") draggingLeft = end;
     activePointers.set(end, e.pointerId);
@@ -1108,7 +1111,7 @@ $("platformer").addEventListener("change", () => {
   };
   end.button = "CROSS";
   const start = e => {
-    if (!canSend() || draggingLeft) return;
+    if (!canHold() || draggingLeft) return;
     activePointers.set(end, e.pointerId);
     draggingLeft = end;
     jump.classList.add("down");

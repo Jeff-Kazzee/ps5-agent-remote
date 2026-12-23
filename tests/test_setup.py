@@ -1,8 +1,11 @@
 """Guided setup and the desktop shortcut, with no network, PS5 or Windows."""
+import asyncio
+import hashlib
 import io
 import json
 import os
 import tempfile
+import time
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +16,7 @@ from aiohttp import web
 
 import autostart
 import launch
+import ps5native
 import psn
 import server
 
@@ -81,6 +85,104 @@ class LinkTests(IsolatedAsyncioTestCase):
                 result = await remote.link("12345678")
             self.assertFalse(result["ok"])
             self.assertIn("could not reach the PS5", result["error"])
+
+    async def link(self, during, mac, host=""):
+        """Link MINE while another setup page does something before the PS5 answers."""
+        remote = server.Remote(MINE["ip"])
+        remote.status, remote.found = MINE, {c["ip"]: c for c in (MINE, OTHER)}
+        loop = asyncio.get_running_loop()
+
+        def register(ip, _account, _pin):
+            asyncio.run_coroutine_threadsafe(during(remote), loop).result(5)
+            return {"mac": mac, "nickname": ip, "regist_key": b"new", "rp_key": b"new"}
+        saved = {"account": {"online_id": "me", "account_id_b64": "AAAAAAAAAAA="},
+                 "consoles": {OTHER["host-id"]: {"nickname": "Other", "host": OTHER["ip"], "regist_key": "01", "rp_key": "02"}}}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(server.store, "HOME", Path(folder)), patch.object(server.store, "FILE", Path(folder) / "consoles.json"), \
+                patch.object(server.ddp, "status", side_effect=lambda ip: remote.found.get(ip)), \
+                patch.object(server, "register", side_effect=register) as registered:
+            server.store.save(saved)
+            result = await remote.link("12345678", host)
+            return remote, result, server.store.load()["consoles"], registered, saved["consoles"][OTHER["host-id"]]
+
+    async def test_a_second_page_cannot_move_a_link_to_another_ps5(self):
+        async def choose_other(remote):
+            self.assertTrue(remote.choose(OTHER["ip"])["ok"])
+        for mac in (MINE["host-id"], "000000000000"):  # Some PS5s answer without their own address.
+            with self.subTest(mac=mac):
+                remote, result, consoles, _, other = await self.link(choose_other, mac)
+                self.assertTrue(result["ok"])
+                self.assertEqual(consoles[MINE["host-id"]]["host"], MINE["ip"])
+                self.assertEqual(consoles[MINE["host-id"]]["regist_key"], b"new".hex())
+                self.assertEqual(consoles[OTHER["host-id"]], other)
+                self.assertEqual(remote.host, MINE["ip"])  # The page now opens the PS5 it linked.
+
+    async def test_the_number_goes_to_the_ps5_the_page_showed(self):
+        async def nothing(_remote):
+            pass
+        _, result, consoles, registered, _ = await self.link(nothing, OTHER["host-id"], OTHER["ip"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(registered.call_args.args[0], OTHER["ip"])
+        self.assertNotIn(MINE["host-id"], consoles)
+        _, result, _, registered, _ = await self.link(nothing, OTHER["host-id"], "10.0.0.77")
+        self.assertFalse(result["ok"])
+        registered.assert_not_called()
+
+
+class SignInTests(IsolatedAsyncioTestCase):
+    async def test_two_at_once_never_mix_two_accounts(self):
+        """Each name must be saved with its own number, and the last one must stay in use."""
+        remote = server.Remote("")
+        accounts = {"first": 1, "second": 2}
+        used = []
+
+        def set_npsso(name):
+            if name == "first":
+                time.sleep(0.05)
+            used.append(name)
+            time.sleep(0.1)
+            return {"ok": True, "online_id": name}
+        client = SimpleNamespace(me=lambda: SimpleNamespace(account_id=accounts[used[-1]]))
+        with patch.object(server.psn, "set_npsso", side_effect=set_npsso), \
+                patch.object(server.psn, "client", return_value=client), \
+                patch.object(server.store, "set_account") as saved:
+            await asyncio.gather(remote.sign_in("first"), remote.sign_in("second"))
+        self.assertEqual([call.args for call in saved.call_args_list], [("first", 1), ("second", 2)])
+
+
+class LibraryTests(TestCase):
+    """Only the ps5bridge.dll that this version was tried with may load, or one built here."""
+
+    def load(self, content, fingerprint):
+        with tempfile.TemporaryDirectory() as folder, patch.object(ps5native, "_dll", None), \
+                patch.object(ps5native, "DLL_PATH", Path(folder) / "ps5bridge.dll"), \
+                patch.object(ps5native.C, "CDLL") as load:
+            load.return_value.ps5_lib_init.return_value = 0
+            if content is not None:
+                ps5native.DLL_PATH.write_bytes(content)
+            if fingerprint is not None:
+                (Path(folder) / "ps5bridge.dll.sha256").write_text(f"{fingerprint}  ps5bridge.dll\n")
+            try:
+                ps5native.dll()
+            finally:
+                self.loaded = load.called
+
+    def test_the_right_file_loads(self):
+        self.load(b"library", hashlib.sha256(b"library").hexdigest().upper())
+        self.assertTrue(self.loaded)
+
+    def test_a_damaged_or_swapped_file_never_loads(self):
+        good = hashlib.sha256(b"library").hexdigest()
+        for content, fingerprint in ((b"librar", good), (b"", good), (b"other", good), (b"library", "")):
+            with self.subTest(content=content), self.assertRaisesRegex(RuntimeError, "Set up PS5 Remote"):
+                self.load(content, fingerprint)
+            self.assertFalse(self.loaded)
+
+    def test_a_missing_file_is_not_loaded_from_elsewhere(self):
+        for content, fingerprint in ((None, "0" * 64), (b"library", None)):
+            with self.assertRaises(OSError):
+                self.load(content, fingerprint)
+            self.assertFalse(self.loaded)
 
 
 class PageTests(IsolatedAsyncioTestCase):

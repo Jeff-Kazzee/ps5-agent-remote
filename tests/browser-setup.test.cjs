@@ -112,7 +112,7 @@ test('with two PS5s the player picks one, and enters the TV number with single c
   await status(page, '8 of 8 digits');
   await button(page, 'Link this PC').click();
   await heading(page, 'Your PS5 is linked');
-  assert.deepEqual(posts, [['/api/setup/find', { linking: true }], ['/api/setup/find', { ip: '10.0.0.5' }], ['/api/link', { pin: '12345670' }]]);
+  assert.deepEqual(posts, [['/api/setup/find', { linking: true }], ['/api/setup/find', { ip: '10.0.0.5' }], ['/api/link', { pin: '12345670', host: '10.0.0.5' }]]);
   // Without a Windows shortcut there is nothing to start, so nothing is offered.
   assert.equal(await page.getByRole('checkbox').count(), 0);
 });
@@ -291,6 +291,25 @@ test('a number sent while the page is still searching is not lost', async t => {
   assert.deepEqual(posts.map(([url]) => url), ['/api/setup/find']);
   searched({ ok: true, state });
   await heading(page, 'Your PS5 is linked');
+});
+
+test('a second setup page cannot change which PS5 this one links', async t => {
+  const den = { reachable: true, power: 'on', signed_in: 'player', name: 'Den', host: '10.0.0.4' };
+  let current = den;
+  const { page, posts } = await open(t, {
+    '/api/setup': { saved: false }, '/api/state': () => current, '/api/link': { ok: true },
+    '/api/setup/find': { ok: true, state: den },
+  });
+  await button(page, 'Remote Play is on').click();
+  await status(page, 'Found Den');
+  current = { ...den, name: 'Bedroom', host: '10.0.0.5' };  // Another page chose this one.
+  await page.waitForResponse('**/api/state');
+  await page.waitForResponse('**/api/state');
+  assert.match(await page.locator('#seen').textContent(), /Found Den/);
+  await page.getByLabel('Number from the TV').fill('12345678');
+  await button(page, 'Link this PC').click();
+  await heading(page, 'Your PS5 is linked');
+  assert.deepEqual(posts.at(-1), ['/api/link', { pin: '12345678', host: '10.0.0.4' }]);
 });
 
 test('a number sent during a search does not link when the search finds two PS5s', async t => {

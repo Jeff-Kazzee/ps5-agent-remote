@@ -60,9 +60,20 @@ jobs:
           $startup = Join-Path ([Environment]::GetFolderPath("Startup")) "PS5 Remote.lnk"
           if (-not (Set-Auto "true").start_with_windows -or -not (Test-Path $startup)) { throw "Start with Windows did not turn on" }
 
-          "Running setup again, as an update does, stops the old server first."
+          "A damaged ps5bridge.dll never loads."
+          $dll = "$env:APP\native\ps5bridge.dll"
+          $good = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
+          [IO.File]::WriteAllBytes($dll, [IO.File]::ReadAllBytes($dll)[0..99999])
+          Push-Location -LiteralPath $env:APP
+          $load = "import ps5native`ntry: ps5native.dll()`nexcept RuntimeError as err: print(err)"
+          $said = $load | & .venv\Scripts\python.exe -
+          Pop-Location
+          if ("$said" -notmatch "damaged") { throw "The damaged file was not refused: $said" }
+
+          "Running setup again, as an update does, stops the old server first and replaces the damaged file."
           & "$env:APP\Set up PS5 Remote.cmd" -Unattended
           if ($LASTEXITCODE -ne 0) { throw "Second setup failed" }
+          if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne $good) { throw "The damaged file was not replaced" }
           if (@(Get-Listeners).Count) { throw "Setup left the old server running" }
 
           "The copy in the Startup folder works on its own."

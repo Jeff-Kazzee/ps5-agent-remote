@@ -113,6 +113,7 @@ class Remote:
         self.manual_keys = {}
         self.browser_releases = {}
         self._connecting: asyncio.Task | None = None
+        self.signing_in = asyncio.Lock()
         self.frame_ready = asyncio.Event()
         self.viewers: set[Viewer] = set()
         self.activity: deque[dict] = deque(maxlen=60)
@@ -643,31 +644,40 @@ class Remote:
 
     # ---------- setup ----------
     async def sign_in(self, npsso: str) -> dict:
-        res = await asyncio.to_thread(psn.set_npsso, npsso)
-        if not res.get("ok"):
-            return res
-        account_id = await asyncio.to_thread(lambda: psn.client().me().account_id)
-        store.set_account(res["online_id"], account_id)
+        async with self.signing_in:  # Two at once could save one account's name with the other's number.
+            res = await asyncio.to_thread(psn.set_npsso, npsso)
+            if not res.get("ok"):
+                return res
+            account_id = await asyncio.to_thread(lambda: psn.client().me().account_id)
+            store.set_account(res["online_id"], account_id)
         self.note("setup", f"signed in as {res['online_id']}")
         return {"ok": True, "user": res["online_id"]}
 
-    async def link(self, pin: str) -> dict:
+    async def link(self, pin: str, host: str = "") -> dict:
+        """Link the PS5 at `host`, the one the page showed. Another page may choose a different one meanwhile."""
         data = store.load()
         account_id = store.account_id_bytes(data)
         if not account_id:
             return {"ok": False, "error": "Sign in first (step 1)."}
         try:
-            await self.refresh_status()
-            if self.status.get("status_code") != 200:
+            if not self.host:
+                await self.refresh_status()
+            host = host or self.host
+            if host != self.host and host not in self.found:
+                return {"ok": False, "error": "That PS5 is gone. Look again."}
+            status = await asyncio.to_thread(ddp.status, host) if host else None
+            if not status or status.get("status_code") != 200:
                 return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
-            res = await asyncio.to_thread(register, self.host, account_id, pin)
+            res = await asyncio.to_thread(register, host, account_id, pin)
         except OSError as err:
             return {"ok": False, "error": "This PC could not reach the PS5. Check that both are on the same network, "
                                           f"then try again. ({err})"}
         except (ValueError, RuntimeError) as err:
             return {"ok": False, "error": str(err)}
-        mac = res["mac"] if res["mac"] != "000000000000" else self.mac()
-        store.add_console(mac, res["nickname"], self.host, res["regist_key"], res["rp_key"])
+        mac = res["mac"] if res["mac"] != "000000000000" else status["host-id"]
+        store.add_console(mac, res["nickname"], host, res["regist_key"], res["rp_key"])
+        if not self.connected():
+            self.host, self.status = host, status  # The page opens the remote next, on this PS5.
         self.note("setup", f"linked to {res['nickname'] or mac}")
         return {"ok": True, "nickname": res["nickname"]}
 
@@ -764,7 +774,8 @@ async def sign_in(req):
 
 
 async def link(req):
-    return web.json_response(await remote.link(str((await body_of(req)).get("pin", ""))))
+    b = await body_of(req)
+    return web.json_response(await remote.link(str(b.get("pin", "")), str(b.get("host") or "")))
 
 
 def _crop_of(value: str | None) -> tuple | None:

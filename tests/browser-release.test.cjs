@@ -1104,6 +1104,43 @@ test('when the pictures stop, held controls let go before new ones come', async 
   assert.equal(await page.locator('#live').isChecked(), true);
 });
 
+test('with Live view on, no hold, stick or jump starts until there is a picture', async t => {
+  const page = await videoPage(t);
+  await page.locator('#holdMode').check();
+  await page.locator('#platformer').check();
+  await page.evaluate(() => {
+    window.realFetch = fetch;
+    fetch = (url, options) => url.startsWith('/api/screen.jpg') ? new Promise(() => {}) : realFetch(url, options);
+    clearInterval(feeding);
+  });
+  await page.waitForFunction(() => $('screenmsg').textContent.startsWith('Waiting'), null, {timeout: 4000});
+  await sent(page);
+  const tryAll = async () => {
+    await page.evaluate(() => {
+      document.querySelector('[data-hold="Right"]').click();
+      document.querySelector('[data-hold="R2"]').click();
+      const point = (el, type, button = 0) => el.dispatchEvent(new PointerEvent(type,
+        {bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button}));
+      Element.prototype.setPointerCapture = () => {};
+      for (const el of document.querySelectorAll('.stick, #jump')) { point(el, 'pointerdown'); point(el, 'pointercancel'); }
+      point(document.querySelector('#overlay [data-b="CROSS"]'), 'pointerdown', 2);
+      $('jump').click();
+    });
+    return (await sent(page)).filter(m => m.type !== 'release_all');
+  };
+  assert.deepEqual(await tryAll(), []);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  await page.evaluate(() => $('overlay').querySelector('[data-b="CROSS"]').click());
+  assert.deepEqual((await sent(page)).map(m => m.action), ['tap'], 'one press still works');
+  // The picture is back, or Live view is off on purpose: everything works again.
+  await page.evaluate(() => { sample(true); });
+  await page.locator('#video').waitFor({state: 'visible'});
+  assert.ok((await tryAll()).length);
+  await page.locator('#live').uncheck();
+  await sent(page);
+  assert.ok((await tryAll()).length);
+});
+
 test('video that stops while connecting leaves no photos behind to end a later hold', async t => {
   const page = await videoPage(t);
   await page.evaluate(() => { clearInterval(feeding); });
