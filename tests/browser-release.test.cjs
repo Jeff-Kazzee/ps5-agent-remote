@@ -760,6 +760,7 @@ test('Mouse play aims, shoots and punches without holding anything', async t => 
     await page.waitForTimeout(60);
   };
   const buttons = messages => messages.filter(m => m.button).map(m => [m.button, m.action]);
+  await page.locator('#gun').click();
   await start();
   await click();
   await move(0, -70);
@@ -782,7 +783,7 @@ test('Mouse play aims, shoots and punches without holding anything', async t => 
   await page.mouse.click(600, 400, {button: 'right'});
   await held(false);
   assert.deepEqual(buttons(await sent(page)).slice(-2).sort(), [['L2', 'release'], ['R2', 'release']]);
-  await page.locator('#fists').click();
+  await page.locator('#gun').click();
   await start();
   await wheelClick();
   assert.equal(await mode(), 'FISTS');
@@ -799,7 +800,7 @@ test('Mouse play aims, shoots and punches without holding anything', async t => 
   assert.deepEqual(buttons(now), [['L2', 'release']]);
 });
 
-test('Mouse play drives with steering and gas together, then brakes on a click', async t => {
+test('Mouse play drives with steering and gas together, then stops on a click', async t => {
   const {page, held, move, start, click, mode} = await playPage(t);
   await page.locator('#drive').click();
   await held(true);
@@ -821,9 +822,23 @@ test('Mouse play drives with steering and gas together, then brakes on a click',
   await click();
   now = await sent(page);
   assert.equal(last(now, 'left').phase, 'end');
-  assert.deepEqual(now.filter(m => m.button).map(m => [m.button, m.action]), [['R2', 'release'], ['L2', 'press']]);
-  await page.waitForTimeout(900);
-  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['L2', 'release']]);
+  assert.deepEqual(now.filter(m => m.button).map(m => [m.button, m.action]), [['R1', 'press'], ['R2', 'release']]);
+  await page.waitForTimeout(1100);
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R1', 'release']]);
+  await move(0, 70);
+  await sent(page);
+  await click();
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R1', 'press'], ['L2', 'release']],
+    'the brake pedal would reverse faster');
+  await move(0, -70);
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R1', 'release'], ['R2', 'press']],
+    'a pedal ends the stop early');
+  await click();
+  await sent(page);
+  await page.mouse.click(600, 400, {button: 'right'});
+  await held(false);
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R1', 'release']], 'letting go lets go of it');
+  await start();
   await move(0, -70);
   await sent(page);
   await page.mouse.click(600, 400, {button: 'right'});
@@ -894,7 +909,7 @@ test('Mouse play stops a movement that Click to hold started', async t => {
   await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
   await page.waitForTimeout(60);
   await stopped();
-  assert.equal(await mode(), 'AIM');
+  assert.equal(await mode(), 'FISTS', 'no gun until the player asks for one');
   await letGo();
   await moveUp();
   await sent(page);
@@ -990,7 +1005,7 @@ test('Mouse play fits any game until the player picks a game setup', async t => 
   await page.mouse.click(600, 400, {button: 'right'});
   await held(false);
   await page.locator('#gameSetup').selectOption('gta6');
-  assert.deepEqual((await onPicture()).slice(2, 8), ['Driving', 'Fists', 'Weapons', 'Radio', 'Partner', 'Places']);
+  assert.deepEqual((await onPicture()).slice(2, 8), ['Driving', 'Gun', 'Weapons', 'Radio', 'Partner', 'Places']);
   await page.locator('#drive').click();
   await page.locator('#gameSetup').selectOption('any');
   assert.doesNotMatch(await mode(), /drive/, 'leaving the setup leaves driving');
