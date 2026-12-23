@@ -38,6 +38,18 @@ def _get(path: str, post: bool = False) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _missing(path: str) -> bool:
+    """Whether a server answers that it has no such page. No answer is not the same."""
+    try:
+        with _local.open(URL + path, timeout=3):
+            return False
+    except urllib.error.HTTPError as err:
+        with err:
+            return err.code == 404
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 def running_page() -> str | None:
     """The page to open on a server that is already running, or None."""
     info = _get("/api/setup")
@@ -47,7 +59,8 @@ def running_page() -> str | None:
         # Another copy, such as the one before an update. Only one can use the PS5, so this one replaces it.
         _get("/api/setup/quit", post=True)
         return None
-    if "reachable" in _get("/api/state"):
+    # Our own server may have started between the two questions, so ask about the first page again.
+    if "reachable" in _get("/api/state") and _missing("/api/setup"):
         raise OldVersion
     return None
 
