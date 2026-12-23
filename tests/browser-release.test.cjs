@@ -1071,6 +1071,12 @@ test('Mouse play works in any game, with nothing from one game in it', async t =
   await press('right');
   await choose('More', 'Other buttons', '▲');
   assert.deepEqual(buttons(await sent(page)), [['UP', 'tap']]);
+  const reached = await page.evaluate(() => {
+    const names = new Set([setup.ring, setup.more, setup.buttons, setup.rest].flat());
+    return [...document.querySelectorAll('#standard [data-b]')].map(el => el.dataset.b)
+      .filter(b => !names.has(b) && b !== 'OPTIONS');  // Pause presses Options.
+  });
+  assert.deepEqual(reached, [], 'the wheel has every button of the controller');
   await roll(100);
   assert.deepEqual(await sent(page), [], 'no weapon wheel to open');
   await move(0, -70);

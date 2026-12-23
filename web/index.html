@@ -716,7 +716,8 @@ const anyGame = {
   punch: "SQUARE", clickRepeats: true, dodge: "CIRCLE",
   ring: ["TRIANGLE", "R1", "CIRCLE", "pause", "CROSS", "free", "SQUARE", "more"],
   more: ["driving", "gun", "look", "roam", "menus", "L1", "buttons", "back"],
-  buttons: ["UP", "R2", "RIGHT", "R3", "DOWN", "L2", "LEFT", "back"],
+  buttons: ["UP", "R2", "RIGHT", "R3", "DOWN", "L2", "LEFT", "rest"],
+  rest: ["L3", "TOUCHPAD", "SHARE", "PS", "back"],
   labels: {gun: "Aim"},
   hints: {
     "ON FOOT": "Click: stop. Wheel up: jump, down: sprint, click: act. Right-click: menu.",
@@ -947,7 +948,8 @@ function setMenus(on) {
 }
 const glyphs = {TRIANGLE: "△", CROSS: "✕", SQUARE: "□", CIRCLE: "○", UP: "▲", DOWN: "▼", LEFT: "◀", RIGHT: "▶",
   pause: "Pause", free: "Free mouse", more: "More", back: "Back", look: "Look around", fight: "Fight", gun: "Aim gun",
-  menus: "Menus", hotwire: "Hotwire", buttons: "Other buttons"};
+  menus: "Menus", hotwire: "Hotwire", buttons: "Other buttons", rest: "Other buttons",
+  TOUCHPAD: "Touchpad", SHARE: "Create"};
 const ringLabel = name => name === "ride" ? driving ? "Get out" : "Get in"
   : name === "roam" ? roaming ? "Walk and turn" : "Move any way"
   : name === "driving" ? driving ? "On foot" : "Driving" : setup.labels?.[name] || glyphs[name] || name;
@@ -962,6 +964,7 @@ const ringDo = {
     showPlay();
   },
   buttons: () => openRing(setup.buttons),
+  rest: () => openRing(setup.rest),
   hotwire: () => {
     restHand();
     hotwire = {...setup.hotwire, stick: "left"};

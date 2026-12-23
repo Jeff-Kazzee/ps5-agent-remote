@@ -88,8 +88,8 @@ disappears. There is nothing to switch between walking and looking:
 **To press a button,** right-click. A big wheel of choices opens over the
 picture and the game keeps running. Nudge the mouse toward a choice, or roll the
 wheel to it, and left-click. Each choice always sits in the same direction.
-Right-click again closes the wheel without pressing anything. **More** has the
-rest, and these other ways to play:
+Right-click again closes the wheel without pressing anything. **More** leads to
+every other button on the controller, and these other ways to play:
 
 - **Driving:** left and right steer. Push forward for gas (R2), and pull back to
   brake or reverse (L2). The steering eases back to straight when the mouse rests.
