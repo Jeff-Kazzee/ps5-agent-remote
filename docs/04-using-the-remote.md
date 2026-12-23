@@ -64,8 +64,48 @@ Leaving the page, switching tabs or layouts, losing focus or connection,
 and resetting clear holds. Only the preference is saved.
 
 Try simple movement and individual actions. This does not provide precision
-aim, simultaneous stick control or timed combinations. Game compatibility
-has not been verified on hardware.
+aim or timed combinations. To move both sticks with one mouse, use
+[Full screen](#full-screen). Game compatibility has not been verified on hardware.
+
+## Full screen
+
+Choose **Full screen** under the picture. The game fills your screen, Live view
+turns on if it was off, and a see-through controller sits in one corner. It
+works in any game, and the mouse pointer stays free. This is still a work in
+progress.
+
+- **Left-click** a button to press it, and drag a stick to move it. It lets go
+  when you do.
+- **Right-click a button** to hold it down. Right-click it again to let go. You
+  can hold as many as you like.
+- **Right-click a stick** to push it that way and leave it there. Right-click
+  another spot to change direction, or left-click the stick to let go.
+
+So one hand can do several things at once. To jump forward, right-click the top
+of the left stick to keep walking, then left-click the jump button. To look
+around as you walk, drag the right stick. To mine or shoot as you walk,
+right-click **R2** too.
+
+A list in the corner shows everything that is held. **Release all** or **Esc**
+lets go of all of it. So does leaving the window, losing the connection or the
+picture, and leaving full screen.
+
+**Settings** has Live view, the PS5 keyboard and **Click to hold**, which adds
+hold buttons for people who can't right-click. It also changes the controller,
+and you see each change at once:
+
+- its corner, size and color, and how see-through it is
+- which buttons show
+
+Every choice takes only clicks. Click a slider's line to move it there. The
+choices are saved in this browser. **Reset look** goes back to the original.
+
+**To leave,** choose **Exit full screen** or press **Esc**. In Chrome and Edge,
+the first Esc lets go of what is held and stays in full screen. The next one
+closes Settings or leaves. In other browsers one Esc does both.
+
+If the controller covers something in the game, choose another corner in
+**Settings**.
 
 ## Assist Mode
 

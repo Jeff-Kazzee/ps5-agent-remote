@@ -49,6 +49,7 @@ FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
 MAX_PLAY_MS = 30000
 MAX_FRAME_AGE_S = 2.0
+PICTURE_RECHECK_S = 0.04  # While waiting for a picture, how often to look at the session again.
 VALID_BUTTONS = {
     "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
     "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
@@ -515,7 +516,7 @@ class Remote:
                 jpg = await self.capture(session, width, 80, enhance, crop)
                 return (stamp, jpg) if jpg and self.current_view(assist_id) else None
             try:
-                await asyncio.wait_for(ready.wait(), 0.04)  # Also recheck the session regularly.
+                await asyncio.wait_for(ready.wait(), PICTURE_RECHECK_S)
             except asyncio.TimeoutError:
                 pass
         return None
