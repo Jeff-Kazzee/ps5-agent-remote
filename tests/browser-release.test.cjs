@@ -8,6 +8,9 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
 after(async () => { await browser?.close(); });
 
+// The page tucks settings and extras away. Most tests use something in there.
+const openAll = page => page.evaluate(() => { showTools(true); $('extras').open = true; });
+
 async function remote(t) {
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -36,6 +39,7 @@ async function remote(t) {
     };
   });
   await page.goto('http://remote.test/');
+  await openAll(page);
   return page;
 }
 
@@ -67,7 +71,7 @@ test('blur releases a trigger and stick together, without late movement or keyup
 
 test('stick drags distinguish fresh input from in-flight motion', async t => {
   const page = await remote(t);
-  await page.locator('[data-stick="left"]').hover();
+  await page.locator('[data-stick="right"]').hover();
   await page.mouse.down();
   // The remote limits drag frames to one per 40 ms.
   await page.waitForTimeout(60);
@@ -80,7 +84,7 @@ test('stick drags distinguish fresh input from in-flight motion', async t => {
 
 test('hiding the page and leaving it clear pointer holds once', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="R2"]').hover();
+  await page.locator('#overlay [data-b="R2"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -180,7 +184,7 @@ test('player starts beside a live picture and progress preserves focus', async t
 
 test('page lifecycle events cancel pending taps even after keyup', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="CIRCLE"]').press('Enter');
+  await page.locator('#overlay [data-b="CIRCLE"]').press('Enter');
   await page.evaluate(() => {
     window.dispatchEvent(new Event('blur'));
     Object.defineProperty(document, 'hidden', { value: true });
@@ -194,15 +198,15 @@ test('page lifecycle events cancel pending taps even after keyup', async t => {
 
 test('layout hook releases before removal and ignores old presses after focus changes', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="L1"]').hover();
+  await page.locator('#overlay [data-b="L1"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     releaseLocalInputs();
-    document.querySelector('.remote [data-b="L1"]').remove();
+    document.querySelector('#overlay [data-b="L1"]').remove();
     releaseLocalInputs();
   });
   await page.mouse.up();
-  await page.locator('.remote [data-b="CIRCLE"]').press('Enter');
+  await page.locator('#overlay [data-b="CIRCLE"]').press('Enter');
   await page.evaluate(() => releaseLocalInputs());
   assert.deepEqual(await sent(page), [
     button('L1', 'press', 1), release(2), button('CIRCLE', 'tap', 3), release(4),
@@ -244,7 +248,7 @@ test('socket loss drops old holds and offline gestures, then accepts new input',
 test('old pointer events do not cancel a fresh hold or drag', async t => {
   const page = await remote(t);
   await page.evaluate(() => {
-    const stick = document.querySelector('[data-stick="left"]');
+    const stick = document.querySelector('[data-stick="right"]');
     const key = document.querySelector('[data-b="R1"]');
     stick.setPointerCapture = () => {};
     const fire = (el, name, pointerId) => el.dispatchEvent(new PointerEvent(name, { pointerId }));
@@ -313,7 +317,7 @@ for (const reason of ['disconnect', 'socket', 'protected', 'unavailable', 'stall
 
 test('Space started before a reset or reconnect cannot tap after takeover', async t => {
   const page = await remote(t);
-  const cross = page.locator('.remote [data-b="CROSS"]');
+  const cross = page.locator('#overlay [data-b="CROSS"]');
   await cross.focus();
   for (const reason of ['reset', 'blur', 'layout', 'reconnect', 'offline']) {
     if (reason === 'offline') await page.evaluate(() => sockets.at(-1).close());
@@ -337,7 +341,7 @@ test('Space started before a reset or reconnect cannot tap after takeover', asyn
 
 test('layout change cancels a complete click still queued during connection startup', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="CROSS"]').click();
+  await page.locator('#overlay [data-b="CROSS"]').click();
   await page.evaluate(() => { releaseLocalInputs(); releaseLocalInputs(); });
   assert.deepEqual(await sent(page), [button('CROSS', 'press', 1), button('CROSS', 'release', 2), release(3)]);
 });
@@ -364,7 +368,7 @@ test('one pointer can move, press Cross, reverse and hold a trigger', async t =>
   await page.locator('#holdMode').check();
   const hold = name => page.locator('[data-hold="' + name + '"]');
   assert.deepEqual(await page.locator('[data-hold]').evaluateAll(els => els.map(e => e.dataset.hold)),
-    ['Up','Down','Left','Right','L1','R1','L2','R2']);
+    ['Up','Down','Left','Right','L1','R1','L2','R2','CROSS','CIRCLE','SQUARE','TRIANGLE']);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await hold('Right').click();
   await page.locator('#compact [data-b="CROSS"]').click();
@@ -383,6 +387,27 @@ test('one pointer can move, press Cross, reverse and hold a trigger', async t =>
     stick(-1,7), stick(0,8), button('R2','release',9)]);
 });
 
+test('the shape buttons can be held without a right-click', async t => {
+  const page = await remote(t);
+  for (const layout of ['standard', 'right']) {
+    await page.locator(`[data-layout="${layout}"]`).click();
+    await page.locator('#holdMode').check();
+    for (const [name, button] of [['Cross', 'CROSS'], ['Circle', 'CIRCLE'], ['Square', 'SQUARE'], ['Triangle', 'TRIANGLE']]) {
+      const hold = page.getByRole('button', {name: `Hold ${name}`, exact: true});
+      const steps = async () => (await sent(page)).map(m => `${m.button} ${m.action}`);
+      await sent(page);
+      await hold.click();
+      assert.equal(await hold.getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('#held').textContent(), `Held: ${button}`);
+      await page.locator(`${layout === 'standard' ? '#overlay' : '#compact'} [data-b="${button}"]`).first().click();
+      assert.deepEqual(await steps(), [`${button} press`], 'an ordinary click does not let go of it');
+      await hold.press('Enter');
+      assert.deepEqual(await steps(), [`${button} release`]);
+      assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    }
+  }
+});
+
 test('all hold exit paths clear state and never restore live gestures', async t => {
   const page = await remote(t);
   for (const reason of ['reload','release','blur','tab','disconnect','layout','reset','socket']) {
@@ -394,6 +419,7 @@ test('all hold exit paths clear state and never restore live gestures', async t 
     await sent(page);
     if (reason === 'reload') {
       await page.reload();
+  await openAll(page);
       assert.ok(await page.locator('#holdMode').isChecked());
     }
     if (reason === 'release') await page.locator('#releaseHolds').press('Enter');
@@ -442,8 +468,9 @@ test('late Space or click on Stop cannot consent to a replacement request', asyn
   assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
 });
 
-test('an active Standard drag cannot leave a phantom fixed direction', async t => {
+test('an active drag cannot leave a phantom fixed direction', async t => {
   const page = await remote(t);
+  await page.locator('[data-layout="left"]').click();
   await page.locator('#holdMode').check();
   await page.locator('[data-hold="Right"]').focus();
   await page.locator('[data-stick="left"]').hover({position:{x:10,y:60}});
@@ -613,13 +640,14 @@ for (const side of ['left', 'right']) {
   test(side + ' layout keeps both sticks and every button beside the picture', async t => {
     const page = await remote(t);
     await page.setViewportSize({width: 1540, height: 788});  // Chrome on a 1920x1080 laptop at 125%.
-    const names = await page.locator('#standard [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
+    await page.locator('#platformer').check();
+    const names = await page.locator('#overlay [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
     await page.locator('[data-layout="' + side + '"]').click();
     const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
     assert.deepEqual(shown, names);
     await page.locator('#holdMode').check();
     await page.evaluate(() => scrollTo(0, 0));
-    for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
+    for (const control of await page.locator('[data-b]:visible, #jump, [data-stick], [data-hold], #live, #releaseHolds').all()) {
       const box = await control.boundingBox();
       assert.ok(box.y >= 0 && box.y + box.height <= 788, await control.evaluate(el => el.outerHTML));
     }
@@ -633,9 +661,503 @@ for (const side of ['left', 'right']) {
       assert.equal(frames.at(-1).phase, 'end');
     }
     await page.locator('[data-layout="standard"]').click();
-    assert.equal(await page.locator('#standard [data-stick]:visible').count(), 2);
+    assert.equal(await page.locator('#overlay [data-stick]:visible').count(), 2);
   });
 }
+
+async function fullPage(t) {
+  const page = await videoPage(t);
+  await page.locator('[data-layout="right"]').click();
+  await page.setViewportSize({width: 1366, height: 768});
+  // Stands in for the browser's own screen, so the tests do not depend on a real display.
+  await page.evaluate(() => {
+    let element = null;
+    const change = to => { element = to; document.dispatchEvent(new Event('fullscreenchange')); };
+    window.keysLocked = [];
+    Object.defineProperty(document, 'fullscreenElement', {get: () => element});
+    Element.prototype.requestFullscreen = async function () { change(this); };
+    document.exitFullscreen = async () => change(null);
+    Object.defineProperty(navigator, 'keyboard', {value: {}});  // Chrome gives it to secure pages only.
+    navigator.keyboard.lock = async keys => { keysLocked.push(...keys); };
+    navigator.keyboard.unlock = () => { keysLocked.length = 0; };
+  });
+  const full = () => page.evaluate(() => [Boolean(document.fullscreenElement), isFull()]);
+  // Drag a stick from its middle and let go. (0, -1) is the top.
+  const push = async (which, x, y) => {
+    const box = await page.locator(`#overlay [data-stick="${which}"]`).boundingBox();
+    const middle = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(...middle);
+    await page.mouse.down();
+    await page.mouse.move(middle[0] + box.width / 2 * x, middle[1] + box.height / 2 * y, {steps: 3});
+    await page.mouse.up();
+  };
+  const holding = () => page.locator('#held').textContent();
+  await page.evaluate(() => showTools(false));
+  await page.locator('#full').click();
+  await sent(page);
+  return {page, full, push, holding};
+}
+const plain = messages => messages.map(({seq, ...rest}) => rest);
+const inside = async (page, inner) => {
+  const box = await page.locator(inner).boundingBox(), size = page.viewportSize();
+  return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
+};
+
+test('the page shows the picture with the same controller on it, and tucks the rest away', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => { showTools(false); $('extras').open = false; });
+  const contains = async (outer, inner) => {
+    const [a, b] = [await page.locator(outer).boundingBox(), await page.locator(inner).boundingBox()];
+    return b.x >= a.x && b.y >= a.y && b.x + b.width <= a.x + a.width + 1 && b.y + b.height <= a.y + a.height + 1;
+  };
+  for (const [width, height] of [[1540, 788], [1024, 600], [800, 600]]) {
+    await page.setViewportSize({width, height});
+    for (const size of [100, 200]) {
+      await page.evaluate(size => changeLook({size}), size);
+      assert.ok(await contains('#screenbox', '#overlay'), `size ${size} at ${width}`);
+    }
+    assert.ok(await inside(page, '#screenbox') && await inside(page, '#pageTools'));
+  }
+  for (const id of ['#compact', '#look', '#typetext', '#feed', '#wake', '#holdBar']) assert.equal(await page.locator(id).isVisible(), false, id);
+  await sent(page);
+  // Hold Jump forward to walk and jump, and hold a button as well.
+  await page.evaluate(() => $('platformer').click());
+  await sent(page);
+  await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
+  await page.locator('#jump').click();
+  assert.deepEqual((await sent(page)).map(m => [m.button || m.stick, m.action || m.phase]),
+    [['R2', 'press'], ['left', 'start'], ['CROSS', 'press'], ['CROSS', 'release'], ['left', 'end']]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: R2');
+  assert.ok(await contains('#screenbox', '#holdBar'));
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  // Settings opens over the picture, clear of the controller at its normal size.
+  await page.setViewportSize({width: 1540, height: 788});
+  await page.evaluate(() => changeLook({size: 100}));
+  await page.locator('#pageTools').press('Enter');
+  assert.ok(await contains('#screenbox', '#look'));
+  const [look, pad] = [await page.locator('#look').boundingBox(), await page.locator('#overlay').boundingBox()];
+  assert.ok(look.x + look.width <= pad.x);
+  await page.locator('#toolsClose').press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'pageTools');
+  // On a phone the controller goes below the picture.
+  await page.setViewportSize({width: 390, height: 844});
+  const [picture, below] = [await page.locator('#screenbox').boundingBox(), await page.locator('#overlay').boundingBox()];
+  assert.ok(below.y >= picture.y + picture.height && below.x >= 0 && below.x + below.width <= 390);
+});
+
+test('turning Live view off lets go of held buttons', async t => {
+  const page = await videoPage(t);
+  await page.evaluate(() => showTools(false));
+  await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
+  assert.equal(await page.locator('#held').textContent(), 'Held: R2');
+  await sent(page);
+  await page.locator('#live').uncheck();
+  assert.ok((await sent(page)).some(m => m.type === 'release_all'));
+  assert.equal(await page.locator('#holdBar').isVisible(), false);
+});
+
+test('nothing moves the player once the left stick is let go', async t => {
+  const {page, push} = await fullPage(t);
+  const pad = page.locator('#overlay [data-stick="left"]');
+  const stopped = async what => {
+    const moves = await sent(page);
+    assert.deepEqual(plain(moves.slice(-1)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}], what);
+    assert.equal(await pad.locator('.knob').evaluate(el => el.style.transform), '', what);
+    await page.waitForTimeout(100);
+    assert.deepEqual(await sent(page), [], what + ', later');
+  };
+  for (const [x, y] of [[0, -1], [1, 0], [.3, 0], [.05, .05], [3, 3]]) {
+    await push('left', x, y);
+    await stopped(`a push to ${x}, ${y}`);
+  }
+  await pad.click({position: {x: 20, y: 50}});
+  await stopped('a click on its edge');
+  await pad.dblclick({position: {x: 20, y: 50}});
+  await stopped('a double click');
+});
+
+test('on the normal page, Esc lets go of whatever is pressed, and later moves are ignored', async t => {
+  const page = await videoPage(t);
+  await page.evaluate(() => { $('platformer').click(); document.activeElement.blur(); });
+  const esc = async () => {
+    await sent(page);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#look').isVisible(), true, 'the first Esc only lets go');
+    await isNeutral(page);
+  };
+  for (const layout of ['standard', 'left', 'right']) {
+    await page.locator(`[data-layout="${layout}"]`).click();
+    const pad = layout === 'standard' ? '#overlay' : '#compact';
+    for (const control of [`${pad} [data-b="R2"]`, '#jump', '[data-stick="left"]', '[data-stick="right"]']) {
+      const box = await page.locator(control).boundingBox();
+      await page.locator(control).hover({position: {x: box.width * .8, y: box.height / 2}});
+      await page.mouse.down();
+      assert.ok((await sent(page)).length, `${layout} ${control} is pressed`);
+      await esc();
+      await page.mouse.move(box.x + 5, box.y + 5);
+      await page.mouse.up();
+      await page.waitForTimeout(60);
+      assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${layout} ${control}`);
+    }
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.down('ArrowUp');  // The same for a key.
+    await esc();
+    await page.keyboard.up('ArrowUp');
+    assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${layout} key`);
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#look').isVisible(), false, 'with nothing pressed, Esc closes Settings');
+});
+
+test('Esc in the middle of a click or Space on a Hold button cancels it', async t => {
+  const page = await videoPage(t);
+  for (const layout of ['standard', 'right']) {
+    await page.evaluate(() => showTools(true));
+    await page.locator(`[data-layout="${layout}"]`).click();
+    await page.locator('#holdMode').check();
+    for (const name of ['L2', 'Right']) {
+      const hold = page.locator(`[data-hold="${name}"]`);
+      for (const [down, up] of [
+        [async () => { await hold.hover(); await page.mouse.down(); }, () => page.mouse.up()],
+        [async () => { await hold.focus(); await page.keyboard.down(' '); }, () => page.keyboard.up(' ')],
+      ]) {
+        await sent(page);
+        await down();
+        await page.keyboard.down('Escape');
+        await page.keyboard.down('Escape');  // Holding Esc repeats it.
+        await page.keyboard.up('Escape');
+        await up();
+        assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${layout} ${name}`);
+        assert.equal(await page.locator('#held').textContent(), 'Held: none');
+        assert.ok(await page.locator('#look').isVisible(), 'one press of Esc does one thing');
+      }
+    }
+    await page.locator('#holdMode').uncheck();
+  }
+});
+
+test('open Settings never covers Release all or Stop and take over, by mouse or keyboard', async t => {
+  const page = await videoPage(t);
+  let version = 1;
+  // Every part of the button can be clicked, not just its middle.
+  const clear = selector => page.locator(selector).evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return [.05, .5, .95].every(x => [.1, .5, .9].every(y => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+  });
+  const tabTo = async selector => {
+    await page.evaluate(() => $('live').focus());
+    for (let i = 0; i < 80 && !await page.locator(selector).evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Shift+Tab');
+    assert.ok(await page.locator(selector).evaluate(el => el === document.activeElement), `Tab reaches ${selector}`);
+  };
+  for (const [width, height] of [[1366, 768], [1540, 788]]) {
+    await page.setViewportSize({width, height});
+    for (const layout of ['standard', 'left', 'right']) {
+      for (const place of layout === 'standard' ? ['bottom right', 'bottom left', 'top right', 'top left'] : ['bottom right']) {
+        const name = `${width} ${layout} ${place}`;
+        await page.evaluate(() => { scrollTo(0, 0); showTools(true); });
+        await page.locator(`[data-layout="${layout}"]`).click();
+        await page.locator('#lookPlace').selectOption(place);
+        for (const way of ['mouse', 'keyboard']) {
+          await page.evaluate(() => { toggleHold('L2'); showHolds(); if (!onPicture()) $('holdMode').checked = true; });
+          assert.ok(await clear('#releaseHolds'), `${name} Release all`);
+          assert.ok(await clear('[data-layout="left"]'), `${name} Settings`);
+          await sent(page);
+          if (way === 'mouse') await page.locator('#releaseHolds').click();
+          else { await tabTo('#releaseHolds'); await page.keyboard.press('Enter'); }
+          assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${name} ${way}`);
+          assert.equal(await page.locator('#held').textContent(), 'Held: none');
+          await page.evaluate(() => { $('holdMode').checked = false; });
+
+          await requestAssist(page, 'active', version++);
+          for (const y of [0, 300]) {
+            await page.evaluate(y => scrollTo(0, y), y);
+            assert.ok(await clear('#assistControl'), `${name} Stop, scrolled ${y}`);
+          }
+          await sent(page);
+          if (way === 'mouse') await page.locator('#assistControl').click();
+          else { await tabTo('#assistControl'); await page.keyboard.press('Enter'); }
+          assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop'], `${name} ${way}`);
+          assert.ok(await page.locator('#look').isVisible(), 'Settings stays open');
+          await requestAssist(page, 'idle', version++);
+        }
+      }
+    }
+  }
+});
+
+test('in small or zoomed windows, Release all and Live view stay clear', async t => {
+  const page = await videoPage(t);
+  const clear = selector => page.locator(selector).evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return [.05, .5, .95].every(x => [.1, .5, .9].every(y => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+  });
+  const holdMany = () => page.evaluate(() => {
+    for (const name of ['L1', 'L2', 'R1', 'R2', 'UP', 'TRIANGLE', 'CIRCLE', 'SQUARE', 'CROSS']) toggleHold(name);
+    showHolds();
+  });
+  await page.setViewportSize({width: 911, height: 512});
+  await page.evaluate(() => { scrollTo(0, 0); showTools(true); });
+  await holdMany();
+  assert.ok(await clear('#releaseHolds'), 'with many holds beside open Settings');
+  await page.locator('#releaseHolds').click();
+
+  await page.setViewportSize({width: 1093, height: 614});
+  for (const layout of ['left', 'right']) {
+    await page.evaluate(() => { scrollTo(0, 0); showTools(true); });
+    await page.locator(`[data-layout="${layout}"]`).click();
+    assert.ok(await clear('#live') && await clear('#pageTools') && await clear('#full'), `${layout}: the row under the picture`);
+    await page.locator('#feedbackOpen').scrollIntoViewIfNeeded();
+    assert.ok(await clear('#feedbackOpen'), `${layout}: the end of Settings`);
+  }
+  await page.locator('[data-layout="standard"]').click();
+
+  await page.evaluate(() => setFull(true));
+  await requestAssist(page, 'waiting');
+  for (const place of ['bottom right', 'bottom left', 'top right', 'top left']) {
+    await page.evaluate(place => { $('lookPlace').value = place; $('lookPlace').dispatchEvent(new Event('change', {bubbles: true})); }, place);
+    await holdMany();
+    assert.ok(await clear('#releaseHolds'), `full screen, ${place}, with a waiting request`);
+    await page.locator('#releaseHolds').click();
+    assert.ok(await clear('#assistControl') && await clear('#cancelRequest'), `${place}: the request, once nothing is held`);
+  }
+});
+
+test('a button pressed by a key and the mouse stays down until both let go', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => $('platformer').click());
+  const cross = async () => (await sent(page)).filter(m => m.button === 'CROSS').map(m => m.action);
+  for (const control of ['#jump', '#overlay [data-b="CROSS"]']) {
+    for (const keyFirst of [true, false]) {
+      await page.evaluate(() => document.activeElement.blur());
+      await page.locator(control).hover();
+      await page.keyboard.down('Enter');
+      await page.mouse.down();
+      await sent(page);
+      await (keyFirst ? page.keyboard.up('Enter') : page.mouse.up());
+      assert.deepEqual(await cross(), [], `${control}: still pressed by the other`);
+      await (keyFirst ? page.mouse.up() : page.keyboard.up('Enter'));
+      assert.deepEqual(await cross(), ['release'], `${control}: both let go`);
+    }
+  }
+});
+
+test('Jump forward walks and jumps while it is pressed, and lets go of both', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => $('platformer').click());
+  const jump = page.locator('#jump');
+  const steps = async () => (await sent(page)).map(m => m.type === 'release_all' ? m.type : `${m.button || m.stick} ${m.action || m.phase} ${m.y ?? ''}`.trim());
+  await jump.hover();
+  await page.mouse.down();
+  assert.deepEqual(await steps(), ['left start -1', 'CROSS press']);
+  await page.mouse.up();
+  assert.deepEqual(await steps(), ['CROSS release', 'left end 0']);
+  await page.mouse.down();
+  await page.mouse.move(5, 5);  // Sliding off counts as letting go.
+  await page.mouse.up();
+  assert.deepEqual((await steps()).slice(2), ['CROSS release', 'left end 0']);
+  await jump.hover();
+  await page.mouse.down();
+  await steps();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.mouse.up();
+  assert.deepEqual(await steps(), ['release_all']);
+  assert.equal(await jump.evaluate(el => el.className), '');
+  await jump.press('Enter');  // From a keyboard it is one short jump.
+  await page.waitForTimeout(700);
+  assert.deepEqual(await steps(), ['left start -1', 'CROSS press', 'CROSS release', 'left end 0']);
+  // The end of a canceled jump must not cut the next one short.
+  await jump.press('Enter');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await jump.press('Enter');
+  await steps();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await steps(), []);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await steps(), ['CROSS release', 'left end 0']);
+  // Nor may letting go of Space start a jump that was already canceled.
+  await jump.focus();
+  await page.keyboard.down(' ');
+  await page.evaluate(() => leavePage());
+  await steps();
+  await page.keyboard.up(' ');
+  assert.deepEqual(await steps(), []);
+  // A stick grabbed during a keyboard jump stays with the player when the jump ends.
+  const pad = await page.locator('#overlay [data-stick="left"]').boundingBox();
+  await jump.press('Enter');
+  await page.mouse.move(pad.x + 20, pad.y + pad.height / 2);
+  await page.mouse.down();
+  await steps();
+  await page.waitForTimeout(700);
+  assert.deepEqual(await steps(), ['CROSS release']);
+  await page.mouse.up();
+  assert.deepEqual(await steps(), ['left end 0']);
+});
+
+test('full screen shows only the picture and a controller that works', async t => {
+  const {page, full} = await fullPage(t);
+  assert.deepEqual(await full(), [true, true]);
+  assert.deepEqual(await page.evaluate(() => keysLocked), ['Escape']);
+  assert.deepEqual(await page.locator('#screenbox').boundingBox(), {x: 0, y: 0, width: 1366, height: 768});
+  assert.equal(await page.locator('#compact').isVisible(), false);
+  assert.equal(await page.locator('#holdBar').isVisible(), false);
+  assert.ok(await inside(page, '#overlay'));
+  await page.locator('#overlay [data-b="CROSS"]').click();
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release']]);
+  await page.locator('#fullTools').click();
+  await page.locator('#holdMode').check();
+  await page.locator('#toolsClose').click();
+  await page.locator('#overlay [data-hold="L2"]').click();
+  assert.equal(await page.locator('#held').textContent(), 'Held: L2');
+  assert.ok(await page.locator('#releaseHolds').isVisible() && await inside(page, '#overlay'));
+  await page.locator('#fullExit').click();
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.deepEqual(await full(), [false, false]);
+  assert.ok(await page.locator('#compact [data-stick="left"]').isVisible() && await page.locator('#view #holds #holdMode').isVisible());
+});
+
+test('platformer mode adds Jump forward and is remembered', async t => {
+  const page = await remote(t);
+  const jump = page.locator('#jump'), mode = page.locator('#platformer');
+  assert.equal(await jump.isVisible(), false, 'the plain controller comes first');
+  for (const on of [true, false]) {
+    await mode.setChecked(on);
+    assert.equal(await jump.isVisible(), on);
+    await page.reload();
+    await openAll(page);
+    assert.equal(await mode.isChecked(), on);
+    assert.equal(await jump.isVisible(), on);
+  }
+});
+
+test('in full screen, a click taps a button and a right-click holds it', async t => {
+  const {page, push, holding} = await fullPage(t);
+  const button = name => page.locator(`#overlay [data-b="${name}"]`);
+  await button('CROSS').click();
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release']]);
+  await button('R2').click({button: 'right'});
+  await button('L2').click({button: 'right'});
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R2', 'press'], ['L2', 'press']]);
+  assert.equal(await button('R2').getAttribute('aria-pressed'), 'true');
+  assert.equal(await holding(), 'Held: R2, L2');
+  await button('R2').click({button: 'right'});
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R2', 'release']]);
+  await push('left', 0, -1);  // Holding goes on while the stick moves.
+  assert.ok((await sent(page)).every(m => m.stick === 'left'));
+  assert.equal(await holding(), 'Held: L2');
+  assert.equal(await page.evaluate(() => $('screenbox').dispatchEvent(new MouseEvent('contextmenu', {cancelable: true}))), false);
+  await page.locator('#releaseHolds').click();
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.equal(await page.locator('#holdBar').isVisible(), false);
+  await page.locator('#fullExit').click();
+  await sent(page);
+  await page.locator('#compact [data-b="R2"]').click({button: 'right'});
+  assert.deepEqual(await sent(page), [], 'outside full screen, right-click is the browser\'s own');
+});
+
+test('game keys keep working after a right-click hold', async t => {
+  const page = await videoPage(t);
+  await page.evaluate(() => { showTools(false); document.activeElement.blur(); });
+  await page.locator('#overlay [data-b="L2"]').click({button: 'right'});
+  await sent(page);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['UP', 'press'], ['UP', 'release'], ['CROSS', 'press'], ['CROSS', 'release']]);
+});
+
+test('with the big buttons, losing the picture or turning it off stops a held Move', async t => {
+  const page = await videoPage(t);
+  await page.locator('[data-layout="left"]').click();
+  await page.locator('#holdMode').check();
+  const stops = [() => page.evaluate(() => stopLive('No fresh picture.')), () => page.locator('#live').uncheck()];
+  for (const stop of stops) {
+    await page.locator('#live').check();
+    await page.locator('[data-hold="Right"]').click();
+    assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+    await sent(page);
+    await stop();
+    assert.ok((await sent(page)).some(m => m.type === 'release_all'));
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  }
+});
+
+test('Esc, a lost window, a lost connection, a lost picture and leaving full screen all let go', async t => {
+  const {page, full, holding} = await fullPage(t);
+  const ways = {
+    escape: () => page.keyboard.press('Escape'),
+    blur: () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
+    picture: () => page.evaluate(() => stopLive('Connection unknown. Live view is off.')),
+    exit: () => page.evaluate(() => document.exitFullscreen()),  // A long Esc, or a browser that keeps Esc for itself.
+    connection: () => page.evaluate(() => sockets.at(-1).close()),
+  };
+  for (const [name, leave] of Object.entries(ways)) {
+    if (!(await full())[1]) await page.locator('#full').click();
+    if (await page.locator('#tools').isVisible()) await page.locator('#toolsClose').click();
+    await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
+    assert.equal(await holding(), 'Held: R2', name);
+    await sent(page);
+    await leave();
+    assert.equal(await holding(), 'Held: none', name);
+    if (name !== 'connection') assert.equal((await sent(page)).at(-1).type, 'release_all', name);  // There the server lets go.
+    if (name === 'escape') assert.deepEqual(await full(), [true, true], 'the first Esc only stops');
+    if (name === 'picture') assert.ok(await page.locator('#live').isVisible(), 'a lost picture brings up Live view');
+  }
+});
+
+test('keyboard shortcuts keep working in full screen', async t => {
+  const {page} = await fullPage(t);
+  await page.locator('#fullTools').click();
+  await page.locator('#toolsClose').click();
+  await sent(page);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('q');
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['UP', 'press'], ['UP', 'release'], ['L1', 'press'], ['L1', 'release']]);
+  await page.keyboard.press('Enter');
+  assert.ok(await page.locator('#tools').isVisible());
+  assert.deepEqual(await sent(page), []);
+});
+
+test('Esc closes Settings, then leaves full screen, also when the browser refuses it', async t => {
+  const {page, full} = await fullPage(t);
+  await page.locator('#fullTools').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#tools').isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await full(), [false, false]);
+  await page.evaluate(() => { Element.prototype.requestFullscreen = () => Promise.reject(Error('no')); });
+  await page.locator('#full').click();
+  assert.deepEqual(await full(), [false, true], 'without the browser it still fills the window');
+});
+
+test('the controller look is set by clicks, saved and never leaves the screen', async t => {
+  const {page} = await fullPage(t);
+  await page.locator('#fullTools').click();
+  await page.locator('#lookPlace').selectOption('top left');
+  await page.locator('[data-color="#ffffff"]').click();
+  await page.locator('[data-show="middle"]').uncheck();
+  await page.locator('#holdMode').check();  // The tallest it gets.
+  const size = await page.locator('#lookSize').boundingBox();
+  await page.mouse.click(size.x + size.width - 2, size.y + size.height / 2);
+  for (const id of ['#overlay', '#tools', '#fullBar']) assert.ok(await inside(page, id), id);
+  const box = await page.locator('#overlay').boundingBox();
+  assert.ok(box.x < 20 && box.y < 20);
+  assert.ok(box.y + box.height < (await page.locator('#fullBar').boundingBox()).y, 'Exit stays free');
+  assert.equal(await page.locator('#overlay [data-b="PS"]').isVisible(), false);
+  assert.equal(await page.evaluate(() => getComputedStyle($('overlay')).color), 'rgb(16, 23, 43)', 'dark text on white');
+  await page.reload();
+  await openAll(page);
+  assert.equal(await page.locator('#lookPlace').inputValue(), 'top left');
+  assert.equal(await page.locator('#overlay [data-part="middle"]').getAttribute('hidden'), '');
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage['ps5-remote-layout']);
+    saved.look = {place: 'nowhere', size: 9000, clear: 'x', color: 'red', off: 5};
+    localStorage['ps5-remote-layout'] = JSON.stringify(saved);
+  });
+  await page.reload();
+  await openAll(page);
+  assert.deepEqual(await page.evaluate(() => [$('lookPlace').value, $('lookSize').value]), ['bottom right', '200']);
+});
 
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);
@@ -654,4 +1176,46 @@ test('a quick stick drag always sends where the mouse stopped', async t => {
   await page.mouse.up();
   await page.waitForTimeout(100);
   assert.equal((await sent(page)).at(-1).phase, 'end');  // Nothing late moves it again.
+});
+
+test('feedback sends only what was written, and only when asked', async t => {
+  const page = await remote(t);
+  const asked = [];
+  await page.context().route('https://github.com/**', route => {
+    asked.push(route.request().url());
+    return route.fulfill({contentType: 'text/html', body: ''});
+  });
+  await page.locator('#feedbackOpen').click();
+  await page.locator('#feedbackSend').click();
+  assert.equal(await page.locator('#feedback').evaluate(el => el.open), true, 'an empty box stays open');
+  const words = '跳&?'.repeat(200);
+  await page.locator('#feedbackText').fill(words);
+  assert.deepEqual(asked, []);
+  const [opened] = await Promise.all([page.waitForEvent('popup'), page.locator('#feedbackSend').click()]);
+  await opened.waitForLoadState();
+  await opened.close();
+  assert.equal(asked.length, 1);
+  assert.deepEqual([...new URL(asked[0]).searchParams], [['title', 'Feedback'], ['body', words]]);
+  assert.ok(encodeURIComponent('跳'.repeat(800)).length < 8000, 'the longest text still fits');
+  await page.locator('#feedback').getByRole('button', {name: 'Close'}).click();
+  assert.equal(await page.locator('#feedback').evaluate(el => el.open), false);
+});
+
+test('feedback opens over full screen, lets go of everything and keeps keys from the game', async t => {
+  const {page, full, holding} = await fullPage(t);
+  await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
+  assert.notEqual(await holding(), 'Held: none');
+  await page.locator('#fullTools').click();
+  await page.locator('#feedbackOpen').click();
+  assert.equal(await holding(), 'Held: none');
+  await sent(page);
+  await page.locator('#feedbackNote').click();
+  await page.evaluate(() => document.activeElement.blur());
+  for (const key of ['Enter', 'ArrowUp', 's']) await page.keyboard.press(key);
+  assert.deepEqual(await sent(page), []);
+  await page.setViewportSize({width: 640, height: 480});
+  assert.ok(await inside(page, '#feedback'));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#feedback').evaluate(el => el.open), false);
+  assert.deepEqual(await full(), [true, true], 'Esc closes only the form');
 });

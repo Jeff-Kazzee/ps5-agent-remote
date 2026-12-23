@@ -193,6 +193,9 @@ class NativeSession:
             log.info("PS5 %s the picture", "is blanking" if code else "is showing")
         elif etype == EV_LOGIN_PIN:
             log.warning("PS5 asked for a login PIN (console has a login passcode). Not supported yet.")
+            self.quit_reason = ("this PS5 user has a login passcode, which PS5 Remote cannot enter yet. "
+                                "Turn the passcode off on the PS5, or use a user without one")
+            self._connected_evt.set()  # Fail now with the reason, not after a long wait.
 
     def _on_log(self, level, msg, _user) -> None:
         text = msg.decode(errors="replace") if msg else ""

@@ -14,41 +14,25 @@ import os
 import secrets
 import time
 from collections import deque
-from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
 from assist import Assist
+import autostart
+from config import PORT, ROOT  # First, because it loads .env.local.
 import ddp
 import store
 from ps5native import NativeSession, register
 from psn import PSN, PSNError
 
-ROOT = Path(__file__).parent
-
-
-def _load_env_local() -> None:
-    """Read KEY=value lines from .env.local unless already in the environment."""
-    path = ROOT / ".env.local"
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"'))
-
-
-_load_env_local()
-
 PS5_HOST = os.environ.get("PS5_HOST", "").strip()
-PORT = int(os.environ.get("REMOTE_PORT", "8765"))
 IDLE_DISCONNECT_S = int(os.environ.get("IDLE_DISCONNECT_S", "900"))
 RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
 MAX_PLAY_MS = 30000
 MAX_FRAME_AGE_S = 2.0
+PICTURE_RECHECK_S = 0.04  # While waiting for a picture, how often to look at the session again.
 VALID_BUTTONS = {
     "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
     "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
@@ -114,6 +98,7 @@ class Viewer:
 class Remote:
     def __init__(self, host: str):
         self.host = host
+        self.found: dict[str, dict] = {}
         self.status: dict = {}
         self.lock = asyncio.Lock()
         self.last_input = 0.0
@@ -184,8 +169,11 @@ class Remote:
         }
 
     async def refresh_status(self) -> None:
-        if not self.host:
+        host = self.host
+        if not host:
             consoles = await asyncio.to_thread(ddp.search, None, 2.0)
+            if self.host:
+                return  # find() chose one meanwhile.
             if not consoles:
                 self.status = {}
                 self.message = "No PS5 found on this network. Turn it on, or set PS5_HOST."
@@ -198,8 +186,43 @@ class Remote:
             if self.message.startswith("No PS5 found"):
                 self.message = ""
             return
-        st = await asyncio.to_thread(ddp.status, self.host)
+        st = await asyncio.to_thread(ddp.status, host)
+        if self.host != host:
+            return  # find() moved on, so this answer is about the old address.
         self.status = st or {}
+
+    async def find(self, linking: bool = False) -> dict:
+        """Look for the linked PS5 again, for example after its address changed. Links are kept.
+
+        When linking, any PS5 will do. If several answer, the player picks one with choose().
+        """
+        if self.connected() and not linking:
+            return {"ok": True}
+        try:
+            consoles = await asyncio.to_thread(ddp.search, None, 3.0)
+        except OSError:  # No network at all.
+            return {"ok": False, "error": "This PC is not on a network. Connect it to the same network as the PS5."}
+        self.found = {c["ip"]: c for c in consoles}
+        saved = store.load()["consoles"]
+        if linking and len(consoles) > 1:
+            return {"ok": False, "error": "More than one PS5 answered. Choose the one to link.", "choices": [
+                {"ip": c["ip"], "name": c.get("host-name", "PS5"), "linked": c.get("host-id", "").upper() in saved}
+                for c in consoles]}
+        pick = next((c for c in consoles if linking or not saved or c.get("host-id", "").upper() in saved), None)
+        if pick:
+            return self.choose(pick["ip"])
+        return {"ok": False, "error": "No PS5 answered.", "other": consoles[0].get("host-name", "PS5") if consoles else ""}
+
+    def choose(self, ip: str) -> dict:
+        """Use one of the consoles that find() saw."""
+        if ip not in self.found:
+            return {"ok": False, "error": "That PS5 is gone. Look again."}
+        if ip != self.host:
+            self.disconnect()
+        self.host, self.status = ip, self.found[ip]
+        if self.message.startswith("No PS5 found"):
+            self.message = ""
+        return {"ok": True}
 
     async def poll(self) -> None:
         while True:
@@ -515,7 +538,7 @@ class Remote:
                 jpg = await self.capture(session, width, 80, enhance, crop)
                 return (stamp, jpg) if jpg and self.current_view(assist_id) else None
             try:
-                await asyncio.wait_for(ready.wait(), 0.04)  # Also recheck the session regularly.
+                await asyncio.wait_for(ready.wait(), PICTURE_RECHECK_S)
             except asyncio.TimeoutError:
                 pass
         return None
@@ -580,7 +603,7 @@ class Remote:
         await asyncio.sleep(0.4)
         if submit:
             self.controller(run).keyboard_accept()
-        self.note(source, f"type {text!r}" + (" and submit" if submit else ""))
+        self.note(source, f"type {len(text)} characters" + (" and submit" if submit else ""))
         return {
             "ok": True,
             "keyboard_was_open": was_open,
@@ -633,11 +656,14 @@ class Remote:
         account_id = store.account_id_bytes(data)
         if not account_id:
             return {"ok": False, "error": "Sign in first (step 1)."}
-        await self.refresh_status()
-        if self.status.get("status_code") != 200:
-            return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
         try:
+            await self.refresh_status()
+            if self.status.get("status_code") != 200:
+                return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
             res = await asyncio.to_thread(register, self.host, account_id, pin)
+        except OSError as err:
+            return {"ok": False, "error": "This PC could not reach the PS5. Check that both are on the same network, "
+                                          f"then try again. ({err})"}
         except (ValueError, RuntimeError) as err:
             return {"ok": False, "error": str(err)}
         mac = res["mac"] if res["mac"] != "000000000000" else self.mac()
@@ -660,8 +686,53 @@ async def body_of(req: web.Request) -> dict:
         return {}
 
 
+# No other website may show these pages inside its own, where a hidden one could start the picture.
+PAGE_HEADERS = {"Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'"}
+
+
 async def index(_req):
-    return web.FileResponse(ROOT / "web" / "index.html")
+    if not store.load()["consoles"]:
+        raise web.HTTPFound("/setup")
+    return web.FileResponse(ROOT / "web" / "index.html", headers=PAGE_HEADERS)
+
+
+# ---------- setup and start page ----------
+async def setup_page(_req):
+    return web.FileResponse(ROOT / "web" / "setup.html", headers=PAGE_HEADERS)
+
+
+async def setup_info(_req):
+    return web.json_response({
+        "app": "ps5-agent-remote",
+        "folder": str(ROOT),
+        "pid": os.getpid(),
+        "saved": bool(store.load()["consoles"]),
+        "start_with_windows": autostart.enabled(),
+    })
+
+
+async def setup_find(req):
+    b = await body_of(req)
+    result = remote.choose(str(b["ip"])) if b.get("ip") else await remote.find(bool(b.get("linking")))
+    return web.json_response({**result, "state": remote.snapshot()})
+
+
+async def setup_autostart(req):
+    try:
+        autostart.turn(bool((await body_of(req)).get("on")))
+    except OSError as err:
+        return web.json_response({"ok": False, "error": f"Windows did not allow that change: {err}"})
+    return web.json_response({"ok": True, "start_with_windows": autostart.enabled()})
+
+
+def stop_server():
+    raise web.GracefulExit
+
+
+async def setup_quit(_req):
+    remote.disconnect()
+    asyncio.get_running_loop().call_later(0.3, stop_server)  # After this answer has gone out.
+    return web.json_response({"ok": True})
 
 
 async def assist_step(req):
@@ -992,6 +1063,11 @@ def main() -> None:
     app = web.Application(middlewares=[web.middleware(local_browser_only)])
     app.add_routes([
         web.get("/", index),
+        web.get("/setup", setup_page),
+        web.get("/api/setup", setup_info),
+        web.post("/api/setup/find", setup_find),
+        web.post("/api/setup/start-with-windows", setup_autostart),
+        web.post("/api/setup/quit", setup_quit),
         web.get("/api/state", state),
         web.get("/api/activity", activity),
         web.get("/api/debug", debug),
@@ -1015,7 +1091,7 @@ def main() -> None:
     app.on_cleanup.append(on_cleanup)
     where = PS5_HOST or "auto-discovery"
     print(f"PS5 Agent Remote: http://127.0.0.1:{PORT}  (PS5: {where})", flush=True)
-    web.run_app(app, host="127.0.0.1", port=PORT, print=None)
+    web.run_app(app, host="127.0.0.1", port=PORT, print=None, shutdown_timeout=1)
 
 
 if __name__ == "__main__":

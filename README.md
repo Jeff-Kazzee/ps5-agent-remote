@@ -59,14 +59,13 @@ the frames.
 
 ## Connect
 
-Requires Windows 10 or 11, 64-bit, Python 3.11 or newer, and a PS5 on the same
-home network with a PlayStation Network account signed in.
+Requires Windows 10 or 11, 64-bit, and a PS5 on the same home network with a
+PlayStation Network account signed in. There are no commands to type.
 
-1. **Install** Python, this project and its packages. See [01 Install](docs/01-install.md).
-2. **Prepare the PS5.** Turn on Remote Play and network wake. See [02 PS5 setup](docs/02-ps5-setup.md).
-3. **Start it.** Double-click `start.cmd`. Your browser opens `http://127.0.0.1:8765`.
-4. **Sign in and link.** Paste your PSN sign-in token, then type the 8-digit PIN from the PS5.
-5. **Connect your agent.** Run the command at the top of this page.
+1. **Install.** Download `PS5-Remote.zip` from the [newest release](https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/latest), choose **Extract All**, and open **Set up PS5 Remote** in the new folder. See [01 Install](docs/01-install.md).
+2. **Follow the page that opens.** It guides you through the PlayStation sign-in, the PS5 setting and the 8-digit number from the TV. It works with one mouse, with the keyboard alone, and names every control for a screen reader. See [02 PS5 setup](docs/02-ps5-setup.md), which also says [where you may need help](docs/02-ps5-setup.md#what-you-can-do-alone).
+3. **From then on, open PS5 Remote** on the desktop. It can also open when you sign in to Windows.
+4. **Connect your agent**, if you use one. Run the command at the top of this page.
 
 | Client | Setup | Clean-machine test |
 | --- | --- | --- |
@@ -84,7 +83,7 @@ home network with a PlayStation Network account signed in.
 
 - **One session, two drivers.** `server.py` owns the Remote Play session. The page and the agent share it, so they never fight over the console.
 - **A maintained protocol.** [`ps5bridge.dll`](native/bridge.c) is chiaki-ng's libchiaki plus a small C API. chiaki-ng tracks PS5 firmware changes.
-- **A public binary build.** GitHub Actions builds the DLL from a tag with [`tools/build_native.py`](tools/build_native.py). The [release](https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/tag/v0.1.0) publishes its SHA-256.
+- **A public binary build.** GitHub Actions builds the DLL from a tag with [`tools/build_native.py`](tools/build_native.py). Each [release](https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/latest) publishes its SHA-256.
 - **Video on demand.** `ps5native.py` decodes H.264 with PyAV and keeps only the newest frame for screenshots. Live view plays the original H.264 in the browser.
 - **No relay.** The build replaces chiaki-ng's internet holepunch code with a stub. The only internet calls are PSN lookups to Sony.
 
@@ -107,8 +106,8 @@ stop, turn on **Require password at checkout** on the PS5. See
 
 ## Status
 
-Version [0.1.0](https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/tag/v0.1.0),
-published 2026-11-03. Early alpha. Windows only.
+Early alpha. Windows only. Get the
+[newest release](https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/latest).
 
 Known limits:
 
@@ -126,7 +125,7 @@ and "PS5" are trademarks of Sony Interactive Entertainment Inc.
 
 | Guide | What it covers |
 | --- | --- |
-| [01 Install](docs/01-install.md) | Python, download, packages, the native library |
+| [01 Install](docs/01-install.md) | Download, guided setup, updating, removing |
 | [02 PS5 setup](docs/02-ps5-setup.md) | Console settings, sign-in, linking, purchase safety |
 | [03 Agents](docs/03-agents.md) | MCP clients and the tools |
 | [04 Using the remote](docs/04-using-the-remote.md) | The web page, shortcuts, live view, typing |
