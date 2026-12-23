@@ -1104,6 +1104,33 @@ test('when the pictures stop, held controls let go before new ones come', async 
   assert.equal(await page.locator('#live').isChecked(), true);
 });
 
+test('video that stops while connecting leaves no photos behind to end a later hold', async t => {
+  const page = await videoPage(t);
+  await page.evaluate(() => { clearInterval(feeding); });
+  await page.locator('#live').uncheck();
+  await page.evaluate(() => {
+    lastState.connected = false;
+    const answer = window.fetch;
+    window.fetch = (url, options) => url === '/api/action/connect'
+      ? new Promise(resolve => { window.connected = () => resolve(new Response('{"ok":true}')); }) : answer(url, options);
+  });
+  await page.locator('#live').check();
+  await page.waitForFunction(() => window.connected);
+  await page.evaluate(() => { sample(true); });
+  await page.locator('#video').waitFor({state: 'visible'});
+  await page.evaluate(() => { decoder.error(new Error('broken')); });
+  await page.locator('#screen').waitFor({state: 'visible'});
+  await page.evaluate(() => { connected(); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => playing());
+  await page.locator('#video').waitFor({state: 'visible'});
+  await page.waitForTimeout(100);
+  const before = await page.evaluate(() => photos);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => photos), before);
+  assert.equal(await page.locator('#screen').isVisible(), false);
+});
+
 test('turning a hold off keeps a button that a key still presses', async t => {
   const {page} = await fullPage(t);
   await page.keyboard.down('q');

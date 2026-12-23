@@ -1341,6 +1341,7 @@ $("live").addEventListener("change", async () => {
   const { signal } = liveRequest;
   let photos, video = false;
   const showPhotos = () => {
+    photos?.abort();  // Video may have stopped before connecting finished.
     photos = new AbortController();
     frame(AbortSignal.any([signal, photos.signal]));
   };
