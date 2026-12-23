@@ -1,0 +1,76 @@
+name: setup-windows
+
+# Runs "Set up PS5 Remote" on a clean Windows runner the way a person does, then
+# uses the shortcut it made. There is no PS5, so it stops at the setup page.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell  # Windows PowerShell 5.1, the one every PC has.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Put the app in a folder with spaces, as the ZIP does
+        run: |
+          git archive --format=zip -o "$env:RUNNER_TEMP\app.zip" --prefix="PS5 Remote/" HEAD
+          Expand-Archive "$env:RUNNER_TEMP\app.zip" "$env:RUNNER_TEMP\My files"
+          "APP=$env:RUNNER_TEMP\My files\PS5 Remote" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Set it up with no Python on the PATH
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          & "$env:APP\Set up PS5 Remote.cmd" -Unattended
+          if ($LASTEXITCODE -ne 0) { throw "Setup failed" }
+
+      - name: The shortcut starts one server and reuses it
+        run: |
+          $programs = [Environment]::GetFolderPath("Programs")
+          $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "PS5 Remote.lnk"
+          foreach ($link in $desktop, "$programs\PS5 Remote.lnk", "$programs\PS5 Remote settings.lnk") {
+            if (-not (Test-Path $link)) { throw "Missing $link" }
+          }
+          function Wait-For($What, $Test) {
+            for ($i = 0; $i -lt 60; $i++) { try { if (& $Test) { return "ok: $What" } } catch { }; Start-Sleep 1 }
+            throw "Not within a minute: $What"
+          }
+          $url = "http://127.0.0.1:8765"
+          function Get-Listeners { @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) }
+          Start-Process $desktop; Start-Process $desktop
+          Wait-For "the page answers" { (Invoke-WebRequest "$url/setup" -UseBasicParsing).Content -match "Set up PS5 Remote" }
+          Start-Process $desktop
+          Start-Sleep 8
+          $first = Get-Listeners
+          if ($first.Count -ne 1) { throw "Expected one server, found $($first.Count)" }
+          # A venv's python.exe starts the real one, so one server is a pair of processes.
+          Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%server.py%' AND Name LIKE 'python%'" | Format-Table ProcessId, ParentProcessId, CommandLine -Wrap
+
+          function Set-Auto($On) { Invoke-RestMethod "$url/api/setup/start-with-windows" -Method Post -ContentType application/json -Body "{`"on`": $On}" }
+          $startup = Join-Path ([Environment]::GetFolderPath("Startup")) "PS5 Remote.lnk"
+          if (-not (Set-Auto "true").start_with_windows -or -not (Test-Path $startup)) { throw "Start with Windows did not turn on" }
+
+          "Running setup again, as an update does, stops the old server first."
+          & "$env:APP\Set up PS5 Remote.cmd" -Unattended
+          if ($LASTEXITCODE -ne 0) { throw "Second setup failed" }
+          if ((Get-Listeners).Count) { throw "Setup left the old server running" }
+
+          "The copy in the Startup folder works on its own."
+          Start-Process $startup
+          Wait-For "the page answers again" { (Invoke-RestMethod "$url/api/setup").start_with_windows }
+          Set-Auto "false" | Out-Null
+          if (Test-Path $startup) { throw "Start with Windows did not turn off" }
+          Invoke-RestMethod "$url/api/setup/quit" -Method Post | Out-Null
+          Wait-For "the server stops" { -not (Get-Listeners).Count }
+
+      - name: Logs
+        if: always()
+        run: Get-ChildItem "$env:APP\*.log" | ForEach-Object { "== $($_.Name)"; Get-Content $_ }

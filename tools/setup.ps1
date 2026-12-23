@@ -1,0 +1,119 @@
+# Installs PS5 Remote into this folder and makes its shortcuts. "Set up PS5 Remote.cmd" runs it.
+# Needs no administrator rights and changes nothing outside this folder except the shortcuts.
+# Running it again repairs or updates the install, and keeps the sign-in and the PS5 link.
+# Keep this file plain ASCII. Windows PowerShell 5.1 misreads anything else.
+param([switch]$Unattended)  # For the automatic check: do not open the remote or wait for a key.
+
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"  # The progress bar makes downloads many times slower.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+$Root = Split-Path $PSScriptRoot
+$Venv = Join-Path $Root ".venv"
+$Python = Join-Path $Venv "Scripts\python.exe"
+$Dll = Join-Path $Root "native\ps5bridge.dll"
+
+# The Windows installers from python.org stop at 3.12.10. This build has the later security fixes.
+$PythonUrl = "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.12.16%2B20261110-x86_64-pc-windows-msvc-install_only.tar.gz"
+$PythonHash = "e23fe5b16926de1d81661b1a97352e89fb167549c55a6825796ccd0f32ec7f1b"
+# Only for a copy of the source without the file. The release ZIP already holds it.
+$DllUrl = "https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/download/v0.2.0/ps5bridge.dll"
+$DllHash = "0b16c5c7f8c97ac725d53ebeafc697cd1669ed08e6c44da8c6f5c84243e59936"
+
+function Get-Checked($Url, $Hash, $File) {
+  try { Invoke-WebRequest $Url -OutFile $File -UseBasicParsing }
+  catch { throw "A download failed. Check the internet connection. ($($_.Exception.Message))" }
+  if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $Hash) {
+    Remove-Item -LiteralPath $File
+    throw "A downloaded file was damaged, so it was deleted."
+  }
+}
+function Test-Venv {
+  if (-not (Test-Path -LiteralPath $Python)) { return $false }
+  try { & $Python -c "import sys; sys.exit(sys.version_info < (3, 11))"; return $LASTEXITCODE -eq 0 }
+  catch { return $false }
+}
+function Stop-Remote {
+  # A running remote locks files that an update replaces. Only stop the one in this folder.
+  if (-not (Test-Venv)) { return }
+  Push-Location -LiteralPath $Root
+  try { $port = & $Python -c "from config import PORT; print(PORT)" } finally { Pop-Location }
+  $url = "http://127.0.0.1:$port/api/setup"
+  try {
+    if ((Invoke-RestMethod $url -TimeoutSec 3).folder -ne $Root) { return }
+    Invoke-RestMethod "$url/quit" -Method Post -TimeoutSec 5 | Out-Null
+    Start-Sleep 3
+  } catch { }  # Nothing is running.
+}
+function New-Shortcut($Path, $Arguments, $About) {
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+  $link.TargetPath = Join-Path $Venv "Scripts\pythonw.exe"
+  $link.Arguments = $Arguments
+  $link.WorkingDirectory = $Root
+  $link.IconLocation = Join-Path $Root "assets\ps5-remote.ico"
+  $link.Description = $About
+  $link.Save()
+}
+
+$failed = $false
+try { Start-Transcript (Join-Path $Root "setup.log") | Out-Null } catch { }
+try {
+  Write-Host "Setting up PS5 Remote. This takes a few minutes and needs the internet."
+  Write-Host "You don't have to do anything in this window. Your browser opens when it is done."
+  Write-Host ""
+  if (-not [Environment]::Is64BitOperatingSystem) { throw "PS5 Remote needs 64-bit Windows 10 or 11." }
+
+  Stop-Remote
+  if (-not (Test-Venv)) {
+    Write-Host "Part 1 of 3: getting Python, which PS5 Remote runs on..."
+    $home312 = Join-Path $Root ".python"
+    $download = Join-Path $Root ".python-download"
+    foreach ($old in $Venv, $home312, $download) {
+      if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    }
+    New-Item -ItemType Directory $download | Out-Null
+    $archive = Join-Path $download "python.tar.gz"
+    Get-Checked $PythonUrl $PythonHash $archive
+    & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $download
+    if ($LASTEXITCODE -ne 0) { throw "Python could not be unpacked. Check that the disk has 1 GB free." }
+    Move-Item -LiteralPath (Join-Path $download "python") $home312
+    Remove-Item -LiteralPath $download -Recurse -Force
+    & (Join-Path $home312 "python.exe") -m venv $Venv
+    if ($LASTEXITCODE -ne 0) { throw "Python could not be set up in this folder." }
+  }
+
+  Write-Host "Part 2 of 3: getting the other parts..."
+  & $Python -m pip install --quiet --disable-pip-version-check --no-input --only-binary=:all: -r (Join-Path $Root "requirements.txt")
+  if ($LASTEXITCODE -ne 0) { throw "Some parts could not be downloaded. Check the internet connection." }
+  if (-not (Test-Path -LiteralPath $Dll)) { Get-Checked $DllUrl $DllHash $Dll }
+
+  Write-Host "Part 3 of 3: checking that it starts, and making the shortcuts..."
+  Push-Location -LiteralPath $Root
+  try { & $Python -c "import ps5native; ps5native.dll(); import server" } finally { Pop-Location }
+  if ($LASTEXITCODE -ne 0) {
+    throw "Windows or an antivirus app may have blocked a file. Look for a message from Windows Security about ps5bridge.dll."
+  }
+  $programs = [Environment]::GetFolderPath("Programs")
+  New-Shortcut (Join-Path ([Environment]::GetFolderPath("Desktop")) "PS5 Remote.lnk") "launch.py" "Open your PS5 on this PC"
+  New-Shortcut (Join-Path $programs "PS5 Remote.lnk") "launch.py" "Open your PS5 on this PC"
+  New-Shortcut (Join-Path $programs "PS5 Remote settings.lnk") "launch.py --settings" "Start with Windows, link a PS5, or turn PS5 Remote off"
+
+  Write-Host ""
+  Write-Host "Done. Use the PS5 Remote shortcut on your desktop from now on. Keep this folder:"
+  Write-Host $Root
+  if (-not $Unattended) {
+    Start-Process (Join-Path $Venv "Scripts\pythonw.exe") "launch.py" -WorkingDirectory $Root
+    Start-Sleep 5
+  }
+} catch {
+  $failed = $true
+  Write-Host ""
+  Write-Host "Setup did not finish."
+  Write-Host $_.Exception.Message
+  Write-Host "It is safe to open Set up PS5 Remote again. The details are in setup.log in this folder."
+}
+try { Stop-Transcript | Out-Null } catch { }
+if ($failed) {
+  if (-not $Unattended) { Read-Host "Press Enter to close this window" | Out-Null }
+  exit 1
+}

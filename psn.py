@@ -7,6 +7,7 @@ about one request every 3 seconds, so the library list is cached.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -47,12 +48,11 @@ class PSN:
         return self._client
 
     def set_npsso(self, npsso: str) -> dict:
-        npsso = npsso.strip().strip('"')
-        if npsso.startswith("{"):
-            import json
-            npsso = json.loads(npsso).get("npsso", "")
-        if len(npsso) != 64:
-            return {"ok": False, "error": "The NPSSO is 64 characters. Paste the npsso value, or the whole {\"npsso\": ...} text."}
+        # Take the value out of whatever was copied, such as a whole page with other words on it.
+        found = re.search(r"(?<![A-Za-z0-9])[A-Za-z0-9]{64}(?![A-Za-z0-9])", npsso)
+        if not found:
+            return {"ok": False, "error": "That does not hold the 64-character code. Copy everything on the code page and try again."}
+        npsso = found[0]
         os.environ["PSN_NPSSO"] = npsso
         self._client = None
         try:

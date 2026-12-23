@@ -972,6 +972,7 @@ $("live").addEventListener("change", async () => {
 });
 window.addEventListener("pagehide", () => stopLive("Live view is off."));
 tick(); setInterval(tick, 2000);
+if (location.hash === "#live") $("live").click();  // The start page asks for the picture.
 
 async function sendText() {
   const text = $("typetext").value; if (!text) return;

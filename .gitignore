@@ -1,4 +1,6 @@
 .venv/
+.python/
+.python-download/
 tests/node_modules/
 .buildenv/
 __pycache__/

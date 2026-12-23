@@ -1,6 +1,6 @@
 # 4. Using the remote
 
-Start the server with `start.cmd` and open http://127.0.0.1:8765.
+Open **PS5 Remote** on your desktop. It starts the server and opens the page.
 
 ## The page
 

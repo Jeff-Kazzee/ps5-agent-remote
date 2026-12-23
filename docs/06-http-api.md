@@ -11,6 +11,10 @@ isn't open.
 
 | Method | Path | Returns |
 |---|---|---|
+| GET | `/api/setup` | Whether a PS5 is linked, and whether PS5 Remote opens with Windows (`null` without a shortcut) |
+| POST | `/api/setup/find` | Look for the PS5 again. `{"any": true}` also accepts one that is not linked |
+| POST | `/api/setup/start-with-windows` | `{"on": true}` or `{"on": false}` |
+| POST | `/api/setup/quit` | Stop the server |
 | GET | `/api/state` | Power, running app, linked, connected, keyboard state, `protected_content`, message |
 | GET | `/api/activity` | Last 60 actions |
 | GET | `/api/debug` | Video stats and the raw discovery reply |

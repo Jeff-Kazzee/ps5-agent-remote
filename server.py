@@ -14,35 +14,18 @@ import os
 import secrets
 import time
 from collections import deque
-from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
 from assist import Assist
+import autostart
+from config import PORT, ROOT  # First, because it loads .env.local.
 import ddp
 import store
 from ps5native import NativeSession, register
 from psn import PSN, PSNError
 
-ROOT = Path(__file__).parent
-
-
-def _load_env_local() -> None:
-    """Read KEY=value lines from .env.local unless already in the environment."""
-    path = ROOT / ".env.local"
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"'))
-
-
-_load_env_local()
-
 PS5_HOST = os.environ.get("PS5_HOST", "").strip()
-PORT = int(os.environ.get("REMOTE_PORT", "8765"))
 IDLE_DISCONNECT_S = int(os.environ.get("IDLE_DISCONNECT_S", "900"))
 RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
@@ -200,6 +183,25 @@ class Remote:
             return
         st = await asyncio.to_thread(ddp.status, self.host)
         self.status = st or {}
+
+    async def find(self, any_console: bool = False) -> dict:
+        """Look for the PS5 again, for example after its address changed. Links are kept."""
+        if self.connected():
+            return {"ok": True}
+        try:
+            consoles = await asyncio.to_thread(ddp.search, None, 3.0)
+        except OSError:  # No network at all.
+            return {"ok": False, "error": "This PC is not on a network. Connect it to the same network as the PS5."}
+        saved = store.load()["consoles"]
+        pick = next((c for c in consoles if c.get("host-id", "").upper() in saved), None)
+        if not pick and consoles and (any_console or not saved):
+            pick = consoles[0]
+        if pick:
+            self.host, self.status = pick["ip"], pick
+            if self.message.startswith("No PS5 found"):
+                self.message = ""
+            return {"ok": True}
+        return {"ok": False, "error": "No PS5 answered.", "other": consoles[0].get("host-name", "PS5") if consoles else ""}
 
     async def poll(self) -> None:
         while True:
@@ -638,7 +640,7 @@ class Remote:
             return {"ok": False, "error": "The PS5 must be on (not in rest mode) to link."}
         try:
             res = await asyncio.to_thread(register, self.host, account_id, pin)
-        except (ValueError, RuntimeError) as err:
+        except (ValueError, RuntimeError, OSError) as err:
             return {"ok": False, "error": str(err)}
         mac = res["mac"] if res["mac"] != "000000000000" else self.mac()
         store.add_console(mac, res["nickname"], self.host, res["regist_key"], res["rp_key"])
@@ -661,7 +663,45 @@ async def body_of(req: web.Request) -> dict:
 
 
 async def index(_req):
+    if not store.load()["consoles"]:
+        raise web.HTTPFound("/setup")
     return web.FileResponse(ROOT / "web" / "index.html")
+
+
+# ---------- setup and start page ----------
+async def setup_page(_req):
+    return web.FileResponse(ROOT / "web" / "setup.html", headers={"Cache-Control": "no-cache"})
+
+
+async def setup_info(_req):
+    return web.json_response({
+        "app": "ps5-agent-remote",
+        "folder": str(ROOT),
+        "saved": bool(store.load()["consoles"]),
+        "start_with_windows": autostart.enabled(),
+    })
+
+
+async def setup_find(req):
+    result = await remote.find(bool((await body_of(req)).get("any")))
+    return web.json_response({**result, "state": remote.snapshot()})
+
+
+async def setup_autostart(req):
+    try:
+        autostart.turn(bool((await body_of(req)).get("on")))
+    except OSError as err:
+        return web.json_response({"ok": False, "error": f"Windows did not allow that change: {err}"})
+    return web.json_response({"ok": True, "start_with_windows": autostart.enabled()})
+
+
+def stop_server():
+    raise web.GracefulExit
+
+
+async def setup_quit(_req):
+    asyncio.get_running_loop().call_later(0.3, stop_server)  # After this answer has gone out.
+    return web.json_response({"ok": True})
 
 
 async def assist_step(req):
@@ -992,6 +1032,11 @@ def main() -> None:
     app = web.Application(middlewares=[web.middleware(local_browser_only)])
     app.add_routes([
         web.get("/", index),
+        web.get("/setup", setup_page),
+        web.get("/api/setup", setup_info),
+        web.post("/api/setup/find", setup_find),
+        web.post("/api/setup/start-with-windows", setup_autostart),
+        web.post("/api/setup/quit", setup_quit),
         web.get("/api/state", state),
         web.get("/api/activity", activity),
         web.get("/api/debug", debug),

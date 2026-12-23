@@ -1,0 +1,96 @@
+"""What the PS5 Remote shortcut runs: start the server if it is stopped, then open the page.
+
+It runs under pythonw, so there is no window. A failure shows a Windows message
+box, which a screen reader reads out. It never sends anything to the PS5.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+
+from config import PORT, ROOT
+
+URL = f"http://127.0.0.1:{PORT}"
+LOG = ROOT / "server.log"
+START_TIMEOUT_S = 60  # The first start on a slow PC can take a while.
+_local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _get(path: str) -> dict:
+    try:
+        with _local.open(URL + path, timeout=3) as reply:
+            data = json.load(reply)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def running_page() -> str | None:
+    """The page to open on a server that is already running, or None."""
+    if _get("/api/setup").get("app") == "ps5-agent-remote":
+        return "/setup"
+    # A version from before guided setup, for example in another folder.
+    return "/" if "reachable" in _get("/api/state") else None
+
+
+def start_server() -> subprocess.Popen:
+    mode = "ab" if LOG.exists() and LOG.stat().st_size < 1_000_000 else "wb"
+    with open(LOG, mode) as log:
+        return subprocess.Popen(
+            [sys.executable, str(ROOT / "server.py")], cwd=ROOT,
+            stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            env={**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"},
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def ensure_running() -> str | None:
+    page = running_page()
+    if page:
+        return page
+    server = start_server()
+    deadline = time.monotonic() + START_TIMEOUT_S
+    while time.monotonic() < deadline:
+        # Look at the exit first. After two quick clicks the second server stops
+        # because the first has the port, and the page is there all the same.
+        stopped = server.poll() is not None
+        page = running_page()
+        if page or stopped:
+            return page
+        time.sleep(0.3)
+    server.terminate()
+    return None
+
+
+def tell(text: str) -> None:
+    if sys.platform == "win32":
+        ctypes.windll.user32.MessageBoxW(None, text, "PS5 Remote", 0x10 | 0x10000)  # Error icon, in front.
+    else:
+        print(text, file=sys.stderr)
+
+
+def main() -> int:
+    try:
+        page = ensure_running()
+    except OSError as err:
+        page = None
+        with open(LOG, "a", encoding="utf-8") as log:
+            log.write(f"Could not start: {err}\n")
+    if not page:
+        tell("PS5 Remote could not start.\n\n"
+             "Restart the PC and try again. If it still fails, run \"Set up PS5 Remote\" again in this folder:\n"
+             f"{ROOT}\n\nThe reason is at the end of server.log in that folder.")
+        return 1
+    settings = "?settings" if page == "/setup" and "--settings" in sys.argv else ""
+    webbrowser.open(URL + page + settings)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
