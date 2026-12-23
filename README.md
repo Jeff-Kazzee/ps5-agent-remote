@@ -26,7 +26,7 @@ over Sony's Remote Play protocol on your home network. The server listens on
 These prompts come from the [agent guide](docs/03-agents.md):
 
 - "What's on my PS5 right now?"
-- "Open YouTube and search for lo-fi hip hop."
+- "Open my game and turn on subtitles."
 - "Is there anything good on sale under $20 in the PlayStation Store?"
 - "Put the PS5 in rest mode."
 

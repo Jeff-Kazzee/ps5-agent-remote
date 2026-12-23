@@ -89,7 +89,7 @@ on this PC in `.ps5-remote\shortcuts.json` in your user folder.
 ## Pip, your helper
 
 Pip is a small character who works the PS5 for you. Ask in your own words,
-such as "wake the PS5", "open YouTube", "take out my rifle" or "turn on
+such as "wake the PS5", "open my game", "take out my rifle" or "turn on
 subtitles", and Pip does it and tells you what changed.
 
 1. Install [Claude Code](https://code.claude.com/docs/en/setup) on this PC and
@@ -105,9 +105,10 @@ subtitles", and Pip does it and tells you what changed.
   account or accepts terms. Click **Yes** or **No**, or type or say it. There is
   no time limit, and no answer means no. If you asked by voice, Pip listens for
   your answer once, and the button shows **Listening…**.
-- **YouTube and other video apps:** the PS5 hides their picture from Pip and this
-  page, but not from your TV. Pip can still press buttons there, so tell it what
-  you see.
+- **Pip is for games**, and for Home, settings and downloads. It does not use
+  YouTube or other video apps, because the PS5 hides their picture from it. While
+  the picture is hidden, Pip can only go Home or start rest mode. You can still use
+  those apps yourself: press this page's buttons and watch your TV.
 - **Let go while Pip works:** it cannot move while you are holding something.
 - **Speak out loud** uses a voice on your PC. Untick it for silence.
 - **Hide** keeps Pip on. **Turn off** ends it and clears the chat.

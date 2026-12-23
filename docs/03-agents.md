@@ -103,11 +103,10 @@ for a hard stop on purchases.
 ## Things to ask
 
 - "What's on my PS5 right now?"
-- "Open YouTube and search for lo-fi hip hop."
+- "Open my game and turn on subtitles."
 - "Do I own Elden Ring? If yes, start the download."
 - "Is there anything good on sale under $20 in the PlayStation Store?"
 - "Put the PS5 in rest mode."
-- "Turn on the subtitles in this game for me."
 
 ## How agents see the screen
 

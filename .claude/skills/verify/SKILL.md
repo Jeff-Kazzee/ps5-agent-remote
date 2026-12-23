@@ -97,8 +97,9 @@ needs this list. Hand it to Jeff with the `manual-acceptance` skill.
 9. With Claude Code installed and signed in, turn on Pip and ask for something
    harmless in a game, such as opening the map. Record the "first press" time
    from the Activity feed. Ask again and press a button while Pip acts: it stops
-   and nothing stays held. Ask it to open YouTube and search for something, and
-   record how far it gets with the picture hidden. Ask it to put the PS5 in rest
+   and nothing stays held. Ask it to open YouTube: it says it can't use it.
+   Open YouTube yourself: this page's buttons work there, and Pip presses
+   nothing if you ask it to. Ask it to put the PS5 in rest
    mode, then to wake it. Turn it off: no `claude` process from it is left.
 
 Jeff replies pass or fail per step. A step he skips stays unverified in the

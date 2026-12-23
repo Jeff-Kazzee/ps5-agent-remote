@@ -111,6 +111,25 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.pip.phase == "idle")
         self.assertEqual(self.texts()[-1], "Okay, I stopped.")
 
+    async def test_presses_nothing_while_the_picture_is_hidden(self):
+        await self.start("slow")
+        move = asyncio.create_task(server.play(Request(headers=self.as_pip(), steps=[
+            {"hold": ["L1"], "ms": 100}, {"hold": ["CROSS"], "ms": 100}])))
+        await self.pad.wait_for({"L1"})
+        self.pad.cant_display = True  # A video app opened in the middle of the move.
+        self.assertIn("hiding this picture", (await move)["error"])
+        self.assertEqual(self.pad.state, NEUTRAL)
+        writes = len(self.pad.writes)
+        for send in (server.press(Request(headers=self.as_pip(), buttons=["CROSS"])),
+                     server.text(Request(headers=self.as_pip(), text="cats"))):
+            self.assertIn("hiding this picture", (await send)["error"])
+        self.assertEqual(len(self.pad.writes), writes)
+        homes = []
+        self.pad.go_home = lambda: homes.append(1)
+        self.assertTrue((await server.action(Request("home", headers=self.as_pip())))["ok"])
+        self.assertEqual(homes, [1])
+        self.assertTrue((await server.press(Request(buttons=["CROSS"])))["ok"])  # The player still can.
+
     async def test_any_press_by_the_player_stops_it(self):
         await self.start("slow")
         move = asyncio.create_task(server.play(Request(headers=self.as_pip(), steps=MOVE)))

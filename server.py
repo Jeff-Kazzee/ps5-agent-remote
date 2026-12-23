@@ -398,6 +398,13 @@ class Remote:
             raise asyncio.CancelledError
         return self.native
 
+    def blind(self, run: InputRun) -> dict | None:
+        """The character may not press what it cannot see, such as a video app. Home and Rest still work."""
+        if run.client == HELPER and self.controller(run).cant_display:
+            return {"ok": False, "error": "The PS5 is hiding this picture, so you cannot press anything here. "
+                                          "A video app may be open. Tell the player."}
+        return None
+
     async def execute(self, run, operation, *args):
         # Preserve WebSocket order during startup. Never lock out a release
         # or hold the lock during a tap, delayed keyboard submit or play step.
@@ -489,6 +496,8 @@ class Remote:
             return {"ok": False, "error": f"Unknown buttons: {bad}. Valid: {sorted(VALID_BUTTONS)}"}
         self.note(source, "press " + " ".join(b.upper() for b in buttons))
         for b in buttons:
+            if blocked := self.blind(run):
+                return blocked
             await self.button(run, b.upper(), "tap", hold_ms)
             await asyncio.sleep(gap_ms / 1000)
         return {"ok": True}
@@ -592,6 +601,8 @@ class Remote:
         summary = []
         try:
             for step in steps:
+                if blocked := self.blind(run):
+                    return blocked
                 held = {b.upper() for b in step.get("hold", [])}
                 left = tuple(step.get("left") or (0, 0))[:2]
                 right = tuple(step.get("right") or (0, 0))[:2]
@@ -637,6 +648,8 @@ class Remote:
 
     async def type_text(self, run, text: str, submit: bool, source: str) -> dict:
         s = self.controller(run)
+        if blocked := self.blind(run):
+            return blocked
         was_open = s.keyboard_open
         s.keyboard_set_text(text)
         await asyncio.sleep(0.4)
