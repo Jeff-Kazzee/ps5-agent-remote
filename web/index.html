@@ -540,6 +540,10 @@ function showHolds() {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
   }
 }
+function setMovement(name, [x, y] = [0, 0]) {
+  movement = name;
+  send({type: "stick", stick: "left", phase: name ? "start" : "end", x, y});
+}
 function holdControl(group, name, axes) {
   const el = document.createElement("button");
   el.dataset.hold = name;
@@ -554,9 +558,8 @@ function holdControl(group, name, axes) {
     if (!canSend() || !$("holdMode").checked) return;
     if (axes) {
       if (draggingLeft) return;
-      movement = movement === name ? null : name;
-      const [x, y] = movement ? axes : [0, 0];
-      send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
+      if (movement === name) setMovement(null);
+      else setMovement(name, axes);
     } else {
       const down = !heldButtons.delete(name);
       if (down) heldButtons.add(name);
