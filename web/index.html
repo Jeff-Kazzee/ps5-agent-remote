@@ -206,6 +206,39 @@
   @media (min-width: 981px) {
     [data-side]:has(#shortcuts:not([hidden])) .screen { width: min(100%, max(480px, (100vh - 436px) * 16 / 9)); }
   }
+  /* Pip, the character you can call up. It sits on the side away from the controls. */
+  #helperCall { min-height: 44px; padding: 4px 14px 4px 8px; display: flex; align-items: center; gap: 6px; }
+  #helperCall svg { width: 34px; height: 34px; }
+  @media (max-width: 540px) { #helperCall { padding: 4px 8px; } #helperCall span { display: none; } }
+  #helper { position: fixed; z-index: 6; right: 12px; bottom: 12px; width: min(400px, calc(100vw - 24px)); padding: 12px;
+            background: var(--panel); border: 1px solid #65708a; border-radius: 18px; box-shadow: 0 8px 30px #000a; }
+  main:has([data-side="right"]) #helper { right: auto; left: 12px; }
+  #helperBody { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: end; }
+  #helperBody > svg { width: 92px; height: 92px; }
+  #bubbles { display: flex; flex-direction: column; gap: 8px; max-height: min(260px, 38vh); overflow-y: auto; padding: 2px; }
+  #bubbles p { margin: 0; padding: 8px 12px; max-width: 92%; border-radius: 16px; overflow-wrap: anywhere; }
+  #bubbles .pip { background: #f3f6ff; color: #10172b; align-self: start; }
+  #bubbles .you { background: #345e9c; align-self: end; }
+  #bubbles .note { color: var(--warn); font-size: 14px; }
+  #helperDoing { position: relative; justify-self: start; margin: 6px 0 0 14px; padding: 6px 14px; border-radius: 16px;
+                 background: #f3f6ff; color: #10172b; font-style: italic; }
+  #helperDoing::before, #helperDoing::after { content: ""; position: absolute; border-radius: 50%; background: #f3f6ff; }
+  #helperDoing::before { width: 9px; height: 9px; left: -13px; bottom: 2px; }
+  #helperDoing::after { width: 5px; height: 5px; left: -21px; bottom: -3px; }
+  #helperDoing:empty { display: none; }
+  #helper .bar { margin-top: 8px; }
+  #helper button { min-height: 44px; padding: 6px 12px; }
+  #helperStop { background: #ffdc9b; color: #10172b; font-weight: bold; }
+  .pip-face { overflow: visible; }
+  .pip-face .eyes { transform-origin: 50px 52px; animation: pip-blink 5s infinite; }
+  .pip-face .all { animation: pip-float 3s ease-in-out infinite; }
+  .working .pip-face .all { animation-duration: .7s; }
+  .working .pip-face .light { fill: #ffdc9b; }
+  .talking .pip-face .mouth { animation: pip-talk .28s infinite alternate; transform-origin: 50px 65px; }
+  @keyframes pip-blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(.1); } }
+  @keyframes pip-float { 50% { transform: translateY(-4px); } }
+  @keyframes pip-talk { to { transform: scaleY(2.2); } }
+  @media (prefers-reduced-motion: reduce) { .pip-face * { animation: none !important; } }
   #standard #holds { max-width: 360px; margin: auto; }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
@@ -234,6 +267,7 @@
       <div class="title" id="app">...</div>
       <div class="sub" id="sub"></div>
     </div>
+    <button id="helperCall" aria-label="Call Pip" aria-expanded="false" aria-controls="helper"><svg class="pip-face" viewBox="0 0 100 100" aria-hidden="true"><use href="#pip"/></svg><span>Call Pip</span></button>
     <div class="pills">
       <span class="pill" id="power">PS5 ?</span>
       <span class="pill" id="link">Remote ?</span>
@@ -391,10 +425,45 @@
       <kbd>P</kbd> PS · <kbd>O</kbd> Options · <kbd>C</kbd> Create · <kbd>Q</kbd>/<kbd>E</kbd> L1/R1 · <kbd>1</kbd>/<kbd>3</kbd> L2/R2
     </div>
   </section>
+  <section id="helper" aria-label="Pip, your helper" hidden>
+    <div id="helperIntro">
+      <p><strong>Pip can do things in the game for you.</strong> Ask in your own words, such as “take out my rifle”
+        or “turn on subtitles”.</p>
+      <p class="msg">Pip thinks with the Claude Code app on this PC. What you say and pictures of your game go to
+        Anthropic, and use your Claude plan or API credit. Pip can use your PS5, but not your files or other apps.</p>
+      <div class="bar"><button id="helperOn">Turn on Pip</button><button id="helperNo">Not now</button></div>
+    </div>
+    <div id="helperChat" hidden>
+      <div id="helperBody">
+        <svg class="pip-face" viewBox="0 0 100 100" aria-hidden="true">
+          <g id="pip"><g class="all">
+            <path d="M50 20V9" stroke="#a6caff" stroke-width="4" stroke-linecap="round"/><circle class="light" cx="50" cy="8" r="5" fill="#7ee0b5"/>
+            <rect x="12" y="22" width="76" height="62" rx="28" fill="#a6caff"/><rect x="21" y="32" width="58" height="42" rx="19" fill="#10172b"/>
+            <g class="eyes" fill="#f3f6ff"><ellipse cx="38" cy="52" rx="5.5" ry="7.5"/><ellipse cx="62" cy="52" rx="5.5" ry="7.5"/></g>
+            <path class="mouth" d="M44 64q6 5 12 0" fill="none" stroke="#f3f6ff" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="29" cy="63" r="4" fill="#f38ba8" opacity=".7"/><circle cx="71" cy="63" r="4" fill="#f38ba8" opacity=".7"/>
+            <path d="M34 84q-2 9-8 10M66 84q2 9 8 10" stroke="#a6caff" stroke-width="6" stroke-linecap="round" fill="none"/>
+          </g></g>
+        </svg>
+        <div id="bubbles" role="log" aria-label="Chat with Pip" tabindex="0"></div>
+      </div>
+      <div id="helperDoing" role="status"></div>
+      <form class="bar" id="helperForm">
+        <input id="helperText" aria-label="Ask Pip" placeholder="Ask Pip…" maxlength="500" autocomplete="off">
+        <button id="helperMic" type="button" hidden>🎤 Talk</button>
+        <button id="helperSend">Ask</button>
+        <button id="helperStop" type="button" hidden>Stop</button>
+      </form>
+      <div class="bar">
+        <label class="toggle"><input type="checkbox" id="helperVoice"> Speak out loud</label>
+        <button id="helperHide">Hide</button><button id="helperOff">Turn off</button>
+      </div>
+    </div>
+  </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq, manualKey, assistView, assistPointer;
+let ws, inputSeq, manualKey, assistView, assistPointer, helperVersion;
 function forgetConsent() {
   assistPointer = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
@@ -452,6 +521,7 @@ function connectWs() {
   inputSeq = 0;
   manualKey = null;
   assistView = null;
+  helperVersion = -1;
   const socket = new WebSocket(`ws://${location.host}/ws`);
   ws = socket;
   socket.onmessage = (e) => {
@@ -460,6 +530,7 @@ function connectWs() {
     if (msg.type === "manual") manualKey = msg.key;
     if (msg.type === "assist") renderAssist(msg.view);
     if (msg.type === "shortcut") shortcutDone(msg);
+    if (msg.type === "helper") renderHelper(msg.view);
     // An old reset must not swallow the keyup for a newer press.
     if (socket === ws && msg.type === "input_reset" && msg.seq === inputSeq) clearLocalInputs();
   };
@@ -529,7 +600,7 @@ $("holdMode").addEventListener("change", () => {
   $("holdPanel").hidden = !$("holdMode").checked;
   saveLayout();
 });
-$("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
+$("releaseHolds").addEventListener("click", () => { stopHelper(); releaseLocalInputs(true); });
 
 // Invalidate old pointer moves and keyups as well as clearing the display.
 // A shortcut is one saved move, which the server times. Any other press stops it.
@@ -657,6 +728,7 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], [data-shortcut], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.isComposing) stopHelper();
   if (e.key === "Escape" && !e.isComposing && (movement || runningShortcut || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
@@ -858,6 +930,7 @@ function render(s) {
   lastState = s;
   renderAssist(s.assist);
   renderShortcuts(s.shortcuts);
+  if (s.helper) renderHelper(s.helper);
   $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");
@@ -1057,13 +1130,133 @@ async function sendText() {
 $("typebtn").addEventListener("click", sendText);
 $("typetext").addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
 
+// Pip. The server runs it, so every open page shows the same chat.
+let helperPhase = "off", spoken = 0, mic = null;
+const speech = window.speechSynthesis;
+function stopHelper() {
+  speech?.cancel();
+  if (helperPhase === "working") send({type: "helper_stop"});
+}
+function say(text) {
+  if (!speech || !$("helperVoice").checked || $("helper").hidden) return;
+  // Only a voice on this PC. Others send the words to the browser's maker.
+  const voices = speech.getVoices().filter(voice => voice.localService);
+  const voice = voices.find(v => v.default) || voices.find(v => v.lang.startsWith(navigator.language.slice(0, 2)));
+  if (!voice) return;
+  const words = new SpeechSynthesisUtterance(text);
+  words.voice = voice;
+  words.pitch = 1.3;
+  words.onstart = () => $("helper").classList.add("talking");
+  words.onend = words.onerror = () => $("helper").classList.remove("talking");
+  speech.speak(words);
+}
+function renderHelper(view) {
+  if (view.version <= helperVersion) return;
+  const first = helperVersion < 0;
+  helperVersion = view.version;
+  helperPhase = view.phase;
+  const on = view.phase !== "off", working = view.phase === "working", focused = document.activeElement;
+  $("helperIntro").hidden = on;
+  $("helperChat").hidden = !on;
+  $("helperStop").hidden = !working;
+  $("helperSend").hidden = working;
+  $("helperSend").disabled = view.phase === "stopping";
+  $("helperMic").hidden = working || !localSpeech;
+  $("helperDoing").textContent = working ? (view.doing || "Thinking") + "…" : "";
+  for (const el of [$("helper"), $("helperCall")]) el.classList.toggle("working", working);
+  // A hidden button drops focus to the page, where Enter means Cross.
+  if ($("helper").contains(focused) && !focused.offsetParent) (on ? $("helperText") : $("helperOn")).focus();
+  $("bubbles").replaceChildren(...view.messages.map(({who, text}) => {
+    const bubble = document.createElement("p");
+    bubble.className = who;
+    bubble.textContent = text;
+    return bubble;
+  }));
+  $("bubbles").scrollTop = $("bubbles").scrollHeight;
+  // Never read old bubbles out again after a reload.
+  const last = view.messages.at(-1);
+  if (!first && last?.who === "pip" && view.total > spoken) say(last.text);
+  spoken = view.total;
+}
+function showHelper(open) {
+  $("helper").hidden = !open;
+  $("helperCall").setAttribute("aria-expanded", String(open));
+  if (open) (helperPhase === "off" ? $("helperOn") : $("helperText")).focus();
+  else {
+    speech?.cancel();
+    mic?.abort();
+    $("helperCall").focus();
+  }
+}
+function askHelper(text) {
+  if (!text.trim() || helperPhase !== "idle" || !canSend()) return false;
+  releaseLocalInputs(true);  // Pip cannot move while a button is held here.
+  speech?.cancel();
+  send({type: "helper_ask", text});
+  return true;
+}
+$("helperCall").addEventListener("click", () => showHelper($("helper").hidden));
+$("helperNo").addEventListener("click", () => showHelper(false));
+$("helperHide").addEventListener("click", () => showHelper(false));
+$("helperOn").addEventListener("click", () => send({type: "helper_on"}));
+$("helperOff").addEventListener("click", () => {
+  send({type: "helper_off"});
+  showHelper(false);
+});
+$("helperStop").addEventListener("click", stopHelper);
+$("helperForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (askHelper($("helperText").value)) $("helperText").value = "";
+});
+try { $("helperVoice").checked = localStorage.getItem("ps5-remote-pip-voice") !== "off"; } catch {}
+$("helperVoice").addEventListener("change", () => {
+  if (!$("helperVoice").checked) speech?.cancel();
+  try { localStorage.setItem("ps5-remote-pip-voice", $("helperVoice").checked ? "on" : "off"); } catch {}
+});
+// One click, one spoken request. The browser turns it into words on this PC, or not at all.
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+const localSpeech = Boolean(Speech && "processLocally" in Speech.prototype && Speech.available && Speech.install);
+$("helperMic").addEventListener("click", async () => {
+  if (mic) return mic.abort();
+  const heard = mic = new Speech(), wanted = {langs: ["en-US"], processLocally: true};
+  const label = text => { $("helperMic").textContent = text; };
+  const done = problem => {
+    if (mic !== heard) return;
+    mic = null;
+    label("🎤 Talk");
+    if (problem) $("helperText").placeholder = problem;
+  };
+  speech?.cancel();
+  releaseLocalInputs(true);
+  try {
+    let ready = await Speech.available(wanted);
+    if (ready === "downloadable" || ready === "downloading") {
+      label("Getting speech…");
+      ready = await Speech.install(wanted) ? "available" : "";
+    }
+    if (mic !== heard) return;
+    if (ready !== "available") return done("Speech isn't available here. Type instead.");
+    heard.lang = "en-US";
+    heard.processLocally = true;
+    heard.onresult = e => {
+      const text = e.results[0][0].transcript;
+      if (mic === heard && !askHelper(text)) $("helperText").value = text;
+    };
+    heard.onerror = e => done(e.error === "not-allowed" ? "The microphone is blocked. Type instead."
+      : e.error === "aborted" ? "" : "I didn't catch that. Try again.");
+    heard.onend = () => done();
+    heard.start();
+    label("Listening… (stop)");
+  } catch { done("Speech isn't available here. Type instead."); }
+});
+
 // Activity feed.
 async function feed() {
   try {
     const items = await (await fetch("/api/activity")).json();
     if (!items.length) return;
     $("feed").innerHTML = items.map((i) => `<div class="row"><span class="t">${new Date(i.t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>`
-      + `<span class="${i.source === "agent" ? "agent" : "ui"}">${i.source === "agent" ? "🤖 " : ""}${esc(i.text)}</span></div>`).join("");
+      + `<span class="${/^(agent|helper)$/.test(i.source) ? "agent" : "ui"}">${{agent: "🤖 ", helper: "Pip: "}[i.source] || ""}${esc(i.text)}</span></div>`).join("");
   } catch {}
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

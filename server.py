@@ -21,6 +21,7 @@ from aiohttp import WSMsgType, web
 from assist import Assist
 import ddp
 import store
+from helper import CLIENT as HELPER, Helper
 from ps5native import NativeSession, register
 from psn import PSN, PSNError
 from shortcuts import VALID_BUTTONS, Shortcuts, check_steps
@@ -59,6 +60,7 @@ class InputRun:
     def __init__(self, owner=None, assist_id: str | None = None):
         self.owner = owner
         self.http = False
+        self.client = ""
         self.assist_id = assist_id
         self.tasks: set[asyncio.Task] = set()
         self.ready = asyncio.Lock()
@@ -128,6 +130,7 @@ class Remote:
         self.browser_seqs = {}
         self.assist = Assist(self)
         self.shortcuts = Shortcuts()
+        self.helper = Helper(self)
         self.manual_only = False
         self.manual_keys = {}
         self.browser_releases = {}
@@ -158,6 +161,10 @@ class Remote:
         key = req.headers.get("X-Manual-Key")
         return next((sock for sock, value in self.manual_keys.items() if value == key), None)
 
+    def helper_stopped(self, req) -> bool:
+        """The player stopped or turned off the character, but its last command was already on the way."""
+        return req.headers.get("X-Client") == HELPER and self.helper.phase != "working"
+
     def request_epoch(self, req):
         # Snapshot before awaiting the HTTP body. A tab may release while idle.
         return self.input_epoch, self.browser_releases.get(self.from_browser(req), 0)
@@ -172,6 +179,7 @@ class Remote:
         on = st.get("status_code") == 200
         return {
             "assist": self.assist.view(),
+            "helper": self.helper.view(),
             "reachable": bool(st),
             "host": self.host,
             "name": st.get("host-name"),
@@ -353,6 +361,13 @@ class Remote:
         if self.connected():
             self.native.set_state(set())
 
+    def take_over(self) -> None:
+        """The player pressed something while someone else had the controller."""
+        run = self.inputs
+        self.release_all()
+        if run and run.client == HELPER:
+            self.helper.stop("You took over, so I stopped.")
+
     def begin_assist(self, owner) -> str:
         """Internal hook for the player start action. No client can mint an ID."""
         self.retire_lost_session()
@@ -384,7 +399,7 @@ class Remote:
         # Check after parsing the request body. A stop may have raced the read.
         token = req.headers.get("X-Assist-Id")
         stale = {"ok": False, "error": "Input canceled or stale. Control returned to the player."}
-        if epoch != self.request_epoch(req):
+        if epoch != self.request_epoch(req) or self.helper_stopped(req):
             return stale
         browser = self.from_browser(req)
         if browser is None and (self.manual_only or "X-Manual-Key" in req.headers):
@@ -415,6 +430,9 @@ class Remote:
         if token is None:
             run = self.inputs = InputRun(browser)
             run.http = True
+            run.client = req.headers.get("X-Client", "")
+            if run.client == HELPER:
+                self.helper.pressed()
         try:
             return await run.submit(self.execute(run, operation, *args))
         except asyncio.CancelledError:
@@ -786,6 +804,8 @@ async def shortcuts(req):
     title_id, game = remote.title_id(), remote.status.get("running-app-name") or ""
     if req.method == "POST":
         b = await body_of(req)
+        if remote.helper_stopped(req):
+            return web.json_response({"ok": False, "error": "The player stopped you."})
         name, steps = b.get("name", ""), b.get("steps")
         try:
             remote.shortcuts.save(title_id, game, name, steps)
@@ -808,7 +828,10 @@ async def action(req):
     src = source_of(req)
     if "X-Assist-Id" in req.headers:
         return web.json_response({"ok": False, "error": "Assist cannot call system actions."})
+    if remote.helper_stopped(req):
+        return web.json_response({"ok": False, "error": "The player stopped you."})
     if name == "release":
+        remote.helper.stop()
         if remote.assist.phase == "waiting":
             remote.assist.stop("Canceled by player.")
         remote.release_all()
@@ -827,6 +850,7 @@ async def action(req):
         remote.touch()
         result = {"ok": await remote.ensure_session(), "error": remote.message}
     elif name == "disconnect":
+        remote.helper.stop("You disconnected, so I stopped.")
         remote.disconnect()
         remote.message = "Disconnected."
         result = {"ok": True}
@@ -883,7 +907,7 @@ def start_shortcut(sock, name, seq):
         remote.assist.stop("You took manual control.")
     remote.retire_lost_session()
     if remote.inputs:
-        remote.release_all()
+        remote.take_over()
     run = remote.inputs = InputRun(sock)
     run.http = True  # One whole move. The player's next press replaces it instead of joining in.
     run.seq = seq
@@ -906,6 +930,19 @@ def manual_input(sock, data):
         return
     if kind == "release_all":
         remote.release_all(sock)
+        return
+    if kind == "helper_on":
+        remote.helper.turn_on()
+        return
+    if kind == "helper_off":
+        remote.helper.stop()
+        remote.helper.turn_off()
+        return
+    if kind == "helper_ask":
+        remote.helper.ask(str(data.get("text", "")))
+        return
+    if kind == "helper_stop":
+        remote.helper.stop()
         return
     if kind == "shortcut":
         start_shortcut(sock, str(data.get("name", "")), data.get("seq"))
@@ -944,7 +981,7 @@ def manual_input(sock, data):
                 asyncio.create_task(notify_reset(sock, data["seq"]))
             return
         if run:
-            remote.release_all()
+            remote.take_over()
         run = remote.inputs = InputRun(sock)
     if phase == "start":
         run.drags.add(which)
@@ -1021,6 +1058,7 @@ async def on_startup(app):
 
 async def on_cleanup(app):
     app["poller"].cancel()
+    remote.helper.kill()
     remote.disconnect()
 
 

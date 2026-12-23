@@ -94,6 +94,11 @@ needs this list. Hand it to Jeff with the `manual-acceptance` skill.
    its button under the picture: the move runs. Click it and at once press
    another button: the move stops and nothing stays held. Then remove it.
 
+9. With Claude Code installed and signed in, turn on Pip and ask for something
+   harmless in a game, such as opening the map. Record the "first press" time
+   from the Activity feed. Ask again and press a button while Pip acts: it stops
+   and nothing stays held. Turn it off: no `claude` process from it is left.
+
 Jeff replies pass or fail per step. A step he skips stays unverified in the
 receipt.
 

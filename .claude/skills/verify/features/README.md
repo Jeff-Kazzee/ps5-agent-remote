@@ -51,6 +51,7 @@ All of them: `test_server_lists_exactly_the_expected_tools`,
 | `GET /api/psn/presence` | `psn_now_playing` tests | 7 |
 | `GET /api/psn/library` | `psn_library` test | 3 |
 | `GET /api/psn/store` | `psn_store_search` test | 7 |
+| `/ws` `helper_*` messages (Pip) | the two Pip browser tests | `test_helper.py` with a stand-in for Claude Code, 9 |
 | `GET /ws/video` | `test_h264.py`, `test_input_release.py` viewer test, `original video` and `falls back to photos` browser tests | 2 |
 | `GET /ws` | `browser-release.test.cjs` | `test_input_release.py` and manual step 2 |
 

@@ -19,7 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 BASE = os.environ.get("PS5_REMOTE_URL", "http://127.0.0.1:8765")
-HEADERS = {"X-Client": "agent"}
+HEADERS = {"X-Client": os.environ.get("PS5_REMOTE_CLIENT", "agent")}
 SETTLE_S = 0.9
 
 INSTRUCTIONS = """\

@@ -705,3 +705,42 @@ test('removing a shortcut never runs it, and a vanishing button never turns Ente
   assert.deepEqual(await page.evaluate(() => posts), [['/api/shortcuts', { name: 'Rifle', steps: [] }]]);
   assert.deepEqual((await sent(page)).filter(c => c.type === 'shortcut'), []);
 });
+
+const showPip = (page, version, phase, messages = [], doing = '') => page.evaluate(view =>
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'helper', view }) }),
+{ version, phase, messages, doing, total: messages.length });
+
+test('Pip says where words and pictures go, and is off until turned on', async t => {
+  const page = await remote(t);
+  await showPip(page, 1, 'off');
+  assert.equal(await page.locator('#helper').isVisible(), false);
+  await page.getByRole('button', { name: 'Call Pip' }).click();
+  assert.match(await page.locator('#helperIntro').innerText(), /pictures of your game go to Anthropic/);
+  assert.deepEqual(await sent(page), []);
+  await page.getByRole('button', { name: 'Turn on Pip' }).click();
+  assert.deepEqual(await sent(page), [{ type: 'helper_on', seq: 1 }]);
+});
+
+test('asking Pip lets go first, sends no controller keys, and Stop or Escape stops it', async t => {
+  const page = await remote(t);
+  await showPip(page, 1, 'idle');
+  await page.getByRole('button', { name: 'Call Pip' }).click();
+  await page.locator('#helperText').fill('');
+  await page.keyboard.type('open the map');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await sent(page), [release(1), { type: 'helper_ask', text: 'open the map', seq: 2 }]);
+  await showPip(page, 2, 'working', [{ who: 'you', text: 'open the map' }, { who: 'pip', text: '<b>On it</b>' }], 'Pressing buttons');
+  assert.equal(await page.locator('#bubbles b').count(), 0);
+  assert.equal(await page.locator('#helperDoing').textContent(), 'Pressing buttons…');
+  await page.keyboard.type('and more');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await sent(page), []);  // One job at a time, and the words stay in the box.
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await sent(page), [{ type: 'helper_stop', seq: 3 }, { type: 'helper_stop', seq: 4 }]);
+  await showPip(page, 3, 'idle');
+  await page.keyboard.press('Enter');  // The hidden Stop button must not leave Enter meaning Cross.
+  assert.deepEqual((await sent(page)).filter(c => c.type === 'button'), []);
+  await showPip(page, 2, 'working');
+  assert.equal(await page.locator('#helperStop').isVisible(), false);  // Late news is ignored.
+});

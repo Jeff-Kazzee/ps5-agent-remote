@@ -84,6 +84,41 @@ Only the shortcuts for the game that is running are shown. A shortcut
 cannot see the screen, so use it where it was made to be used. They are saved
 on this PC in `.ps5-remote\shortcuts.json` in your user folder.
 
+## Pip, your helper
+
+Pip is a small character you can call up while you play. Ask in your own words,
+such as "take out my rifle", "get me through this menu" or "turn on subtitles",
+and Pip does it and tells you what changed.
+
+1. Install [Claude Code](https://code.claude.com/docs/en/setup) on this PC and
+   sign in to it once. Restart the remote if it was running.
+2. Click **Call Pip**, then **Turn on Pip**.
+3. Type and press Enter, or click **Talk** and speak. **Talk** shows only in a
+   browser that can turn speech into words on this PC, and may first download
+   an English speech pack.
+
+- **Stop:** click **Stop**, press **Esc**, or press any control while Pip is
+  acting. It lets go at once.
+- **Let go while Pip works:** it cannot move while you are holding something.
+- **Speak out loud** uses a voice on your PC. Untick it for silence.
+- **Hide** keeps Pip on. **Turn off** ends it and clears the chat.
+
+**What leaves your PC:** your words and pictures of the game go to Anthropic
+through Claude Code, and use your Claude plan or API credit. Pip gets this
+remote's PS5 tools only. It cannot run commands or open files on your PC. It is
+told never to buy or delete anything, but nothing in the code can recognize a
+Buy button, so [ask for a password at checkout](02-ps5-setup.md#24-recommended-require-a-password-for-purchases).
+
+**How fast:** Pip needs time to look and think, so it is for getting things
+ready, not for fights. Ask it to save a move as a [shortcut](#shortcuts) for
+those. The Activity feed shows how long the first press took after each ask.
+
+**Which sign-in:** Pip uses whichever one Claude Code has. This remote never
+reads or stores it. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)
+let you sign in to Claude Code with your own plan, and ask developers who
+offer a product to others to use an API key. To use a key, set
+`ANTHROPIC_API_KEY` in `.env.local`.
+
 ## Assist Mode
 
 On **Games**, start one tile to the left of an installed Terraria tile.
@@ -137,6 +172,7 @@ variables before `start.cmd`.
 | `REMOTE_PORT` | `8765` | Port for the page and API |
 | `PS5_RESOLUTION` | `720p` | `360p`, `540p`, `720p` or `1080p` |
 | `PS5_FPS` | `60` | `30` or `60` |
+| `PS5_HELPER_MODEL` | `sonnet` | Claude model Pip thinks with, such as `haiku` or `opus` |
 | `IDLE_DISCONNECT_S` | `900` | Close Remote Play after this many idle seconds |
 | `PS5_CHIAKI_LOG_MASK` | `7` | Native log detail. `31` logs everything |
 | `PS5_REMOTE_URL` | `http://127.0.0.1:8765` | Where the MCP server finds the remote |

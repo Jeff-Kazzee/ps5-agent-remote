@@ -102,6 +102,12 @@ sequence sent. Start at zero before the first message. Global releases also
 notify idle sockets to cancel pending Space activation. Do not echo a reset
 or replay held input.
 
+Pip is run by the page with `{"type": "helper_on"}`, `helper_off`,
+`helper_stop`, and `{"type": "helper_ask", "text": "..."}`. The server answers
+with `{"type": "helper", "view": {"phase", "doing", "messages", "total",
+"version"}}`, which is also in `/api/state`. Pip's own tools send
+`X-Client: helper`, and are refused unless the player's request is running.
+
 ### WebSocket `/ws/video`
 
 The PS5's original H.264 video, for Live view. Each binary message is one
