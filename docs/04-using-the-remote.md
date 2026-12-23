@@ -52,8 +52,8 @@ free. This is still a work in progress.
 
 **Platformer mode** in Settings adds one button, **Jump forward**. It pushes the left
 stick up and presses ✕ together, for as long as you press it. Use it in games where
-you run and jump with ✕. It starts on in Minecraft and off in other games, and your
-choice is remembered for each game.
+you run and jump with ✕, such as Minecraft. It is off until you tick it, and your
+choice is remembered.
 
 A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
