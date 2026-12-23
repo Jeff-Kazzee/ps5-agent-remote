@@ -1229,7 +1229,10 @@ async function frame(signal, after = "") {
   }
 }
 $("live").addEventListener("change", async () => {
-  if (!$("live").checked) return stopLive("Live view is off.");
+  if (!$("live").checked) {
+    if (onPicture()) releaseLocalInputs(true);  // stopLive() can't tell: the box is already empty.
+    return stopLive("Live view is off.");
+  }
   hidePicture("Connecting…");
   liveRequest = new AbortController();
   const { signal } = liveRequest;

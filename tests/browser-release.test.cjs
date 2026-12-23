@@ -727,6 +727,22 @@ test('the page shows the picture with the same controller on it, and tucks the r
   assert.ok(below.y >= picture.y + picture.height && below.x >= 0 && below.x + below.width <= 390);
 });
 
+test('turning Live view off lets go of the stick and held buttons', async t => {
+  const page = await videoPage(t);
+  await page.evaluate(() => showTools(false));
+  await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
+  const box = await page.locator('#overlay [data-stick="left"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y);
+  await page.mouse.up();
+  assert.equal(await page.locator('#held').textContent(), 'Held: Move left stick, R2');
+  await sent(page);
+  await page.locator('#live').uncheck();
+  assert.ok((await sent(page)).some(m => m.type === 'release_all'));
+  assert.equal(await page.locator('#holdBar').isVisible(), false);
+});
+
 test('full screen shows only the picture and a controller that works', async t => {
   const {page, full} = await fullPage(t);
   assert.deepEqual(await full(), [true, true]);
