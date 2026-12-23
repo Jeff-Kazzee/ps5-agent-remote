@@ -21,8 +21,10 @@ from aiohttp import WSMsgType, web
 from assist import Assist
 import ddp
 import store
+from helper import CLIENT as HELPER, Helper
 from ps5native import NativeSession, register
 from psn import PSN, PSNError
+from shortcuts import ANY_GAME, Shortcuts, VALID_BUTTONS, check_steps
 
 ROOT = Path(__file__).parent
 
@@ -47,12 +49,9 @@ IDLE_DISCONNECT_S = int(os.environ.get("IDLE_DISCONNECT_S", "900"))
 RESOLUTION = os.environ.get("PS5_RESOLUTION", "720p")
 FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
-MAX_PLAY_MS = 30000
+SHORTCUT = "shortcut"  # The client name of a saved move, which the page may cut short.
 MAX_FRAME_AGE_S = 2.0
-VALID_BUTTONS = {
-    "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
-    "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
-}
+PICTURE_RECHECK_S = 0.04  # While waiting for a picture, how often to look at the session again.
 
 log = logging.getLogger("ps5remote")
 psn = PSN()
@@ -63,6 +62,7 @@ class InputRun:
     def __init__(self, owner=None, assist_id: str | None = None):
         self.owner = owner
         self.http = False
+        self.client = ""
         self.assist_id = assist_id
         self.tasks: set[asyncio.Task] = set()
         self.ready = asyncio.Lock()
@@ -83,6 +83,13 @@ async def notify_reset(sock, seq):
         await sock.send_json({"type": "input_reset", "seq": seq})
     except (ConnectionError, RuntimeError):
         pass  # A closing socket cannot acknowledge a reset.
+
+
+async def notify_shortcut(sock, name, result):
+    try:
+        await sock.send_json({"type": "shortcut", "name": name, "ok": result["ok"], "error": result.get("error", "")})
+    except (ConnectionError, RuntimeError):
+        pass  # The page has gone.
 
 
 class Viewer:
@@ -115,6 +122,9 @@ class Remote:
     def __init__(self, host: str):
         self.host = host
         self.status: dict = {}
+        self.last_status: dict = {}
+        self.missed = 0
+        self.names_games = False
         self.lock = asyncio.Lock()
         self.last_input = 0.0
         self.retry_after = 0.0
@@ -124,6 +134,8 @@ class Remote:
         self.input_epoch = 0
         self.browser_seqs = {}
         self.assist = Assist(self)
+        self.shortcuts = Shortcuts()
+        self.helper = Helper(self)
         self.manual_only = False
         self.manual_keys = {}
         self.browser_releases = {}
@@ -154,9 +166,30 @@ class Remote:
         key = req.headers.get("X-Manual-Key")
         return next((sock for sock, value in self.manual_keys.items() if value == key), None)
 
+    def helper_stopped(self, req) -> bool:
+        """The player stopped or turned off the character, but its last command was already on the way."""
+        return req.headers.get("X-Client") == HELPER and (
+            self.helper.phase != "working" or req.headers.get("X-Helper-Key") != self.helper.key)
+
+    def locked(self, req) -> bool:
+        """An Assist request shuts out other agents. The character stays, because the player asks it in person."""
+        return "X-Manual-Key" in req.headers or (self.manual_only and req.headers.get("X-Client") != HELPER)
+
     def request_epoch(self, req):
         # Snapshot before awaiting the HTTP body. A tab may release while idle.
         return self.input_epoch, self.browser_releases.get(self.from_browser(req), 0)
+
+    def game(self) -> tuple[str, str]:
+        """Title id and name. A lost status reply says nothing about the game, so the last one counts for a few."""
+        status = self.status or (self.last_status if self.missed <= 3 else {})
+        title_id = status.get("running-app-titleid") or ""
+        self.names_games = self.names_games or bool(title_id)
+        if not self.names_games and status.get("status_code") == 200:
+            return ANY_GAME  # Some PS5s never report what is running. Their shortcuts share one list.
+        return title_id, status.get("running-app-name") or ""
+
+    def title_id(self) -> str:
+        return self.game()[0]
 
     def snapshot(self) -> dict:
         st = self.status
@@ -165,13 +198,15 @@ class Remote:
         on = st.get("status_code") == 200
         return {
             "assist": self.assist.view(),
+            "helper": self.helper.view(),
             "reachable": bool(st),
             "host": self.host,
             "name": st.get("host-name"),
             "firmware": st.get("system-version"),
             "power": "on" if on else ("standby" if st else "unknown"),
             "app": st.get("running-app-name") or "",
-            "title_id": st.get("running-app-titleid") or "",
+            "title_id": self.title_id(),
+            "shortcuts": list(self.shortcuts.of(self.title_id())),
             "signed_in": (data.get("account") or {}).get("online_id"),
             "linked": bool(store.console(data, self.mac())),
             "connected": self.connected(),
@@ -200,6 +235,8 @@ class Remote:
             return
         st = await asyncio.to_thread(ddp.status, self.host)
         self.status = st or {}
+        self.missed = 0 if st else self.missed + 1
+        self.last_status = st or self.last_status
 
     async def poll(self) -> None:
         while True:
@@ -345,6 +382,10 @@ class Remote:
         if self.connected():
             self.native.set_state(set())
 
+    def take_over(self) -> None:
+        """The player acted on the page. That ends the character's whole job, even while it is only thinking."""
+        self.helper.stop("You took over, so I stopped.")
+
     def begin_assist(self, owner) -> str:
         """Internal hook for the player start action. No client can mint an ID."""
         self.retire_lost_session()
@@ -357,6 +398,13 @@ class Remote:
         if run is not self.inputs or not self.connected():
             raise asyncio.CancelledError
         return self.native
+
+    def blind(self, run: InputRun) -> dict | None:
+        """The character may not press what it cannot see, such as a video app. Home and Rest still work."""
+        if run.client == HELPER and self.controller(run).cant_display:
+            return {"ok": False, "error": "The PS5 is hiding this picture, so you cannot press anything here. "
+                                          "A video app may be open. Tell the player."}
+        return None
 
     async def execute(self, run, operation, *args):
         # Preserve WebSocket order during startup. Never lock out a release
@@ -376,16 +424,19 @@ class Remote:
         # Check after parsing the request body. A stop may have raced the read.
         token = req.headers.get("X-Assist-Id")
         stale = {"ok": False, "error": "Input canceled or stale. Control returned to the player."}
-        if epoch != self.request_epoch(req):
+        if epoch != self.request_epoch(req) or self.helper_stopped(req):
             return stale
         browser = self.from_browser(req)
-        if browser is None and (self.manual_only or "X-Manual-Key" in req.headers):
+        if browser is None and self.locked(req):
             return stale
         if browser is not None:
             if token is not None:
                 return stale
             if self.assist.phase in ("waiting", "active"):
                 self.assist.stop("You took manual control.")
+            self.take_over()
+            if self.inputs and self.inputs.client == SHORTCUT:
+                self.release_all()
         self.retire_lost_session()
         run = self.inputs
         # A manual Home or Rest from the tab holding the controls is also a
@@ -407,6 +458,9 @@ class Remote:
         if token is None:
             run = self.inputs = InputRun(browser)
             run.http = True
+            run.client = req.headers.get("X-Client", "")
+            if run.client == HELPER:
+                self.helper.pressed()
         try:
             return await run.submit(self.execute(run, operation, *args))
         except asyncio.CancelledError:
@@ -419,9 +473,9 @@ class Remote:
             if self.inputs is run and not run.assist_id:
                 self.inputs = None
 
-    async def button(self, run, name: str, action: str = "tap", hold_ms: int = 100):
+    async def button(self, run, name: str, action: str = "tap", hold_ms: int = 100, force: float = 1):
         down = action != "release"
-        self.controller(run).button(name, down)
+        self.controller(run).button(name, down, force)
         run.taps.pop(name, None)
         if down:
             run.held.add(name)
@@ -443,6 +497,8 @@ class Remote:
             return {"ok": False, "error": f"Unknown buttons: {bad}. Valid: {sorted(VALID_BUTTONS)}"}
         self.note(source, "press " + " ".join(b.upper() for b in buttons))
         for b in buttons:
+            if blocked := self.blind(run):
+                return blocked
             await self.button(run, b.upper(), "tap", hold_ms)
             await asyncio.sleep(gap_ms / 1000)
         return {"ok": True}
@@ -515,7 +571,7 @@ class Remote:
                 jpg = await self.capture(session, width, 80, enhance, crop)
                 return (stamp, jpg) if jpg and self.current_view(assist_id) else None
             try:
-                await asyncio.wait_for(ready.wait(), 0.04)  # Also recheck the session regularly.
+                await asyncio.wait_for(ready.wait(), PICTURE_RECHECK_S)
             except asyncio.TimeoutError:
                 pass
         return None
@@ -546,6 +602,8 @@ class Remote:
         summary = []
         try:
             for step in steps:
+                if blocked := self.blind(run):
+                    return blocked
                 held = {b.upper() for b in step.get("hold", [])}
                 left = tuple(step.get("left") or (0, 0))[:2]
                 right = tuple(step.get("right") or (0, 0))[:2]
@@ -573,8 +631,26 @@ class Remote:
         self.note(source, "play " + " | ".join(summary)[:180])
         return {"ok": True, "frames": frames}
 
+    async def run_shortcut(self, run, name: str, steps: list[dict]) -> None:
+        """Play a saved move for the page that asked, then tell it how that went."""
+        result = {"ok": False, "error": "Stopped."}
+        try:
+            self.note("ui", f"shortcut {name}")
+            result = await self.execute(run, self.play, steps, 0, 320, False, "ui")
+        except Exception:
+            log.exception("Shortcut failed")
+            result["error"] = "The shortcut failed."
+            if self.inputs is run:
+                self.release_all()
+        finally:
+            if self.inputs is run:
+                self.inputs = None
+            asyncio.create_task(notify_shortcut(run.owner, name, result))
+
     async def type_text(self, run, text: str, submit: bool, source: str) -> dict:
         s = self.controller(run)
+        if blocked := self.blind(run):
+            return blocked
         was_open = s.keyboard_open
         s.keyboard_set_text(text)
         await asyncio.sleep(0.4)
@@ -707,6 +783,8 @@ def _crop_of(value: str | None) -> tuple | None:
 
 
 async def screen(req):
+    if remote.helper_stopped(req):  # A picture can reconnect, for example after the player chose Rest mode.
+        return web.json_response({"ok": False, "error": "The player stopped you."}, status=409)
     width = max(320, min(1920, int(req.query.get("w", "1280"))))
     try:
         after = float(req.query["after"])
@@ -714,7 +792,7 @@ async def screen(req):
         after = None
     shot = await remote.picture(width, after=after, enhance=req.query.get("enhance") == "1",
                                   crop=_crop_of(req.query.get("crop")),
-                                  assist_id=req.headers.get("X-Assist-Id"), live=remote.manual_only or req.query.get("live") == "1")
+                                  assist_id=req.headers.get("X-Assist-Id"), live=remote.locked(req) or req.query.get("live") == "1")
     if shot is None:
         return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
     stamp, jpg = shot
@@ -741,15 +819,10 @@ async def play(req):
     """
     epoch = remote.request_epoch(req)
     b = await body_of(req)
-    steps = b.get("steps") or []
-    if not isinstance(steps, list) or not steps:
-        return web.json_response({"ok": False, "error": "steps must be a non-empty list"}, status=400)
-    bad = sorted({h.upper() for st in steps for h in st.get("hold", [])} - VALID_BUTTONS)
-    if bad:
-        return web.json_response({"ok": False, "error": f"Unknown buttons {bad}. Valid: {sorted(VALID_BUTTONS)}"}, status=400)
-    total = sum(int(st.get("ms", 100)) for st in steps)
-    if total > MAX_PLAY_MS:
-        return web.json_response({"ok": False, "error": f"Sequence is {total} ms; the limit is {MAX_PLAY_MS}."}, status=400)
+    try:
+        steps = check_steps(b.get("steps"))
+    except ValueError as err:
+        return web.json_response({"ok": False, "error": str(err)}, status=400)
     every = max(0, int(b.get("frame_every_ms", 0)))
     if every:
         every = max(150, every)
@@ -760,6 +833,24 @@ async def play(req):
         return web.json_response(res, status=503)
     return web.json_response({"ok": True, "frames": [
         {"t": t, "jpeg_b64": base64.b64encode(j).decode()} for t, j in res["frames"]]})
+
+
+async def shortcuts(req):
+    """GET the running game's shortcuts. POST {"name", "steps"} saves one, and empty steps remove it."""
+    title_id, game = remote.game()
+    if req.method == "POST":
+        b = await body_of(req)
+        if remote.helper_stopped(req):
+            return web.json_response({"ok": False, "error": "The player stopped you."})
+        name, steps = b.get("name", ""), b.get("steps")
+        if b.get("title_id", title_id) != title_id:  # The page's buttons can be a moment behind the PS5.
+            return web.json_response({"ok": False, "error": "Another game is running now."}, status=409)
+        try:
+            remote.shortcuts.save(title_id, game, name, steps)
+        except (ValueError, OSError) as err:
+            return web.json_response({"ok": False, "error": str(err)}, status=400)
+        remote.note(source_of(req), f"{'save' if steps else 'remove'} shortcut {name}")
+    return web.json_response({"ok": True, "game": game, "shortcuts": remote.shortcuts.of(title_id)})
 
 
 async def text(req):
@@ -775,12 +866,15 @@ async def action(req):
     src = source_of(req)
     if "X-Assist-Id" in req.headers:
         return web.json_response({"ok": False, "error": "Assist cannot call system actions."})
+    if remote.helper_stopped(req):
+        return web.json_response({"ok": False, "error": "The player stopped you."})
     if name == "release":
+        remote.helper.stop()
         if remote.assist.phase == "waiting":
             remote.assist.stop("Canceled by player.")
         remote.release_all()
         return web.json_response({"ok": True})
-    if (remote.manual_only or "X-Manual-Key" in req.headers) and remote.from_browser(req) is None:
+    if remote.locked(req) and remote.from_browser(req) is None:
         return web.json_response({"ok": False, "error": "Player has control."})
     if name == "wake":
         if remote.inputs and remote.inputs.assist_id:
@@ -794,6 +888,7 @@ async def action(req):
         remote.touch()
         result = {"ok": await remote.ensure_session(), "error": remote.message}
     elif name == "disconnect":
+        remote.helper.stop("You disconnected, so I stopped.")
         remote.disconnect()
         remote.message = "Disconnected."
         result = {"ok": True}
@@ -840,6 +935,26 @@ async def psn_store(req):
     return await psn_call(psn.store_search, q, limit)
 
 
+def start_shortcut(sock, name, seq):
+    """The player's own click, so it takes over like any other press."""
+    steps = remote.shortcuts.of(remote.title_id()).get(name)
+    if steps is None:
+        asyncio.create_task(notify_shortcut(sock, name, {"ok": False, "error": "That shortcut is not for this game."}))
+        return
+    if remote.assist.phase == "waiting":
+        remote.assist.stop("You took manual control.")
+    remote.retire_lost_session()
+    remote.take_over()
+    if remote.inputs:
+        remote.release_all()
+    run = remote.inputs = InputRun(sock)
+    run.client = SHORTCUT
+    run.http = True  # One whole move. The player's next press replaces it instead of joining in.
+    run.seq = seq
+    remote.input_epoch += 1
+    run.submit(remote.run_shortcut(run, name, steps))
+
+
 def manual_input(sock, data):
     """Claim before scheduling. Even a task that hasn't started can be revoked."""
     if not isinstance(data, dict):
@@ -856,13 +971,30 @@ def manual_input(sock, data):
     if kind == "release_all":
         remote.release_all(sock)
         return
+    if kind == "helper_on":
+        remote.helper.turn_on()
+        return
+    if kind == "helper_off":
+        remote.helper.stop()
+        remote.helper.turn_off()
+        return
+    if kind == "helper_ask":
+        remote.helper.ask(str(data.get("text", "")))
+        return
+    if kind == "helper_stop":
+        remote.helper.stop()
+        return
+    if kind == "shortcut":
+        start_shortcut(sock, str(data.get("name", "")), data.get("seq"))
+        return
     if kind == "button":
         btn = str(data["button"]).upper()
         act = data.get("action", "tap")
-        if btn not in VALID_BUTTONS or act not in ("tap", "press", "release"):
+        force = float(data.get("force", 1))
+        if btn not in VALID_BUTTONS or act not in ("tap", "press", "adjust", "release") or not 0 <= force <= 1:
             return
-        operation, args = remote.button, (btn, act)
-        releasing = act == "release"
+        operation, args = remote.button, (btn, act, 100, force)
+        releasing = act in ("adjust", "release")  # Easing a held trigger cannot retake control either.
     elif kind == "stick":
         which = data.get("stick")
         x, y = float(data["x"]), float(data["y"])
@@ -884,6 +1016,9 @@ def manual_input(sock, data):
         if data.get("seq") is not None and (not run or run.owner is not sock):
             asyncio.create_task(notify_reset(sock, data["seq"]))
         return
+    if not releasing:
+        remote.take_over()
+        run = remote.inputs
     if not run or run.owner is not sock or run.assist_id or run.http:
         if releasing:  # A late key-up from a previous browser cannot take over.
             if data.get("seq") is not None:
@@ -934,6 +1069,8 @@ async def ws(req):
         remote.browser_releases.pop(sock, None)
         remote.browser_seqs.pop(sock, None)
         remote.release_all(sock)
+        if not remote.browser_seqs:
+            remote.helper.stop("The page closed, so I stopped.")
     return sock
 
 
@@ -967,6 +1104,7 @@ async def on_startup(app):
 
 async def on_cleanup(app):
     app["poller"].cancel()
+    remote.helper.kill()
     remote.disconnect()
 
 
@@ -1002,6 +1140,8 @@ def main() -> None:
         web.post("/api/press", press),
         web.post("/api/text", text),
         web.post("/api/play", play),
+        web.get("/api/shortcuts", shortcuts),
+        web.post("/api/shortcuts", shortcuts),
         web.post("/api/action/{name}", action),
         web.get("/api/psn/status", psn_status),
         web.post("/api/psn/npsso", psn_npsso),

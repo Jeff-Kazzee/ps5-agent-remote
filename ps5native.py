@@ -285,14 +285,15 @@ class NativeSession:
             lx, ly, rx, ry = self._sticks
             dll().ps5_set_controller(self.handle, self._buttons, self._l2, self._r2, lx, ly, rx, ry)
 
-    def button(self, name: str, down: bool) -> None:
+    def button(self, name: str, down: bool, force: float = 1) -> None:
+        """`force` from 0 to 1 is how far a trigger is pulled. Other buttons ignore it."""
         name = name.upper()
         with self._input_lock:
             if name in TRIGGERS:
                 if name == "L2":
-                    self._l2 = 255 if down else 0
+                    self._l2 = round(255 * force) if down else 0
                 else:
-                    self._r2 = 255 if down else 0
+                    self._r2 = round(255 * force) if down else 0
             else:
                 bit = BUTTONS[name]
                 self._buttons = (self._buttons | bit) if down else (self._buttons & ~bit)

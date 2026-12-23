@@ -8,7 +8,7 @@ browser checks with fake transports. Manual steps refer to `SKILL.md` part 2.
 
 ## MCP tools (`mcp_server.py`)
 
-All ten: `test_server_lists_exactly_the_ten_tools`,
+All of them: `test_server_lists_exactly_the_expected_tools`,
 `test_every_tool_sets_all_four_hints_as_booleans`,
 `test_hints_match_what_each_handler_does`, and the probe's `tools/list` checks.
 
@@ -20,7 +20,8 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 | `ps5_press` | `test_ps5_press_sends_buttons_and_looks`, `test_ps5_press_without_look`, `test_ps5_press_reports_failure`, `test_assist_id_is_scoped_to_one_press_and_never_retried` | 7 |
 | `ps5_type` | `test_ps5_type_sends_text_and_appends_hint`, `test_ps5_type_reports_failure` | 2, 7 |
 | `ps5_home` | `test_ps5_home_goes_home_and_looks`, `test_ps5_home_reports_failure` | 2, 7 |
-| `ps5_power` | `test_ps5_power_on_wakes`, `test_ps5_power_rest_sends_rest`, `test_ps5_power_rejects_unknown_state` | 7 |
+| `ps5_power` | `test_ps5_power_on_wakes`, `test_ps5_power_on_waits_until_the_ps5_is_up`, `test_ps5_power_rest_sends_rest`, `test_ps5_power_rejects_unknown_state` | 7 |
+| `ps5_shortcuts`, `ps5_save_shortcut` | `test_shortcuts_are_listed_and_saved_without_input`, `test_shortcuts.py` | 8 |
 | `psn_now_playing` | `test_psn_now_playing_returns_presence`, `test_psn_tools_turn_non_json_into_an_error` | 7 |
 | `psn_library` | `test_psn_library_passes_query_limit_and_refresh` | 3 |
 | `psn_store_search` | `test_psn_store_search_passes_query_and_limit` | 7 |
@@ -40,6 +41,7 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 | `POST /api/press` | `ps5_press` tests, probe route check | 7. The page sends presses over `/ws`, not this route |
 | `POST /api/text` | `ps5_type` tests, probe route check | 2, 7 |
 | `POST /api/play` | `ps5_play` tests | 7 |
+| `GET`, `POST /api/shortcuts` | shortcut tools test, probe route check | `test_shortcuts.py`, 8 |
 | `POST /api/action/home` | `ps5_home` tests, probe route check | 2, 7 |
 | `POST /api/action/wake`, `rest` | `ps5_power` tests, probe route check | 7 |
 | `POST /api/action/connect`, `disconnect` | none | 7 |
@@ -49,6 +51,7 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 | `GET /api/psn/presence` | `psn_now_playing` tests | 7 |
 | `GET /api/psn/library` | `psn_library` test | 3 |
 | `GET /api/psn/store` | `psn_store_search` test | 7 |
+| `/ws` `helper_*` messages (Pip) | the two Pip browser tests | `test_helper.py` with a stand-in for Claude Code, 9 |
 | `GET /ws/video` | `test_h264.py`, `test_input_release.py` viewer test, `original video` and `falls back to photos` browser tests | 2 |
 | `GET /ws` | `browser-release.test.cjs` | `test_input_release.py` and manual step 2 |
 

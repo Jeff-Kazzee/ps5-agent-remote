@@ -6,6 +6,7 @@ session, so the agent and the browser remote share one connection.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -19,8 +20,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 BASE = os.environ.get("PS5_REMOTE_URL", "http://127.0.0.1:8765")
-HEADERS = {"X-Client": "agent"}
+HEADERS = {"X-Client": os.environ.get("PS5_REMOTE_CLIENT", "agent")}
+if "PS5_REMOTE_HELPER_KEY" in os.environ:  # Set by helper.py for the character on the page.
+    HEADERS["X-Helper-Key"] = os.environ["PS5_REMOTE_HELPER_KEY"]
 SETTLE_S = 0.9
+WAKE_S = 45
 
 INSTRUCTIONS = """\
 These tools see and drive the user's PS5 over Remote Play, and query their PlayStation Network account.
@@ -50,12 +54,29 @@ for dark scenes and ps5_look zoom to read small HUD text such as health or ammo.
 running between your calls, so in action games pause (usually OPTIONS) before long thinking, and \
 pause before handing back to the user.
 
+Helping while the user plays: they are often in the middle of a game, and may not be able to use a \
+controller. When they ask for a job, such as taking a weapon, getting through a menu or changing a game \
+setting, do the whole job, leave the game as you found it, and say what changed. Put every move you are \
+sure of into one ps5_play instead of one press per call. Some wheels and menus stay open only while a \
+button is held. For those, first hold the button alone for about a second and read the frames to find the \
+item. Then in one ps5_play hold the button for 600 ms, keep holding it and push the stick toward the item \
+for 300 ms, and finish with an empty step so it lets go. "Controller busy" means the user is holding \
+something: ask them to let go, and do not keep trying. If they press anything while you act, your input \
+stops. That is their choice, so do not resume until they ask.
+
+Shortcuts: you need seconds to look and think, so you cannot do a quick move for them in the middle of a \
+fight. Prepare it instead. Once a move has worked with ps5_play, offer to save it with ps5_save_shortcut. It \
+becomes a button on their page for that game, and one click runs it at full speed without you. A shortcut \
+plays blind, so save only moves that work from ordinary play every time. Some PS5s do not report which \
+game is running. Their shortcuts show in every game, so put the game in the name, such as "GTA rifle". Never save \
+one that could buy or delete something, send a message, or confirm a dialog.
+
 Use psn_library to check whether the user owns a game and psn_store_search for prices before navigating \
 the console store.
 
-Hard rules. Never complete a payment: stop before any Confirm Purchase, Buy, Pre-order, Subscribe, or \
-add-funds step and ask the user, stating the item and price. Do not change system or account settings, \
-delete games or saves, or accept new terms without asking. Starting a download of something the user \
+Hard rules. Never complete a payment on your own: stop before any Confirm Purchase, Buy, Pre-order, Subscribe, \
+or add-funds step and ask the user, stating the item and price. Do not change account settings, delete games or \
+saves, or accept new terms without asking. Change a system setting only when they asked for that. Starting a download of something the user \
 owns, or of a free game they asked for, is allowed.\
 """
 
@@ -81,6 +102,9 @@ LOOK = _hints(read_only=True, destructive=False, idempotent=True, open_world=Tru
 INPUT = _hints(read_only=False, destructive=True, idempotent=False, open_world=True)
 NAVIGATE = _hints(read_only=False, destructive=False, idempotent=True, open_world=False)
 POWER = _hints(read_only=False, destructive=True, idempotent=True, open_world=False)
+# Shortcuts are a file on this computer. Saving can replace or remove one the user relies on.
+SHORTCUT_READ = _hints(read_only=True, destructive=False, idempotent=True, open_world=False)
+SHORTCUT_SAVE = _hints(read_only=False, destructive=True, idempotent=True, open_world=False)
 PSN_READ = _hints(read_only=True, destructive=False, idempotent=True, open_world=True)
 
 
@@ -117,7 +141,7 @@ def _json(method: str, path: str, **kw) -> dict:
 
 def _status_line(s: dict) -> str:
     parts = [f"PS5 {s.get('power')}"]
-    parts.append(f"running: {s.get('app') or 'Home/system UI'}")
+    parts.append(f"running: {s.get('app') or 'not reported by the PS5'}")
     if s.get("protected_content"):
         parts.append("PICTURE BLOCKED: protected video content is on screen, so the screenshot is black. "
                      "Input still works. ps5_home brings the picture back")
@@ -281,6 +305,26 @@ def ps5_type(text: str, submit: bool = True) -> list:
     return out
 
 
+@mcp.tool(annotations=SHORTCUT_READ)
+def ps5_shortcuts() -> dict:
+    """List the one-click moves saved for the game that is running, with their steps. Run one with ps5_play."""
+    return _json("GET", "/api/shortcuts")
+
+
+@mcp.tool(annotations=SHORTCUT_SAVE)
+def ps5_save_shortcut(name: str, steps: list[Step]) -> dict:
+    """Save a move as a button the user can click while playing the game that is running now. Presses nothing.
+
+    Try the steps with ps5_play first. Saving under an existing name replaces it, so check ps5_shortcuts.
+
+    Args:
+        name: What the button says, 1 to 24 characters, for example "Rifle".
+        steps: Controller states in order, as in ps5_play, up to 30 seconds. An empty list removes the shortcut.
+    """
+    return _json("POST", "/api/shortcuts", json={
+        "name": name, "steps": [s.model_dump(exclude_none=True) for s in steps]})
+
+
 @mcp.tool(annotations=NAVIGATE)
 def ps5_home() -> list:
     """Go to the PS5 Home screen and return a screenshot."""
@@ -292,9 +336,13 @@ def ps5_home() -> list:
 
 
 @mcp.tool(annotations=POWER)
-def ps5_power(state: Literal["on", "rest"]) -> str:
-    """Wake the PS5 from rest mode, or put it into rest mode. Waking takes about 20 seconds."""
-    res = _json("POST", f"/api/action/{'wake' if state == 'on' else 'rest'}")
+async def ps5_power(state: Literal["on", "rest"]) -> str:
+    """Wake the PS5 from rest mode, or put it into rest mode. Waking takes about 20 seconds, and this waits for it."""
+    res = await asyncio.to_thread(_json, "POST", f"/api/action/{'wake' if state == 'on' else 'rest'}")
+    end = time.monotonic() + WAKE_S
+    while state == "on" and res.get("ok") and res.get("state", {}).get("power") != "on" and time.monotonic() < end:
+        await asyncio.sleep(2)  # Not in a thread, so a player's stop ends the wait.
+        res["state"] = await asyncio.to_thread(_json, "GET", "/api/state")
     return "OK. " + _status_line(res.get("state", {})) if res.get("ok") else f"Failed: {res.get('error')}"
 
 
