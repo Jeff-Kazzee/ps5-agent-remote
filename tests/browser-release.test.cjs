@@ -1059,26 +1059,29 @@ test('Mouse play keeps a weapon wheel open until a click takes one', async t => 
   assert.equal((await sent(page)).at(-1).type, 'release_all');
 });
 
-test('Mouse play fits any game until the player picks a game setup', async t => {
-  const {page, free, move, start, press, roll, mode, labels, choose} = await playPage(t, 'any');
+test('Mouse play works in any game, with nothing from one game in it', async t => {
+  const {page, held, free, move, start, click, press, roll, mode, labels, choose} = await playPage(t, 'any');
   assert.deepEqual(await page.locator('#playPad button:visible').allTextContents(), ['Menus', 'Options']);
   await start();
-  await roll(-100);
-  await roll(100);
-  assert.deepEqual(await sent(page), [], 'the wheel belongs to game setups');
-  await move(0, -70);
-  assert.equal(last(await sent(page), 'left').y, -1);
-  await press('middle');
-  assert.equal(await mode(), 'LOOK');
-  await move(0, -40);
-  const now = await sent(page);
-  assert.ok(last(now, 'right').y < 0 && !last(now, 'left'), 'looks up and keeps walking');
   await press('right');
   assert.deepEqual(await labels(), ['△', 'R1', '○', 'Pause', '✕', 'Free mouse', '□', 'More']);
   await press('right');
-  await sent(page);
-  await choose('More', '▲');
+  await choose('More');
+  assert.deepEqual(await labels(), ['Driving', 'Aim', 'Look around', 'Move any way', 'Menus', 'L1', 'Other buttons', 'Back']);
+  await press('right');
+  await choose('More', 'Other buttons', '▲');
   assert.deepEqual(buttons(await sent(page)), [['UP', 'tap']]);
+  await roll(100);
+  assert.deepEqual(await sent(page), [], 'no weapon wheel to open');
+  await move(0, -70);
+  await roll(-100);
+  await roll(100);
+  assert.equal(await mode(), 'SPRINT');
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'tap'], ['L3', 'tap']]);
+  await choose('More', 'Look around');
+  await move(0, -40);
+  let now = await sent(page);
+  assert.ok(last(now, 'right').y < 0 && !last(now, 'left'), 'looks up and keeps walking');
   await free();
   await page.locator('#gameSetup').selectOption('gta6');
   await start();
@@ -1086,6 +1089,58 @@ test('Mouse play fits any game until the player picks a game setup', async t => 
   await free();
   await page.locator('#gameSetup').selectOption('any');
   assert.doesNotMatch(await mode(), /drive/, 'leaving the setup leaves driving');
+});
+
+test('In any game, a click repeats the last button picked', async t => {
+  const {page, held, free, move, start, click, press, roll, mode, choose} = await playPage(t, 'any');
+  await start();
+  await move(0, -70);
+  await press('middle');
+  assert.equal(await mode(), 'CLICK: □');
+  await click();
+  await choose('R1');
+  assert.equal(await mode(), 'CLICK: R1');
+  await sent(page);
+  await move(0, -70);
+  await click();
+  await click();
+  await roll(-100);
+  await roll(100);
+  const now = await sent(page);
+  assert.equal(last(now, 'left').y, -1, 'the walk goes on');
+  assert.deepEqual(buttons(now), [['R1', 'tap'], ['R1', 'tap'], ['CROSS', 'tap'], ['CIRCLE', 'tap']]);
+  await choose('More', 'Aim');
+  assert.equal(await mode(), 'AIM');
+  await click();
+  await page.waitForTimeout(500);
+  assert.deepEqual(buttons(await sent(page)), [['L2', 'press'], ['R2', 'press'], ['R2', 'release']]);
+  await press('middle');
+  assert.equal(await mode(), 'ON FOOT');
+});
+
+test('In any game, the mouse drives or moves any way', async t => {
+  const {page, move, start, click, mode, choose} = await playPage(t, 'any');
+  await start();
+  await choose('More', 'Driving');
+  await move(60, -70);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'press']]);
+  await click();
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release']], 'no handbrake, because games differ');
+  await choose('More', 'Move any way');
+  assert.equal(await mode(), 'ON FOOT', 'nobody moves any way in a car');
+  await move(200, 0);
+  let now = await sent(page);
+  assert.deepEqual([last(now, 'left').x, last(now, 'left').y], [1, 0]);
+  await move(-140, 0);
+  now = await sent(page);
+  assert.equal(last(now, 'left').x, -1, 'turning back works at once');
+  assert.equal(last(now, 'right'), undefined, 'the game moves its own camera');
+  await click();
+  assert.equal(last(await sent(page), 'left').phase, 'end');
+  await choose('More', 'Walk and turn');
+  await move(40, 0);
+  now = await sent(page);
+  assert.ok(last(now, 'right').x > 0 && !last(now, 'left'));
 });
 
 test('Mouse play is off by default, and saves its settings', async t => {

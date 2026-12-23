@@ -82,21 +82,36 @@ disappears. There is nothing to switch between walking and looking:
 - **Move sideways** to turn. The camera turns, standing or walking, and you walk
   where it faces.
 - **Left-click** to stop at once.
-- **Click the wheel** to look around, up and down too. You keep walking, and the
-  mouse goes back to normal when it rests for a second and a half. In a game setup
-  that fights with the wheel, right-click and choose **More**, then **Look around**.
+- **Roll the wheel up** to jump (✕), or **down** while walking to sprint (L3). Roll
+  down again to stop sprinting.
 
 **To press a button,** right-click. A big wheel of choices opens over the
 picture and the game keeps running. Nudge the mouse toward a choice, or roll the
 wheel to it, and left-click. Each choice always sits in the same direction.
-**More** has the rest. Right-click again closes the wheel without pressing
-anything.
+Right-click again closes the wheel without pressing anything. **More** has the
+rest, and these other ways to play:
+
+- **Driving:** left and right steer. Push forward for gas (R2), and pull back to
+  brake or reverse (L2). The steering eases back to straight when the mouse rests.
+  Left-click lets go. Click the wheel to look around. Choose **On foot** to stop
+  driving.
+- **Aim:** the page holds L2, the mouse aims, and a left-click fires R2. Roll the
+  wheel for △ or □. Click the wheel to stop.
+- **Look around:** the mouse turns the camera up and down too. You keep walking,
+  and it ends when the mouse rests for a second and a half.
+- **Move any way:** the mouse is the whole left stick and leaves the camera alone.
+  Use it for 2D, sports and top-down games. **Walk and turn** changes back.
+
+**To press the same button again and again,** such as an attack, click the wheel.
+Now a left-click presses the last button you picked, and the picture shows which.
+Pick another one from the right-click wheel at any time. You still walk and turn.
+Roll the wheel up to jump or down to dodge (○). Click the wheel again to stop.
 
 **To get the pointer back,** right-click and choose **Free mouse**, or press
 **Esc**. Everything lets go. Left-click the picture to play again.
 
 **To use menus,** right-click and choose **Pause**, which opens the game's own
-menu. If a menu is already open, choose **Free mouse**, then **Menus** on the picture.
+menu. If a menu is already open, choose **More**, then **Menus**.
 The pointer stays visible and nothing is held:
 
 - Roll the wheel to move up and down the list.
@@ -114,8 +129,8 @@ second after that. Losing the picture or an Assist request also stops you.
 **Look speed** sets how far the camera turns for the same hand movement.
 
 You cannot walk sideways without turning. It needs a mouse, not a touchscreen.
-The camera speeds for **Any game** are a general guess and have not been tried on
-a PS5.
+**Any game** uses the buttons and speeds most games share. They are a general
+guess and have not been tried in games on a PS5.
 
 ### Game setups
 
@@ -125,7 +140,7 @@ choose it. Each setup keeps its own slider positions.
 
 #### GTA 6
 
-Recommended for Grand Theft Auto VI. It adds these:
+Recommended for Grand Theft Auto VI. It changes or adds these:
 
 - **Get in:** stand by a car, right-click and left-click. **Get in** is already
   picked when the wheel opens. The page presses △ and the mouse starts to drive.
