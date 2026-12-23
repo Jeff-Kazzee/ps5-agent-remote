@@ -87,7 +87,9 @@ try {
     New-Item -ItemType Directory $download | Out-Null
     $archive = Join-Path $download "python.tar.gz"
     Get-Checked $PythonUrl $PythonHash $archive
-    & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $download
+    # From inside the folder, because tar cannot read a path with letters this PC's code page lacks.
+    Push-Location -LiteralPath $download
+    try { & "$env:SystemRoot\System32\tar.exe" -xzf python.tar.gz } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "Python could not be unpacked. Check that the disk has 1 GB free." }
     Move-Item -LiteralPath (Join-Path $download "python") $home312
     Remove-Item -LiteralPath $download -Recurse -Force
