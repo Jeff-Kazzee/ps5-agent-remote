@@ -20,10 +20,10 @@ EMPTY = {"account": None, "consoles": {}}
 
 
 class FindTests(IsolatedAsyncioTestCase):
-    async def find(self, answers, saved, any_console=False):
+    async def find(self, answers, saved, linking=False):
         remote = server.Remote("10.0.0.2")
         with patch.object(server.ddp, "search", **answers), patch.object(server.store, "load", return_value=saved):
-            return remote, await remote.find(any_console)
+            return remote, await remote.find(linking)
 
     async def test_linked_ps5_is_found_at_its_new_address(self):
         remote, result = await self.find({"return_value": [OTHER, MINE]}, SAVED)
@@ -33,8 +33,16 @@ class FindTests(IsolatedAsyncioTestCase):
     async def test_another_ps5_never_replaces_the_linked_one_unasked(self):
         remote, result = await self.find({"return_value": [OTHER]}, SAVED)
         self.assertEqual((result["ok"], result["other"], remote.host), (False, "Other", "10.0.0.2"))
-        remote, result = await self.find({"return_value": [OTHER]}, SAVED, any_console=True)
+        remote, result = await self.find({"return_value": [OTHER]}, SAVED, linking=True)
         self.assertEqual((result["ok"], remote.host), (True, "10.0.0.5"))
+
+    async def test_with_several_the_player_chooses_which_to_link(self):
+        remote, result = await self.find({"return_value": [MINE, OTHER]}, SAVED, linking=True)
+        self.assertEqual([(c["name"], c["linked"]) for c in result["choices"]], [("Mine", True), ("Other", False)])
+        self.assertEqual(remote.host, "10.0.0.2")
+        self.assertFalse(remote.choose("10.0.0.77")["ok"])
+        self.assertTrue(remote.choose("10.0.0.5")["ok"])
+        self.assertEqual(remote.host, "10.0.0.5")
 
     async def test_first_setup_takes_the_ps5_that_answers(self):
         remote, _ = await self.find({"return_value": [OTHER]}, EMPTY)
@@ -96,7 +104,8 @@ class LaunchTests(TestCase):
     def run_main(self, pages, stopped=None):
         """pages: what each check for a running server finds."""
         child = SimpleNamespace(poll=lambda: stopped, terminate=lambda: None)
-        with patch.object(launch, "running_page", side_effect=pages), patch.object(launch.time, "sleep"), \
+        with patch.object(launch, "running_page", side_effect=pages), \
+                patch.object(launch, "_get", return_value={}), patch.object(launch.time, "sleep"), \
                 patch.object(launch, "start_server", return_value=child) as start, \
                 patch.object(launch, "tell") as tell, patch.object(launch.webbrowser, "open") as opened:
             code = launch.main()
@@ -113,3 +122,17 @@ class LaunchTests(TestCase):
 
     def test_failure_is_told_and_opens_nothing(self):
         self.assertEqual(self.run_main([None, None], stopped=1), (1, 1, 1, []))
+
+    def test_a_copy_in_another_folder_is_replaced(self):
+        calls = []
+
+        def reply(path, post=False):
+            calls.append((path, post))
+            return {"app": "ps5-agent-remote", "folder": "/old"}
+        with patch.object(launch, "_get", side_effect=reply):
+            self.assertIsNone(launch.running_page())
+        self.assertEqual(calls[-1], ("/api/setup/quit", True))
+
+    def test_another_program_on_the_port_is_not_the_remote(self):
+        with patch.object(launch._local, "open", side_effect=launch.http.client.BadStatusLine("SSH-2.0")):
+            self.assertIsNone(launch.running_page())

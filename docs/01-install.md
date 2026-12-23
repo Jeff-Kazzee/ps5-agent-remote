@@ -49,7 +49,7 @@ and extract it over the same folder, then open **Set up PS5 Remote** again. Your
 
 With Git, run `git pull` and then open **Set up PS5 Remote**. It keeps the
 `native\ps5bridge.dll` you have. If the release notes say that file changed,
-delete it first.
+delete it first, and setup gets the one from the newest release.
 
 ## Removing
 

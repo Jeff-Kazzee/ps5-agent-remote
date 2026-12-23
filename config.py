@@ -20,4 +20,7 @@ def _load_env_local() -> None:
 
 
 _load_env_local()
-PORT = int(os.environ.get("REMOTE_PORT", "8765"))
+try:
+    PORT = int(os.environ.get("REMOTE_PORT", ""))
+except ValueError:  # Not set, or left empty in .env.local.
+    PORT = 8765

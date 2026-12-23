@@ -95,6 +95,7 @@
     <p class="where">Step 3 of 3</p>
     <h1 tabindex="-1">Link this PC to your PS5</h1>
     <p id="seen"></p>
+    <div id="choices" class="row" role="group" aria-label="PS5s that answered"></div>
     <ol>
       <li>On the PS5, go to <strong>Settings</strong>, then <strong>System</strong>, then <strong>Remote Play</strong>, then <strong>Link Device</strong>. Some PS5s call it <strong>Pair Device</strong>.</li>
       <li>The TV shows a number with 8 digits. Type it here, or click the digits. The number stops working after about 5 minutes. If that happens, open Link Device again for a new one.</li>
@@ -175,10 +176,10 @@ function show(name, text = "") {
   }
   say(text);
 }
-async function api(path, body) {
+async function api(path, body, headers = {}) {
   try {
     const r = await fetch(path, body === undefined ? {} : { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
     if (!r.ok) return { ok: false, error: "PS5 Remote hit a problem. Try again." };
     return await r.json();
   } catch { return { ok: false, lost: true, error: STOPPED }; }
@@ -189,6 +190,15 @@ async function act(text, work) {
   busy = true;
   say(text);
   try { await work(); } finally { busy = false; }
+}
+// After an AI has used Assist, only a page that holds a key may wake the PS5. Every open socket gets one.
+function withKey(work) {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`ws://${location.host}/ws`);
+    const finish = async (headers) => { socket.onmessage = socket.onerror = null; resolve(await work(headers)); socket.close(); };
+    socket.onmessage = (e) => finish({ "X-Manual-Key": JSON.parse(e.data).key });
+    socket.onerror = () => finish({});
+  });
 }
 function openRemote() { view = "leaving"; location.replace("/#live"); }
 
@@ -201,13 +211,15 @@ function start(s) {
     wakeUntil = 0;
     return show(s.reachable ? "rest" : "missing", "The PS5 did not wake. Try again, or press its power button.");
   }
-  if (s.reachable && s.linked) return show("rest");
+  // Keep what the page last said. The player may still be reading it.
+  const said = $("status").textContent;
+  if (s.reachable && s.linked) return show("rest", view === "rest" ? said : "");
   if (s.reachable) return showOther(s.name);
-  show("missing", $("status").textContent);
+  if (view !== "other") show("missing", said);  // The other PS5 stays on offer.
 }
 function showOther(name) {
   $("otherText").textContent = `${name || "A PS5"} answered, but this PC is linked to another PS5. Your link is kept.`;
-  show("other");
+  show("other", view === "other" ? $("status").textContent : "");
 }
 function ready() {
   const s = state;
@@ -216,16 +228,22 @@ function ready() {
     : `Found ${s.name || "your PS5"}, but it is in rest mode. Turn it on first.`;
 }
 
-async function find(any = false) {
+async function find(ip) {
   await act("Looking for your PS5…", async () => {
-    const linking = any || view === "pin";  // Then a PS5 this PC has no link to is fine.
-    const r = await api("/api/setup/find", { any: linking });
+    const linking = view === "pin";
+    const r = await api("/api/setup/find", ip ? { ip } : { linking });
     if (r.state) state = r.state;
     if (r.lost) return say(r.error);
     if (linking) {
-      if (any && r.ok) show("ps5");
+      $("choices").replaceChildren(...(r.choices || []).map((c) => {
+        const b = document.createElement("button");
+        b.textContent = `${c.name}, ${c.ip}${c.linked ? " (already linked)" : ""}`;
+        b.addEventListener("click", () => { $("pin").focus(); find(c.ip); });
+        return b;
+      }));
       ready();
-      return say(r.ok ? "Found your PS5." : r.error);
+      if (r.choices) $("seen").textContent = r.error;
+      return say(r.ok ? `Found ${state.name || "your PS5"}.` : r.error);
     }
     if (r.ok) { say(""); return start(state); }
     if (r.other) return showOther(r.other);
@@ -241,9 +259,13 @@ async function signIn(text) {
   });
 }
 
-for (const b of all("[data-go]")) b.addEventListener("click", () => { if (busy) return; show(b.dataset.go); ready(); });
+for (const b of all("[data-go]")) b.addEventListener("click", () => {
+  if (busy) return;
+  show(b.dataset.go);
+  if (b.dataset.go === "pin") find();
+});
 for (const b of all("[data-find]")) b.addEventListener("click", () => find());
-$("useOther").addEventListener("click", () => find(true));
+$("useOther").addEventListener("click", () => show("ps5"));
 $("paste").addEventListener("click", async () => {
   let text;
   try { text = await navigator.clipboard.readText(); } catch {
@@ -278,7 +300,7 @@ $("pinform").addEventListener("submit", (e) => {
 });
 
 $("wake").addEventListener("click", () => act("Waking your PS5. This takes about 20 seconds.", async () => {
-  const r = await api("/api/action/wake", {});
+  const r = await withKey((headers) => api("/api/action/wake", {}, headers));
   if (r.ok) wakeUntil = Date.now() + WAKE_MS; else say(r.error);
 }));
 for (const box of all("[data-auto]")) box.addEventListener("change", async () => {
@@ -293,9 +315,12 @@ function showAuto() {
 }
 $("quit").addEventListener("click", () => act("Turning off…", async () => {
   const r = await api("/api/setup/quit", {});
-  if (r.ok) show("off"); else say(r.error);
+  if (!r.ok) return say(r.error);
+  while (!(await api("/api/setup")).lost) await new Promise((next) => setTimeout(next, 300));
+  show("off");
 }));
 
+let polls = 0;
 async function poll() {
   if (["rest", "missing", "other", "pin"].includes(view) && !busy) {
     const s = await api("/api/state");
@@ -303,7 +328,13 @@ async function poll() {
     if (s.lost) say(STOPPED);
     else if (s.ok !== false) {
       if ($("status").textContent === STOPPED) say("");
-      if (view === "pin") { state = s; ready(); } else if (view !== "loading") start(s);
+      if (view === "pin") { state = s; if (!$("choices").children.length) ready(); }
+      else if (view !== "loading") start(s);
+      // The server asks one address. Search the network now and then, in case the PS5 has a new one.
+      if (["missing", "other"].includes(view) && ++polls % 5 === 0) {
+        const r = await api("/api/setup/find", {});
+        if (r.ok && !busy && ["missing", "other"].includes(view)) start(r.state);
+      }
     }
   }
 }

@@ -97,6 +97,7 @@ class Viewer:
 class Remote:
     def __init__(self, host: str):
         self.host = host
+        self.found: dict[str, dict] = {}
         self.status: dict = {}
         self.lock = asyncio.Lock()
         self.last_input = 0.0
@@ -184,24 +185,38 @@ class Remote:
         st = await asyncio.to_thread(ddp.status, self.host)
         self.status = st or {}
 
-    async def find(self, any_console: bool = False) -> dict:
-        """Look for the PS5 again, for example after its address changed. Links are kept."""
-        if self.connected():
+    async def find(self, linking: bool = False) -> dict:
+        """Look for the linked PS5 again, for example after its address changed. Links are kept.
+
+        When linking, any PS5 will do. If several answer, the player picks one with choose().
+        """
+        if self.connected() and not linking:
             return {"ok": True}
         try:
             consoles = await asyncio.to_thread(ddp.search, None, 3.0)
         except OSError:  # No network at all.
             return {"ok": False, "error": "This PC is not on a network. Connect it to the same network as the PS5."}
+        self.found = {c["ip"]: c for c in consoles}
         saved = store.load()["consoles"]
-        pick = next((c for c in consoles if c.get("host-id", "").upper() in saved), None)
-        if not pick and consoles and (any_console or not saved):
-            pick = consoles[0]
+        if linking and len(consoles) > 1:
+            return {"ok": False, "error": "More than one PS5 answered. Choose the one to link.", "choices": [
+                {"ip": c["ip"], "name": c.get("host-name", "PS5"), "linked": c.get("host-id", "").upper() in saved}
+                for c in consoles]}
+        pick = next((c for c in consoles if linking or not saved or c.get("host-id", "").upper() in saved), None)
         if pick:
-            self.host, self.status = pick["ip"], pick
-            if self.message.startswith("No PS5 found"):
-                self.message = ""
-            return {"ok": True}
+            return self.choose(pick["ip"])
         return {"ok": False, "error": "No PS5 answered.", "other": consoles[0].get("host-name", "PS5") if consoles else ""}
+
+    def choose(self, ip: str) -> dict:
+        """Use one of the consoles that find() saw."""
+        if ip not in self.found:
+            return {"ok": False, "error": "That PS5 is gone. Look again."}
+        if ip != self.host:
+            self.disconnect()
+        self.host, self.status = ip, self.found[ip]
+        if self.message.startswith("No PS5 found"):
+            self.message = ""
+        return {"ok": True}
 
     async def poll(self) -> None:
         while True:
@@ -582,7 +597,7 @@ class Remote:
         await asyncio.sleep(0.4)
         if submit:
             self.controller(run).keyboard_accept()
-        self.note(source, f"type {text!r}" + (" and submit" if submit else ""))
+        self.note(source, f"type {len(text)} characters" + (" and submit" if submit else ""))
         return {
             "ok": True,
             "keyboard_was_open": was_open,
@@ -677,13 +692,15 @@ async def setup_info(_req):
     return web.json_response({
         "app": "ps5-agent-remote",
         "folder": str(ROOT),
+        "pid": os.getpid(),
         "saved": bool(store.load()["consoles"]),
         "start_with_windows": autostart.enabled(),
     })
 
 
 async def setup_find(req):
-    result = await remote.find(bool((await body_of(req)).get("any")))
+    b = await body_of(req)
+    result = remote.choose(str(b["ip"])) if b.get("ip") else await remote.find(bool(b.get("linking")))
     return web.json_response({**result, "state": remote.snapshot()})
 
 
@@ -700,6 +717,7 @@ def stop_server():
 
 
 async def setup_quit(_req):
+    remote.disconnect()
     asyncio.get_running_loop().call_later(0.3, stop_server)  # After this answer has gone out.
     return web.json_response({"ok": True})
 
@@ -1060,7 +1078,7 @@ def main() -> None:
     app.on_cleanup.append(on_cleanup)
     where = PS5_HOST or "auto-discovery"
     print(f"PS5 Agent Remote: http://127.0.0.1:{PORT}  (PS5: {where})", flush=True)
-    web.run_app(app, host="127.0.0.1", port=PORT, print=None)
+    web.run_app(app, host="127.0.0.1", port=PORT, print=None, shutdown_timeout=1)
 
 
 if __name__ == "__main__":

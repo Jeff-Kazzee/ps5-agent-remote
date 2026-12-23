@@ -27,9 +27,12 @@ async function open(t, answers, url = 'http://remote.test/setup') {
     const body = route.request().postDataJSON();
     if (body) posts.push([pathname, body]);
     const answer = answers[pathname];
+    if (answer === 'gone') return route.abort();
     if (answer === undefined) return route.abort();
     return route.fulfill({ json: typeof answer === 'function' ? answer(body) : answer });
   });
+  await page.routeWebSocket('**/ws', socket => socket.send(JSON.stringify({ type: 'manual', key: 'k1' })));
+  page.on('request', r => { if (r.url().endsWith('/wake')) posts.push(['key', r.headers()['x-manual-key']]); });
   await page.goto(url);
   return { page, posts, context };
 }
@@ -50,6 +53,7 @@ test('first setup works from start to finish with the keyboard alone', async t =
     '/api/setup': { saved: false, start_with_windows: false },
     '/api/state': () => state,
     '/api/sign-in': { ok: true, user: 'player' },
+    '/api/setup/find': () => ({ ok: true, state }),
     '/api/link': ({ pin }) => pin === '12345678' ? { ok: true, nickname: 'PS5-1' } : { ok: false, error: 'Linking failed' },
     '/api/setup/start-with-windows': ({ on }) => ({ ok: true, start_with_windows: on }),
   });
@@ -66,6 +70,7 @@ test('first setup works from start to finish with the keyboard alone', async t =
   await status(page, 'Signed in as player');
   await press('Remote Play is on');
   await heading(page, 'Link this PC to your PS5');
+  await status(page, 'Found PS5-1');
   await tabTo(page, page.getByLabel('Number from the TV'));
   await page.keyboard.type('1234');
   await page.keyboard.press('Enter');
@@ -85,21 +90,27 @@ test('first setup works from start to finish with the keyboard alone', async t =
   await tabTo(page, page.getByRole('link', { name: 'Open PS5 Remote' }));
   await page.keyboard.press('Enter');
   await page.waitForURL('http://remote.test/#live');
-  assert.deepEqual(posts.map(([url]) => url), ['/api/sign-in', '/api/link', '/api/link', '/api/setup/start-with-windows']);
+  assert.deepEqual(posts.map(([url]) => url), ['/api/sign-in', '/api/setup/find', '/api/link', '/api/link', '/api/setup/start-with-windows']);
 });
 
-test('the TV number can be entered with single clicks', async t => {
+test('with two PS5s the player picks one, and enters the TV number with single clicks', async t => {
+  const state = { reachable: true, power: 'on', signed_in: 'player' };
   const { page, posts } = await open(t, {
     '/api/setup': { saved: false, start_with_windows: null },
+    '/api/setup/find': ({ ip }) => ip ? { ok: true, state: { ...state, name: 'Bedroom' } } : { ok: false, state,
+      error: 'More than one', choices: [{ ip: '10.0.0.4', name: 'Den', linked: true }, { ip: '10.0.0.5', name: 'Bedroom' }] },
     '/api/state': { reachable: true, power: 'on', signed_in: 'player' },
     '/api/link': { ok: true },
   });
   await button(page, 'Remote Play is on').click();
+  await button(page, 'Den, 10.0.0.4 (already linked)').waitFor();
+  await button(page, 'Bedroom, 10.0.0.5').click();
+  await status(page, 'Found Bedroom');
   for (const key of ['9', 'Clear', '1', '2', '3', '4', '5', '6', '7', '7', 'Delete', '0', '9']) await button(page, key).click();
   await status(page, '8 of 8 digits');
   await button(page, 'Link this PC').click();
   await heading(page, 'Your PS5 is linked');
-  assert.deepEqual(posts, [['/api/link', { pin: '12345670' }]]);
+  assert.deepEqual(posts, [['/api/setup/find', { linking: true }], ['/api/setup/find', { ip: '10.0.0.5' }], ['/api/link', { pin: '12345670' }]]);
   // Without a Windows shortcut there is nothing to start, so nothing is offered.
   assert.equal(await page.getByRole('checkbox').count(), 0);
 });
@@ -127,16 +138,23 @@ test('a linked PS5 that is on opens the remote with no click and no controller i
 
 test('a resting PS5 is woken with one click, and the remote then opens', async t => {
   let state = { ...LINKED, power: 'standby' };
-  const { page, posts } = await open(t, { '/api/state': () => state, '/api/action/wake': { ok: true } });
+  const { page, posts } = await open(t, { '/api/state': () => state, '/api/action/wake': { ok: true } }, 'about:blank');
+  await page.clock.install();
+  await page.goto('http://remote.test/setup');
   await heading(page, 'Your PS5 is in rest mode');
   await button(page, 'Wake PS5').click();
   await status(page, 'about 20 seconds');
   state = { reachable: false };  // It can go quiet while it wakes.
-  await page.waitForTimeout(2500);
+  await page.clock.runFor(5000);
   await heading(page, 'Your PS5 is in rest mode');
+  state = { ...LINKED, power: 'standby' };
+  await page.clock.fastForward(61000);
+  await status(page, 'did not wake');
+  await page.clock.runFor(5000);  // It stays there to be read.
+  await status(page, 'did not wake');
   state = LINKED;
   await page.waitForURL('http://remote.test/#live');
-  assert.deepEqual(posts, [['/api/action/wake', {}]]);
+  assert.deepEqual(posts.sort(), [['/api/action/wake', {}], ['key', 'k1']]);
 });
 
 test('a PS5 that moved or is missing never leads to linking again', async t => {
@@ -149,13 +167,16 @@ test('a PS5 that moved or is missing never leads to linking again', async t => {
   await button(page, 'Find my PS5').click();
   await heading(page, 'This is a different PS5');
   await page.getByText('Bedroom answered').waitFor();
+  await page.waitForTimeout(4500);  // The choice stays, however long the player takes.
+  await heading(page, 'This is a different PS5');
   found = { ok: true, state: LINKED };
-  await button(page, 'Find my PS5').click();
-  await page.waitForURL('http://remote.test/#live');
+  // The page looks again by itself, and finds the new address without a click.
+  await page.waitForURL('http://remote.test/#live', { timeout: 15000 });
 });
 
 test('settings turn the remote off, and every control is named and large', async t => {
-  const { page } = await open(t, { '/api/state': LINKED, '/api/setup/quit': { ok: true } }, 'http://remote.test/setup?settings');
+  const answers = { '/api/state': LINKED, '/api/setup/quit': { ok: true } };
+  const { page } = await open(t, answers, 'http://remote.test/setup?settings');
   await heading(page, 'PS5 Remote settings');
   const small = await page.evaluate(() => {
     const bad = [];
@@ -174,6 +195,8 @@ test('settings turn the remote off, and every control is named and large', async
   await page.setViewportSize({ width: 320, height: 600 });  // The same as 400% zoom.
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button(page, 'Turn off PS5 Remote').click();
+  await status(page, 'Turning off');  // Until the server has really stopped.
+  answers['/api/setup'] = 'gone';
   await heading(page, 'PS5 Remote is off');
 });
 
@@ -185,9 +208,21 @@ test('the remote page turns Live view on when the start page asks for it', async
       ? route.fulfill({ path: path.join(__dirname, '../web/index.html'), contentType: 'text/html' }) : route.abort());
     await page.addInitScript(() => {
       window.posts = [];
-      window.WebSocket = class { readyState = 1; constructor() { setTimeout(() => this.onopen?.()); } send() {} close() {} };
+      window.WebSocket = class extends EventTarget {
+        readyState = 1;
+        constructor(url) {
+          super();
+          if (url.endsWith('/ws')) setTimeout(() => {
+            const e = new MessageEvent('message', { data: '{"type":"manual","key":"k1"}' });
+            this.onmessage?.(e);
+            this.dispatchEvent(e);
+          });
+        }
+        send() {}
+        close() {}
+      };
       window.fetch = async (url, options = {}) => {
-        if (options.method === 'POST') window.posts.push(url);
+        if (options.method === 'POST') window.posts.push(`${url} ${options.headers['X-Manual-Key']}`);
         if (url.startsWith('/api/screen')) return new Promise(() => {});
         return Response.json(url === '/api/activity' ? [] : { ok: true, reachable: true, linked: true, power: 'on' });
       };
@@ -195,6 +230,6 @@ test('the remote page turns Live view on when the start page asks for it', async
     await page.goto(`http://remote.test/${hash}`);
     await page.waitForTimeout(500);
     assert.equal(await page.locator('#live').isChecked(), expected);
-    assert.deepEqual(await page.evaluate(() => window.posts), expected ? ['/api/action/connect'] : []);
+    assert.deepEqual(await page.evaluate(() => window.posts), expected ? ['/api/action/connect k1'] : []);
   }
 });

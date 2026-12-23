@@ -6,6 +6,7 @@ box, which a screen reader reads out. It never sends anything to the PS5.
 from __future__ import annotations
 
 import ctypes
+import http.client
 import json
 import os
 import subprocess
@@ -14,6 +15,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from pathlib import Path
 
 from config import PORT, ROOT
 
@@ -23,20 +25,25 @@ START_TIMEOUT_S = 60  # The first start on a slow PC can take a while.
 _local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def _get(path: str) -> dict:
+def _get(path: str, post: bool = False) -> dict:
     try:
-        with _local.open(URL + path, timeout=3) as reply:
+        with _local.open(URL + path, data=b"" if post else None, timeout=3) as reply:
             data = json.load(reply)
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return {}
     return data if isinstance(data, dict) else {}
 
 
 def running_page() -> str | None:
     """The page to open on a server that is already running, or None."""
-    if _get("/api/setup").get("app") == "ps5-agent-remote":
-        return "/setup"
-    # A version from before guided setup, for example in another folder.
+    info = _get("/api/setup")
+    if info.get("app") == "ps5-agent-remote":
+        if Path(info["folder"]) == ROOT:
+            return "/setup"
+        # Another copy, such as the one before an update. Only one can use the PS5, so this one replaces it.
+        _get("/api/setup/quit", post=True)
+        return None
+    # A version from before guided setup cannot be asked to stop.
     return "/" if "reachable" in _get("/api/state") else None
 
 
@@ -54,8 +61,10 @@ def ensure_running() -> str | None:
     page = running_page()
     if page:
         return page
-    server = start_server()
     deadline = time.monotonic() + START_TIMEOUT_S
+    while _get("/api/setup") and time.monotonic() < deadline:
+        time.sleep(0.3)  # The other copy is still closing.
+    server = start_server()
     while time.monotonic() < deadline:
         # Look at the exit first. After two quick clicks the second server stops
         # because the first has the port, and the page is there all the same.

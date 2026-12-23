@@ -44,13 +44,13 @@ jobs:
             throw "Not within a minute: $What"
           }
           $url = "http://127.0.0.1:8765"
-          function Get-Listeners { @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) }
+          function Get-Listeners { Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue }
           Start-Process $desktop; Start-Process $desktop
           Wait-For "the page answers" { (Invoke-WebRequest "$url/setup" -UseBasicParsing).Content -match "Set up PS5 Remote" }
           Start-Process $desktop
           Start-Sleep 8
-          $first = Get-Listeners
-          if ($first.Count -ne 1) { throw "Expected one server, found $($first.Count)" }
+          $count = @(Get-Listeners).Count
+          if ($count -ne 1) { throw "Expected one server, found $count" }
           # A venv's python.exe starts the real one, so one server is a pair of processes.
           Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%server.py%' AND Name LIKE 'python%'" | Format-Table ProcessId, ParentProcessId, CommandLine -Wrap
 
@@ -61,7 +61,7 @@ jobs:
           "Running setup again, as an update does, stops the old server first."
           & "$env:APP\Set up PS5 Remote.cmd" -Unattended
           if ($LASTEXITCODE -ne 0) { throw "Second setup failed" }
-          if ((Get-Listeners).Count) { throw "Setup left the old server running" }
+          if (@(Get-Listeners).Count) { throw "Setup left the old server running" }
 
           "The copy in the Startup folder works on its own."
           Start-Process $startup
@@ -69,7 +69,7 @@ jobs:
           Set-Auto "false" | Out-Null
           if (Test-Path $startup) { throw "Start with Windows did not turn off" }
           Invoke-RestMethod "$url/api/setup/quit" -Method Post | Out-Null
-          Wait-For "the server stops" { -not (Get-Listeners).Count }
+          Wait-For "the server stops" { -not @(Get-Listeners).Count }
 
       - name: Logs
         if: always()

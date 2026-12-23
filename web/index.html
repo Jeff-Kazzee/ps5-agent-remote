@@ -972,7 +972,8 @@ $("live").addEventListener("change", async () => {
 });
 window.addEventListener("pagehide", () => stopLive("Live view is off."));
 tick(); setInterval(tick, 2000);
-if (location.hash === "#live") $("live").click();  // The start page asks for the picture.
+// The start page asks for the picture. The socket's first message brings the key that lets this page connect.
+if (location.hash === "#live") ws.addEventListener("message", () => { if (!$("live").checked) $("live").click(); }, { once: true });
 
 async function sendText() {
   const text = $("typetext").value; if (!text) return;
