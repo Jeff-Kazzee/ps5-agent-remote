@@ -125,15 +125,17 @@ Recommended for Grand Theft Auto VI. It adds these to walking and looking:
   itself.
 - **Jump:** roll the wheel up, while walking, sprinting or standing. This
   presses Cross, so it also climbs.
-- **AIM:** click the wheel to aim, and click it again to stop. The page keeps
-  L2 down for you. Move the mouse to aim, and left-click to fire a short burst.
-  Roll the wheel up to swap weapons, or down to take or leave cover.
-- **FISTS:** right-click and choose **Fists** first. Then a wheel click locks on
-  to someone near you, the mouse moves you, a left-click punches, and rolling up
-  blocks. Choose **Fists** again to go back to a gun.
+- **FISTS:** click the wheel to get ready to fight, and click it again to stop.
+  The mouse walks you up to someone, and a left-click punches. Roll the wheel up
+  to block for a second, or down to dodge.
+- **AIM:** right-click and choose **Gun** first. Then a wheel click aims, the
+  mouse moves the aim, and a left-click fires a short burst. Roll the wheel up
+  to swap weapons, or down to take or leave cover. **Gun** starts off, because
+  a click while aiming draws and fires a gun even with empty hands. Choose
+  **Gun** again to go back to fists.
 - **DRIVE:** left and right steer. Push forward for gas, and pull back to
   brake and then reverse. Left-click straightens the wheel, lets go of the gas
-  and brakes for a moment.
+  and holds the handbrake for a second, so it stops you in either direction.
 
 - **Weapons:** while standing still and looking, roll the wheel down. The page
   keeps L1 down for you, so the weapon wheel stays open. Point at a weapon and
@@ -142,7 +144,8 @@ Recommended for Grand Theft Auto VI. It adds these to walking and looking:
   highlighted, but leaves the pointer free. So does **Esc**, because the game
   takes the highlighted item whenever L1 is let go.
 - **Radio, Partner and Places:** right-click, then choose one. They stay open and
-  work the same way.
+  work the same way. In **Radio**, point left or right to step through the
+  stations.
 
 **To get in a car,** right-click, click **△**, then click **Driving**. To get
 out, do the same again. The page cannot see whether you are in a car, so check
@@ -152,8 +155,10 @@ You cannot walk while aiming a gun, and there is no reload click yet. Aiming
 needs a mouse with a wheel button.
 
 Looking, walking, stopping, sprinting, jumping, menus and the weapon wheel
-worked on a real PS5. Driving, fighting, Radio, Partner and Places have not been
-tried on one yet.
+worked on a real PS5. So did gas, steering, braking, reverse, the handbrake,
+Radio, and getting in and out of a car, on an empty beach. Square alone landed a
+punch. Driving in traffic, blocking, dodging, aiming, Partner and Places have not
+been proven on one yet.
 
 Suggested settings in the game, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
