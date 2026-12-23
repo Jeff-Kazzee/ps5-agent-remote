@@ -643,7 +643,11 @@ function send(o) {
 const heldButtons = new Set();
 let movement = null, pendingHold = null, draggingLeft = false;
 function btn(button, action) {
-  if (!heldButtons.has(button)) send({ type: "button", button, action });
+  if (heldButtons.has(button)) return;
+  // A key and the mouse can press the same button. It stays down until the last one lets go.
+  const pressed = [...pressedKeys.values(), ...[...activePointers.keys()].map(end => end.button)];
+  if (action === "release" && pressed.includes(button)) return;
+  send({ type: "button", button, action });
 }
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
@@ -740,6 +744,7 @@ function bindButton(el) {
     el.classList.remove("down");
     btn(b, "release");
   };
+  up.button = b;
   el.addEventListener("pointerdown", (e) => {
     if (canSend() && rightClick(e)) {
       e.preventDefault();  // Focus stays on the page, so the game keys keep working.
@@ -1093,6 +1098,7 @@ $("platformer").addEventListener("change", () => {
     draggingLeft = false;
     send({type: "stick", stick: "left", phase: "end", x: 0, y: 0});
   };
+  end.button = "CROSS";
   const start = e => {
     if (!canSend() || draggingLeft) return;
     activePointers.set(end, e.pointerId);

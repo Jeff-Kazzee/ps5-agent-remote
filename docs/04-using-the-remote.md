@@ -47,8 +47,8 @@ free. This is still a work in progress.
 - **Click a button** to press it. It stays down for as long as you press the mouse.
 - **Right-click a button** to hold it down. Right-click it again to let go. To move
   and press a button together with one mouse, hold the button this way, then drag
-  the stick. You can hold as many as you like. **Click to hold** in Settings does
-  this without a right-click, and can hold the left stick too.
+  the stick. You can hold as many as you like. Without a right-click,
+  **Click to hold** in Settings can hold L1, R1, L2, R2 and a left stick direction.
 
 **Platformer mode** in Settings adds one button, **Jump forward**. It pushes the left
 stick up and presses ✕ together, for as long as you press it. Use it in games where

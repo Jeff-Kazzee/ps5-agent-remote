@@ -902,6 +902,25 @@ test('in small or zoomed windows, Release all and Live view stay clear', async t
   }
 });
 
+test('a button pressed by a key and the mouse stays down until both let go', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => $('platformer').click());
+  const cross = async () => (await sent(page)).filter(m => m.button === 'CROSS').map(m => m.action);
+  for (const control of ['#jump', '#overlay [data-b="CROSS"]']) {
+    for (const keyFirst of [true, false]) {
+      await page.evaluate(() => document.activeElement.blur());
+      await page.locator(control).hover();
+      await page.keyboard.down('Enter');
+      await page.mouse.down();
+      await sent(page);
+      await (keyFirst ? page.keyboard.up('Enter') : page.mouse.up());
+      assert.deepEqual(await cross(), [], `${control}: still pressed by the other`);
+      await (keyFirst ? page.mouse.up() : page.keyboard.up('Enter'));
+      assert.deepEqual(await cross(), ['release'], `${control}: both let go`);
+    }
+  }
+});
+
 test('Jump forward walks and jumps while it is pressed, and lets go of both', async t => {
   const {page} = await fullPage(t);
   await page.evaluate(() => $('platformer').click());
