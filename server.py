@@ -49,6 +49,7 @@ FPS = int(os.environ.get("PS5_FPS", "60"))
 MAX_PLAY_FRAMES = 12
 MAX_PLAY_MS = 30000
 MAX_FRAME_AGE_S = 2.0
+PICTURE_RECHECK_S = 0.04  # While waiting for a picture, how often to look at the session again.
 VALID_BUTTONS = {
     "UP", "DOWN", "LEFT", "RIGHT", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE",
     "SQUARE", "TRIANGLE", "OPTIONS", "SHARE", "PS", "L3", "R3", "TOUCHPAD",
@@ -419,9 +420,9 @@ class Remote:
             if self.inputs is run and not run.assist_id:
                 self.inputs = None
 
-    async def button(self, run, name: str, action: str = "tap", hold_ms: int = 100):
+    async def button(self, run, name: str, action: str = "tap", hold_ms: int = 100, force: float = 1):
         down = action != "release"
-        self.controller(run).button(name, down)
+        self.controller(run).button(name, down, force)
         run.taps.pop(name, None)
         if down:
             run.held.add(name)
@@ -515,7 +516,7 @@ class Remote:
                 jpg = await self.capture(session, width, 80, enhance, crop)
                 return (stamp, jpg) if jpg and self.current_view(assist_id) else None
             try:
-                await asyncio.wait_for(ready.wait(), 0.04)  # Also recheck the session regularly.
+                await asyncio.wait_for(ready.wait(), PICTURE_RECHECK_S)
             except asyncio.TimeoutError:
                 pass
         return None
@@ -859,10 +860,11 @@ def manual_input(sock, data):
     if kind == "button":
         btn = str(data["button"]).upper()
         act = data.get("action", "tap")
-        if btn not in VALID_BUTTONS or act not in ("tap", "press", "release"):
+        force = float(data.get("force", 1))
+        if btn not in VALID_BUTTONS or act not in ("tap", "press", "adjust", "release") or not 0 <= force <= 1:
             return
-        operation, args = remote.button, (btn, act)
-        releasing = act == "release"
+        operation, args = remote.button, (btn, act, 100, force)
+        releasing = act in ("adjust", "release")  # Easing a held trigger cannot retake control either.
     elif kind == "stick":
         which = data.get("stick")
         x, y = float(data["x"]), float(data["y"])

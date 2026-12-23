@@ -77,8 +77,13 @@ For held buttons and sticks with low delay:
 {"type": "button", "button": "CROSS", "action": "press", "seq": 1}
 {"type": "button", "button": "CROSS", "action": "release", "seq": 2}
 {"type": "stick", "stick": "left", "phase": "start", "x": 0.0, "y": -1.0, "seq": 3}
-{"type": "release_all", "seq": 4}
+{"type": "button", "button": "R2", "action": "press", "force": 0.4, "seq": 4}
+{"type": "button", "button": "R2", "action": "adjust", "force": 0.8, "seq": 5}
+{"type": "release_all", "seq": 6}
 ```
+
+`force`, from 0 to 1, is how far L2 or R2 is pulled. It defaults to 1.
+`adjust` changes a trigger you already hold, and cannot take control back.
 
 Stick values run from -1.0 to 1.0. Up is negative `y`.
 Send `start` on pointer down, `move` during the drag and `end` at (0, 0)
