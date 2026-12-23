@@ -873,6 +873,39 @@ test('Esc, a takeover, a lost picture and Assist all stop Mouse play', async t =
   assert.deepEqual(await sent(page), []);
 });
 
+test('Mouse play stops a movement that Click to hold started', async t => {
+  const {page, held, start, click, mode} = await playPage(t);
+  const moveUp = () => page.locator('[data-hold="Up"]').click();
+  const stopped = async () => {
+    const now = await sent(page);
+    assert.deepEqual([last(now, 'left').phase, last(now, 'left').y], ['end', 0]);
+    assert.equal(await page.evaluate(() => movement), null);
+  };
+  await page.locator('#holdMode').check();
+  const letGo = async () => { await page.mouse.click(600, 300, {button: 'right'}); await held(false); };
+  await moveUp();
+  await start();
+  await sent(page);
+  await click();
+  await stopped();
+  assert.equal(await mode(), 'LOOK');
+  await letGo();
+  await moveUp();
+  await start();
+  await sent(page);
+  await page.mouse.down({button: 'middle'}); await page.mouse.up({button: 'middle'});
+  await page.waitForTimeout(60);
+  await stopped();
+  assert.equal(await mode(), 'AIM');
+  await letGo();
+  await moveUp();
+  await sent(page);
+  await page.locator('#drive').click();
+  await held(true);
+  await stopped();
+  assert.equal(await mode(), 'DRIVE');
+});
+
 test('Mouse play moves through menus with the wheel and two clicks', async t => {
   const {page, held, start, mode} = await playPage(t, 'any');
   const taps = async () => (await sent(page)).filter(m => m.button).map(m => m.button + ' ' + m.action);
