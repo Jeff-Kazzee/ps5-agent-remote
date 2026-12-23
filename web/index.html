@@ -759,7 +759,8 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
 );
 document.addEventListener("keydown", (e) => {
   if ($("feedback").open) return;  // Its keys are its own. Esc closes it.
-  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size || activePointers.size || pressedKeys.size)) {
+  // Also when a click on a control is only half done.
+  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size || activePointers.size || pressedKeys.size || pendingHold || pendingSpace)) {
     releaseLocalInputs(true);
     return;
   }
@@ -769,7 +770,7 @@ document.addEventListener("keydown", (e) => {
     else setFull(false);
     return;
   }
-  if (e.key === "Escape" && !e.isComposing) showTools(false);
+  if (e.key === "Escape" && !e.isComposing && !e.repeat) showTools(false);
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();

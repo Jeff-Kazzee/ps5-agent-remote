@@ -789,6 +789,33 @@ test('on the normal page, Esc lets go of whatever is pressed, and later moves ar
   assert.equal(await page.locator('#look').isVisible(), false, 'with nothing pressed, Esc closes Settings');
 });
 
+test('Esc in the middle of a click or Space on a Hold button cancels it', async t => {
+  const page = await videoPage(t);
+  for (const layout of ['standard', 'right']) {
+    await page.evaluate(() => showTools(true));
+    await page.locator(`[data-layout="${layout}"]`).click();
+    await page.locator('#holdMode').check();
+    for (const name of ['L2', 'Right']) {
+      const hold = page.locator(`[data-hold="${name}"]`);
+      for (const [down, up] of [
+        [async () => { await hold.hover(); await page.mouse.down(); }, () => page.mouse.up()],
+        [async () => { await hold.focus(); await page.keyboard.down(' '); }, () => page.keyboard.up(' ')],
+      ]) {
+        await sent(page);
+        await down();
+        await page.keyboard.down('Escape');
+        await page.keyboard.down('Escape');  // Holding Esc repeats it.
+        await page.keyboard.up('Escape');
+        await up();
+        assert.deepEqual((await sent(page)).map(m => m.type), ['release_all'], `${layout} ${name}`);
+        assert.equal(await page.locator('#held').textContent(), 'Held: none');
+        assert.ok(await page.locator('#look').isVisible(), 'one press of Esc does one thing');
+      }
+    }
+    await page.locator('#holdMode').uncheck();
+  }
+});
+
 test('open Settings never covers Release all or Stop and take over, by mouse or keyboard', async t => {
   const page = await videoPage(t);
   let version = 1;
