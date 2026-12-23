@@ -74,17 +74,16 @@ turns on if it was off, and a see-through controller sits in one corner. It
 works in any game, and the mouse pointer stays free. This is still a work in
 progress.
 
-- **Left-click** a button to press it, and drag a stick to move it. It lets go
-  when you do.
+- **Push the left stick** and let go. It stays there, so you keep walking. Push it
+  another way to turn, or **click it to stop**.
+- **Drag the right stick** to look around. It springs back when you let go.
+- **Click a button** to press it.
 - **Right-click a button** to hold it down. Right-click it again to let go. You
   can hold as many as you like.
-- **Right-click a stick** to push it that way and leave it there. Right-click
-  another spot to change direction, or left-click the stick to let go.
 
-So one hand can do several things at once. To jump forward, right-click the top
-of the left stick to keep walking, then left-click the jump button. To look
-around as you walk, drag the right stick. To mine or shoot as you walk,
-right-click **R2** too.
+So one hand can do several things at once. To jump forward, push the left stick
+up, let go, and click the jump button. To mine or shoot as you walk, right-click
+**R2** too.
 
 A list in the corner shows everything that is held. **Release all** or **Esc**
 lets go of all of it. So does leaving the window, losing the connection or the

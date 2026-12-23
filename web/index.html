@@ -392,7 +392,7 @@
           <label><input type="checkbox" data-show="sticks"> Sticks</label>
           <label><input type="checkbox" data-show="middle"> Middle buttons</label>
         </div>
-        <span>To hold a button, right-click it. Right-click it again to let go. Right-click a stick to keep it there, and click it to let go. Esc lets go of everything.</span>
+        <span>The left stick stays where you push it, so you keep walking. Click it to stop. To hold a button, right-click it. Right-click it again to let go. Esc lets go of everything.</span>
         <div><button id="lookReset">Reset look</button><button id="toolsClose">Done</button></div>
       </div>
       </div>
@@ -593,14 +593,12 @@ function send(o) {
 }
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
-const keptSticks = new Set();  // Left where a right-click put them, in full screen.
 let movement = null, pendingHold = null, draggingLeft = false;
 function btn(button, action) {
   if (!heldButtons.has(button)) send({ type: "button", button, action });
 }
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
-  for (const stick of keptSticks) names.push(stick === "left" ? "Left stick" : "Right stick");
   $("holdBar").classList.toggle("active", Boolean(names.length || heldButtons.size));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
@@ -627,7 +625,6 @@ function holdControl(group, name, axes) {
     if (!canSend() || !$("holdMode").checked) return;
     if (axes) {
       if (draggingLeft) return;
-      keptSticks.delete("left");
       movement = movement === name ? null : name;
       const [x, y] = movement ? axes : [0, 0];
       send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
@@ -662,7 +659,6 @@ function clearLocalInputs() {
   sentSinceReset = false;
   pendingHold = null;
   heldButtons.clear();
-  keptSticks.clear();
   movement = null;
   showHolds();
   activePointers.clear();
@@ -686,7 +682,7 @@ window.addEventListener("blur", leavePage);
 window.addEventListener("pagehide", leavePage);
 document.addEventListener("visibilitychange", () => { if (document.hidden) leavePage(); });
 
-// In full screen a right-click holds a button or a stick, so one hand can walk, look and press at once.
+// In full screen a right-click holds a button, so one hand can press several at once.
 const rightClick = e => isFull() && e.pointerType === "mouse" && e.button === 2;
 function bindButton(el) {
   const b = el.dataset.b;
@@ -724,7 +720,7 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.isComposing && (movement || keptSticks.size || heldButtons.size)) {
+  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
   }
@@ -973,26 +969,32 @@ $("resetLayout").addEventListener("click", () => {
 applyLook();
 restoreLayout();
 
-// Virtual sticks.
+// Virtual sticks. In full screen the left one stays where the player lets go, so the mouse is free
+// to look and jump while they walk. A click on it stops.
 document.querySelectorAll("[data-stick]").forEach((pad) => {
   const knob = pad.querySelector(".knob"); const which = pad.dataset.stick;
-  let last, later;
-  const letGo = () => {
-    if (which === "left") movement = null;
-    keptSticks.delete(which);
-    showHolds();
+  let last, later, x, y;
+  let stopping = null;  // Where a press began on a stick that had stayed. It stops unless the mouse moves away.
+  const update = (phase) => {
+    last = performance.now();
+    send({ type: "stick", stick: which, phase, x, y });
   };
   const move = (e) => {
+    const starting = e.type === "pointerdown" || stopping;
+    if (stopping) {
+      if (Math.hypot(e.clientX - stopping.x, e.clientY - stopping.y) < 10) return;
+      stopping = null;
+    }
+    if (starting && which === "left" && movement) {
+      movement = null;
+      showHolds();
+    }
     const r = pad.getBoundingClientRect(); const rad = r.width / 2;
-    let x = (e.clientX - r.left - rad) / rad, y = (e.clientY - r.top - rad) / rad;
+    x = (e.clientX - r.left - rad) / rad; y = (e.clientY - r.top - rad) / rad;
     const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
     knob.style.transform = knobAt(x, y);
-    const update = (phase) => {
-      last = performance.now();
-      send({ type: "stick", stick: which, phase, x, y });
-    };
     clearTimeout(later);
-    if (e.type === "pointerdown") return update("start");
+    if (starting) return update("start");
     // At most one every 40 ms, but always the last one, where the mouse stops.
     const wait = last + 40 - performance.now();
     if (wait <= 0) update("move");
@@ -1002,25 +1004,24 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     if (activePointers.get(end) !== e.pointerId) return;
     clearTimeout(later);
     activePointers.delete(end);
-    if (which === "left") draggingLeft = false;
+    if (which === "left") {
+      draggingLeft = false;
+      const stays = isFull() && e.type === "pointerup" && !stopping && Math.hypot(x, y) > .25;
+      movement = stays ? "left stick" : null;
+      showHolds();
+      if (stays) return update("move");
+    }
     knob.style.transform = "";
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
   };
   pad.addEventListener("pointerdown", (e) => {
-    if (!canSend() || activePointers.has(end)) return;
-    if (rightClick(e)) {
-      letGo();
-      keptSticks.add(which);
-      move(e);
-      return showHolds();
-    }
-    if (e.button !== 0) return;
+    if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
-    letGo();
+    stopping = isFull() && which === "left" && movement ? {x: e.clientX, y: e.clientY} : null;
     if (which === "left") draggingLeft = true;
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
-    move(e);
+    if (!stopping) move(e);
   });
   pad.addEventListener("pointermove", (e) => activePointers.get(end) === e.pointerId && move(e));
   pad.addEventListener("pointerup", end); pad.addEventListener("pointercancel", end);

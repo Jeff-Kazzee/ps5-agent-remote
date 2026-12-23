@@ -654,15 +654,19 @@ async function fullPage(t) {
     navigator.keyboard.unlock = () => { keysLocked.length = 0; };
   });
   const full = () => page.evaluate(() => [Boolean(document.fullscreenElement), isFull()]);
-  // Click a place on a stick. (0, 0) is the middle and (0, -1) is the top.
-  const stick = async (which, x, y, button = 'right') => {
+  // Drag a stick from its middle and let go. (0, -1) is the top.
+  const push = async (which, x, y) => {
     const box = await page.locator(`#overlay [data-stick="${which}"]`).boundingBox();
-    await page.mouse.click(box.x + box.width / 2 * (1 + x * .95), box.y + box.height / 2 * (1 + y * .95), {button});
+    const middle = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(...middle);
+    await page.mouse.down();
+    await page.mouse.move(middle[0] + box.width / 2 * x, middle[1] + box.height / 2 * y, {steps: 3});
+    await page.mouse.up();
   };
   const holding = () => page.locator('#held').textContent();
   await page.locator('#full').click();
   await sent(page);
-  return {page, full, stick, holding};
+  return {page, full, push, holding};
 }
 const plain = messages => messages.map(({seq, ...rest}) => rest);
 const inside = async (page, inner) => {
@@ -680,14 +684,6 @@ test('full screen shows only the picture and a controller that works', async t =
   assert.ok(await inside(page, '#overlay'));
   await page.locator('#overlay [data-b="CROSS"]').click();
   assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release']]);
-  const box = await page.locator('#overlay [data-stick="left"]').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width, box.y + box.height / 2);
-  await page.waitForTimeout(60);
-  assert.ok((await sent(page)).at(-1).x > 0.9);
-  await page.mouse.up();
-  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}]);
   await page.locator('#fullTools').click();
   await page.locator('#holdMode').check();
   await page.locator('#toolsClose').click();
@@ -700,34 +696,36 @@ test('full screen shows only the picture and a controller that works', async t =
   assert.ok(await page.locator('#compact [data-stick="left"]').isVisible() && await page.locator('#view #holds #holdMode').isVisible());
 });
 
-test('in full screen, right-clicks keep walking and hold buttons while the mouse does more', async t => {
-  const {page, stick, holding} = await fullPage(t);
+test('in full screen, one mouse walks, looks, jumps and holds buttons together', async t => {
+  const {page, push, holding} = await fullPage(t);
   const button = name => page.locator(`#overlay [data-b="${name}"]`);
-  await stick('left', 0, -1);
-  const [walk, ...more] = await sent(page);
-  assert.deepEqual([walk.stick, walk.phase, more.length], ['left', 'start', 0]);
-  assert.ok(walk.y < -.9);
-  assert.equal(await holding(), 'Held: Left stick');
-  // Jump and look without stopping.
+  await push('left', 0, -1);
+  let moves = await sent(page);
+  assert.equal(moves[0].phase, 'start');
+  assert.ok(moves.at(-1).phase === 'move' && moves.at(-1).y < -.95, 'it stays forward after letting go');
+  assert.equal(await holding(), 'Held: Move left stick');
   await button('CROSS').click();
   assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release']]);
+  await push('right', 1, 0);
+  moves = await sent(page);
+  assert.ok(moves.every(m => m.stick === 'right'));
+  assert.equal(moves.at(-1).phase, 'end', 'looking springs back');
   await button('R2').click({button: 'right'});
   await button('L2').click({button: 'right'});
   assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R2', 'press'], ['L2', 'press']]);
   assert.equal(await button('R2').getAttribute('aria-pressed'), 'true');
-  await stick('right', 1, 0, 'left');
-  const look = await sent(page);
-  assert.deepEqual(look.map(m => [m.stick, m.phase]), [['right', 'start'], ['right', 'end']]);
-  assert.equal(await holding(), 'Held: Left stick, R2, L2');
-  // A right-click elsewhere on the stick turns, and on a held button lets it go.
-  await stick('left', 1, 0);
+  assert.equal(await holding(), 'Held: Move left stick, R2, L2');
   await button('R2').click({button: 'right'});
-  const [turn, release] = await sent(page);
-  assert.ok(turn.phase === 'start' && turn.x > .9);
-  assert.deepEqual([release.button, release.action], ['R2', 'release']);
-  await stick('left', 0, 0, 'left');
-  assert.equal((await sent(page)).at(-1).phase, 'end');
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['R2', 'release']]);
+  await push('left', 1, 0);  // Another push turns, without stopping in between.
+  moves = await sent(page);
+  assert.ok(moves.every(m => m.phase !== 'end') && moves.at(-1).x > .95);
+  // One click stops, wherever on the stick it lands, and never walks that way first.
+  await page.locator('#overlay [data-stick="left"]').click({position: {x: 20, y: 50}});
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}]);
   assert.equal(await holding(), 'Held: L2');
+  await push('left', .1, 0);
+  assert.equal((await sent(page)).at(-1).phase, 'end', 'the middle is a stop');
   assert.equal(await page.evaluate(() => $('screenbox').dispatchEvent(new MouseEvent('contextmenu', {cancelable: true}))), false);
   await page.locator('#releaseHolds').click();
   assert.equal((await sent(page)).at(-1).type, 'release_all');
@@ -739,7 +737,7 @@ test('in full screen, right-clicks keep walking and hold buttons while the mouse
 });
 
 test('Esc, a lost window, a lost connection, a lost picture and leaving full screen all let go', async t => {
-  const {page, full, stick, holding} = await fullPage(t);
+  const {page, full, push, holding} = await fullPage(t);
   const ways = {
     escape: () => page.keyboard.press('Escape'),
     blur: () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
@@ -750,10 +748,9 @@ test('Esc, a lost window, a lost connection, a lost picture and leaving full scr
   for (const [name, leave] of Object.entries(ways)) {
     if (!(await full())[1]) await page.locator('#full').click();
     if (await page.locator('#tools').isVisible()) await page.locator('#toolsClose').click();
-    await stick('left', 0, -1);
-    await stick('right', 1, 0);
+    await push('left', 0, -1);
     await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
-    assert.equal(await holding(), 'Held: Left stick, Right stick, R2', name);
+    assert.equal(await holding(), 'Held: Move left stick, R2', name);
     await sent(page);
     await leave();
     assert.equal(await holding(), 'Held: none', name);
