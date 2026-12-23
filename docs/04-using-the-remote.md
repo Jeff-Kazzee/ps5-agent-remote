@@ -139,7 +139,8 @@ Recommended for Grand Theft Auto VI. It adds these to walking and looking:
   keeps L1 down for you, so the weapon wheel stays open. Point at a weapon and
   left-click to take it and play on. Roll the wheel for more in the same slot,
   and click **R1** on the picture for items. Right-click also takes what is
-  highlighted, but leaves the pointer free.
+  highlighted, but leaves the pointer free. So does **Esc**, because the game
+  takes the highlighted item whenever L1 is let go.
 - **Radio, Partner and Places:** right-click, then choose one. They stay open and
   work the same way.
 
@@ -150,10 +151,9 @@ the word at the top of the picture.
 You cannot walk while aiming a gun, and there is no reload click yet. Aiming
 needs a mouse with a wheel button.
 
-Looking, walking, stopping, sprinting and jumping worked on a real PS5.
-Driving, fighting, menus and the wheels that stay open have not been tried on
-one yet. Published guides confirm the right stick for weapons, but not for the
-other three.
+Looking, walking, stopping, sprinting, jumping, menus and the weapon wheel
+worked on a real PS5. Driving, fighting, Radio, Partner and Places have not been
+tried on one yet.
 
 Suggested settings in the game, from
 [SpecialEffect's list](https://gameaccess.info/gta-vi-motor-accessibility-settings/):
