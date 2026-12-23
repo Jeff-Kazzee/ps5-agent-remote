@@ -93,7 +93,8 @@ class Controller:
         self.writes.append(self.state)
         self.changed.set()
 
-    def button(self, name, down):
+    def button(self, name, down, force=1):
+        self.force = force
         held, left, right = self.state
         self.set_state(held | {name} if down else held - {name}, left, right)
 
@@ -438,6 +439,38 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[0].args, (1, ps5native.BUTTONS["CIRCLE"], 255, 255, 32767, -32767, -32767, 32767))
         self.assertEqual([c.args for c in calls[1:]], [(1,) + (0,) * 7] * 2)
 
+    async def test_trigger_force_reaches_the_native_bridge(self):
+        import threading
+        import ps5native
+
+        native = object.__new__(ps5native.NativeSession)
+        native._input_lock = threading.Lock()
+        native.handle, native.stopped, native.connected = 1, False, True
+        native._buttons = native._l2 = native._r2 = 0
+        native._sticks = [0, 0, 0, 0]
+        with patch.object(ps5native, "dll") as dll:
+            native.button("R2", True, 0.4)
+            native.button("L2", True)
+            native.button("R2", False)
+            calls = dll.return_value.ps5_set_controller.call_args_list
+        self.assertEqual([c.args[2:4] for c in calls], [(0, 102), (255, 102), (255, 0)])
+
+    async def test_easing_a_trigger_keeps_the_stick_and_cannot_retake_control(self):
+        old, fresh = await self.socket(), await self.socket()
+        server.manual_input(old, dict(type="stick", stick="left", x=.5, y=0, phase="start", seq=1))
+        server.manual_input(old, dict(type="button", button="R2", action="press", force=.4, seq=2))
+        await self.pad.wait_for({"R2"}, (.5, 0))
+        server.manual_input(old, dict(type="button", button="R2", action="adjust", force=.8, seq=3))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        self.assertEqual((self.pad.force, self.pad.state), (.8, (frozenset({"R2"}), (.5, 0), ZERO)))
+        server.manual_input(fresh, dict(type="button", button="L1", action="press", seq=1))
+        await self.pad.wait_for({"L1"})
+        server.manual_input(old, dict(type="button", button="R2", action="adjust", force=1, seq=4))
+        await asyncio.sleep(0)
+        self.assertIn({"type": "input_reset", "seq": 4}, old.sent)
+        self.assertEqual(self.pad.state[0], {"L1"})
+
     async def test_late_keyup_gets_current_reset_without_clearing_new_owner(self):
         old, fresh = await self.socket(), await self.socket()
         server.manual_input(old, dict(type="button", button="R1", action="press", seq=1))
@@ -464,12 +497,13 @@ class InputReleaseTests(unittest.IsolatedAsyncioTestCase):
         shown = self.pad.frame_time = time.time() - .01
         self.assertEqual(await self.remote.picture(480, live=True, after=shown - 1), (shown, b"frame"))
         self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=shown))
-        waiting = asyncio.create_task(self.remote.picture(480, live=True, after=shown))
-        await asyncio.sleep(0)
-        self.pad.frame_time = shown + .005
-        self.remote.frame_decoded()
-        # Well inside the 40 ms recheck, so only the wake-up can deliver it.
-        self.assertEqual(await asyncio.wait_for(waiting, .03), (shown + .005, b"frame"))
+        # Put the recheck out of reach, so only the wake-up can deliver the next one.
+        with patch.object(server, "PICTURE_RECHECK_S", 60):
+            waiting = asyncio.create_task(self.remote.picture(480, live=True, after=shown))
+            await asyncio.sleep(0)
+            self.pad.frame_time = shown + .005
+            self.remote.frame_decoded()
+            self.assertEqual(await asyncio.wait_for(waiting, 5), (shown + .005, b"frame"))
         self.pad.frame_time -= 10
         self.assertIsNone(await self.remote.picture(480, wait_s=.01, live=True, after=0))
 

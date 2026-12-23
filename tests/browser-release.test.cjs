@@ -618,6 +618,8 @@ for (const side of ['left', 'right']) {
     const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
     assert.deepEqual(shown, names);
     await page.locator('#holdMode').check();
+    await page.locator('#mousePlay').check();
+    await page.locator('#gameSetup').selectOption('gta6');
     await page.evaluate(() => scrollTo(0, 0));
     for (const control of await page.locator('[data-b]:visible, [data-stick], [data-hold], #live, #releaseHolds').all()) {
       const box = await control.boundingBox();
@@ -636,6 +638,596 @@ for (const side of ['left', 'right']) {
     assert.equal(await page.locator('#standard [data-stick]:visible').count(), 2);
   });
 }
+
+async function playPage(t, setup = 'gta6') {
+  const page = await videoPage(t);
+  await page.setViewportSize({width: 1366, height: 1000});
+  await page.locator('[data-layout="right"]').click();
+  await page.locator('#mousePlay').check();
+  await page.locator('#gameSetup').selectOption(setup);
+  await sent(page);
+  const held = want => page.waitForFunction(want => $('screenbox').classList.contains('captured') === want, want);
+  // While the browser holds the pointer, a mouse only reports how far it moved.
+  const move = async (x, y) => {
+    await page.evaluate(([x, y]) => $('screenbox').dispatchEvent(
+      new MouseEvent('mousemove', {movementX: x, movementY: y})), [x, y]);
+    await page.waitForTimeout(60);
+  };
+  const start = async () => {
+    await page.locator('#screenbox').click({position: {x: 60, y: 60}});
+    await held(true);
+    await move(500, 500);  // The jump to the picture must not turn the camera.
+  };
+  const press = async button => {
+    await page.mouse.down({button}); await page.mouse.up({button});
+    await page.waitForTimeout(60);
+  };
+  const click = () => press('left');
+  const roll = async y => { await page.mouse.wheel(0, y); await page.waitForTimeout(400); };
+  const mode = () => page.locator('#playMode').textContent();
+  const labels = () => page.locator('#ring g').evaluateAll(all => all.map(g =>
+    [...g.querySelectorAll('text')].map(el => el.textContent).join(' ')));
+  // Open the ring, point at each name in turn and click it.
+  const choose = async (...names) => {
+    await press('right');
+    for (const name of names) {
+      const all = await labels(), angle = all.indexOf(name) / all.length * 2 * Math.PI;
+      assert.ok(all.includes(name), name + ' in ' + all);
+      await move(Math.sin(angle) * 40, -Math.cos(angle) * 40);
+      assert.equal(await mode(), name);
+      await click();
+    }
+  };
+  const free = async () => { await choose('Free mouse'); await held(false); };
+  return {page, held, free, move, start, click, press, roll, mode, labels, choose};
+}
+const plain = messages => messages.map(({seq, ...rest}) => rest);
+const last = (messages, stick) => messages.filter(m => m.stick === stick).at(-1);
+const buttons = messages => messages.filter(m => m.button).map(m => [m.button, m.action]);
+
+test('Mouse play walks and turns the camera together, with nothing to switch', async t => {
+  const {page, free, move, start, click, mode} = await playPage(t);
+  await start();
+  assert.deepEqual(await sent(page), [], 'taking the mouse pushes nothing');
+  assert.equal(await mode(), 'ON FOOT');
+  await move(40, 20);
+  await page.waitForTimeout(900);
+  let now = await sent(page);
+  assert.equal(last(now, 'left'), undefined, 'a crooked turn starts no walk');
+  assert.deepEqual([now[0].stick, now[0].phase, now.at(-1).phase], ['right', 'start', 'end']);
+  assert.ok(now.slice(0, -1).every(m => m.x >= 0.35 && m.x <= 1 && m.y === 0), JSON.stringify(now));
+  await move(-9000, 0);  // A wild flick must not leave the camera spinning.
+  await page.waitForTimeout(1200);
+  now = await sent(page);
+  assert.ok(now[0].x < 0 && now[0].x >= -1);
+  assert.equal(now.at(-1).phase, 'end');
+  await move(10, -200);
+  now = await sent(page);
+  assert.deepEqual([last(now, 'left').x, last(now, 'left').y], [0, -1]);
+  assert.equal(last(now, 'right'), undefined, 'a crooked push does not turn');
+  await move(40, 30);
+  now = await sent(page);
+  assert.equal(last(now, 'left'), undefined, 'the walk goes on while the view turns');
+  assert.ok(last(now, 'right').x > 0.35);
+  await page.waitForTimeout(600);
+  await sent(page);
+  await move(0, 80);
+  await move(0, 80);
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}],
+    'one long pull back stops, and only stops');
+  await page.waitForTimeout(400);
+  await move(0, 70);
+  assert.equal(last(await sent(page), 'left').y, 1, 'a new pull backs up');
+  await click();
+  assert.equal(last(await sent(page), 'left').phase, 'end');
+  await move(0, -70);
+  await sent(page);
+  await free();
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}]);
+});
+
+test('Mouse play jumps and sprints with the wheel, without stopping', async t => {
+  const {page, move, start, click, roll, mode, choose} = await playPage(t);
+  await start();
+  await move(0, -70);
+  await sent(page);
+  await roll(100);
+  assert.equal(await mode(), 'SPRINT');
+  assert.deepEqual(plain(await sent(page)), Array(2).fill({type: 'button', button: 'L3', action: 'tap'}));
+  await page.mouse.wheel(0, -100);  // One roll reports many steps, and is still one jump.
+  await roll(-100);
+  assert.equal(await mode(), 'SPRINT');
+  assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'CROSS', action: 'tap'}]);
+  await roll(100);
+  assert.equal(await mode(), 'ON FOOT');
+  assert.deepEqual((await sent(page)).map(m => [m.stick, m.phase]), [['left', 'end'], ['left', 'start']]);
+  await roll(100);
+  assert.deepEqual(buttons(await sent(page)), [['L3', 'tap'], ['L3', 'tap']]);
+  await click();
+  assert.equal(await mode(), 'ON FOOT', 'stopping ends the sprint');
+  await choose('More', 'Driving');
+  await sent(page);
+  await roll(-100);
+  assert.deepEqual(await sent(page), [], 'the wheel does nothing in a car');
+});
+
+test('Mouse play aims, shoots and punches without holding anything', async t => {
+  const {page, free, move, start, click, press, roll, mode, choose} = await playPage(t);
+  await start();
+  await move(0, -70);
+  await sent(page);
+  await choose('Aim gun');
+  assert.equal(await mode(), 'AIM');
+  let now = await sent(page);
+  assert.equal(last(now, 'left').phase, 'end', 'aiming stops the walk');
+  assert.deepEqual(buttons(now), [['L2', 'press']]);
+  await move(20, 20);
+  now = await sent(page);
+  assert.ok(last(now, 'right').x > 0.2 && last(now, 'right').y > 0.2 && !last(now, 'left'));
+  await click();
+  await page.waitForTimeout(500);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'press'], ['R2', 'release']], 'one click is one burst');
+  await roll(-100);
+  await roll(100);
+  assert.deepEqual(buttons(await sent(page)), [['TRIANGLE', 'tap'], ['R1', 'tap']]);
+  await free();
+  assert.deepEqual(buttons(await sent(page)), [['L2', 'release']]);
+  await start();
+  await choose('Fight');
+  assert.equal(await mode(), 'FISTS');
+  await move(0, -70);
+  await click();
+  now = await sent(page);
+  assert.equal(last(now, 'left').y, -1);
+  assert.deepEqual(buttons(now), [['SQUARE', 'tap']], 'with L2 down the game does not punch');
+  await move(70, 0);
+  assert.ok(last(await sent(page), 'right').x > 0, 'the view turns as in walking');
+  await page.mouse.wheel(0, -100); await page.waitForTimeout(300);
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'press']]);
+  await page.waitForTimeout(900);
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'release']], 'one roll is one block');
+  await roll(100);
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'tap']]);
+  await press('middle');
+  assert.equal(await mode(), 'ON FOOT');
+  assert.equal(last(await sent(page), 'left').phase, 'end');
+  await press('middle');
+  assert.equal(await mode(), 'FISTS', 'a wheel click fights the way the player last chose');
+  await page.mouse.wheel(0, -100); await page.waitForTimeout(100);
+  await sent(page);
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+});
+
+test('Mouse play drives with steering and gas together, then stops on a click', async t => {
+  const {page, held, free, move, start, click, press, mode, choose} = await playPage(t);
+  await start();
+  await choose('More', 'Driving');
+  assert.equal(await mode(), 'DRIVING');
+  assert.deepEqual(await sent(page), [], 'correcting the page presses nothing');
+  await move(60, -40);
+  let now = await sent(page);
+  assert.ok(last(now, 'left').x > 0.2 && last(now, 'left').x < 1 && last(now, 'left').y === 0);
+  const gas = now.find(m => m.button);
+  assert.ok(gas.button === 'R2' && gas.action === 'press' && gas.force > 0.3 && gas.force < 1);
+  await move(0, -100);
+  assert.deepEqual(plain(await sent(page)).filter(m => m.button), [{type: 'button', button: 'R2', action: 'adjust', force: 1}]);
+  await page.waitForTimeout(3000);
+  now = await sent(page);
+  assert.equal(last(now, 'left').phase, 'end', 'the wheel eases back to straight');
+  assert.ok(now.length > 5, 'and not all at once');
+  assert.deepEqual(buttons(now), [], 'while the gas stays');
+  await press('middle');
+  assert.equal(await mode(), 'LOOK');
+  await move(40, 40);
+  now = await sent(page);
+  assert.ok(last(now, 'right').x > 0 && last(now, 'right').y > 0 && !last(now, 'left'));
+  assert.deepEqual(buttons(now), [], 'looking around keeps the gas');
+  await page.waitForTimeout(1800);
+  assert.equal(await mode(), 'DRIVING', 'steering comes back by itself');
+  await sent(page);
+  await move(0, 140);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release'], ['L2', 'press']]);
+  await move(0, -140);
+  await sent(page);
+  await click();
+  assert.deepEqual(buttons(await sent(page)), [['R1', 'press'], ['R2', 'release']]);
+  await page.waitForTimeout(1100);
+  assert.deepEqual(buttons(await sent(page)), [['R1', 'release']]);
+  await move(0, 70);
+  await sent(page);
+  await click();
+  assert.deepEqual(buttons(await sent(page)), [['R1', 'press'], ['L2', 'release']], 'the brake pedal would reverse faster');
+  await move(0, -70);
+  assert.deepEqual(buttons(await sent(page)), [['R1', 'release'], ['R2', 'press']], 'a pedal ends the stop early');
+  await free();
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release']]);
+  assert.match(await mode(), /drive/);
+  await start();
+  await choose('More', 'On foot');
+  assert.equal(await mode(), 'ON FOOT');
+  await held(true);
+});
+
+test('A right-click opens a wheel of buttons, and the mouse never lets go', async t => {
+  const {page, held, move, start, click, press, roll, mode, labels, choose} = await playPage(t);
+  await start();
+  await move(0, -70);
+  await sent(page);
+  await press('right');
+  await held(true);
+  assert.deepEqual(await labels(), ['Get in', 'Use △', 'Weapons', 'Fight', 'Pause', 'Free mouse', 'Aim gun', 'More']);
+  assert.equal(await mode(), 'Get in');
+  const [screen, ring] = [await page.locator('#screenbox').boundingBox(), await page.locator('#ring').boundingBox()];
+  assert.ok(ring.height > screen.height * 0.85 && ring.y >= screen.y && ring.y + ring.height <= screen.y + screen.height);
+  await roll(-100);
+  assert.equal(await mode(), 'More', 'rolling goes round it too');
+  await move(100, 0);
+  assert.equal(await mode(), 'Weapons');
+  await move(-90, 0);
+  assert.equal(await mode(), 'Aim gun', 'turning back works at once');
+  assert.deepEqual(await sent(page), [], 'the walk goes on and nothing is pressed yet');
+  await press('right');
+  assert.equal(await mode(), 'ON FOOT', 'a second right-click closes it');
+  await choose('Use △');
+  assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'TRIANGLE', action: 'tap'}], 'using something leaves the walk alone');
+  await press('right');
+  await click();
+  assert.equal(await mode(), 'DRIVING', 'stealing a car is a right-click and a click');
+  let now = await sent(page);
+  assert.deepEqual(buttons(now), [['TRIANGLE', 'tap']]);
+  assert.equal(last(now, 'left').phase, 'end', 'getting in stops the walk');
+  await move(60, -70);
+  await sent(page);
+  await press('right');
+  assert.deepEqual(await labels(), ['Get out', 'Use △', 'Weapons', 'Radio', 'Pause', 'Free mouse', 'Look around', 'More']);
+  now = await sent(page);
+  assert.equal(last(now, 'left').phase, 'end');
+  assert.deepEqual(buttons(now), [['R2', 'release']], 'the car rolls straight on while choosing');
+  await press('right');
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'press']], 'and drives on after');
+  await choose('Get out');
+  assert.equal(await mode(), 'ON FOOT');
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release'], ['TRIANGLE', 'tap']]);
+  await press('right');
+  await page.keyboard.press('Escape');
+  await held(false);
+  assert.equal(await page.locator('#ring').isVisible(), false);
+  await page.mouse.click(600, 400, {button: 'right'});
+  await page.waitForTimeout(200);
+  await held(false);
+  assert.match(await mode(), /Click the picture/, 'only a left-click takes the pointer');
+});
+
+test('Esc, a takeover, a lost picture and Assist all stop Mouse play', async t => {
+  const {page, held, move, start} = await playPage(t);
+  const stops = {
+    browserEsc: () => page.evaluate(() => document.exitPointerLock()),  // Chrome keeps this Esc from the page.
+    esc: () => page.keyboard.press('Escape'),
+    takeover: () => page.evaluate(() => sockets.at(-1).reset(inputSeq)),
+    picture: () => page.evaluate(() => hidePicture('Waiting for a fresh picture…')),
+  };
+  for (const [name, stop] of Object.entries(stops)) {
+    await start();
+    await move(0, -50);
+    assert.ok((await sent(page)).length, name);
+    await stop();
+    await held(false);
+    await page.waitForTimeout(60);
+    assert.equal(await page.locator('#held').textContent(), 'Held: none', name);
+    if (name === 'takeover') assert.deepEqual(await sent(page), []);
+    else assert.equal((await sent(page)).at(-1).type, 'release_all', name);
+    await move(200, 0);
+    assert.deepEqual(await sent(page), [], name);
+    if (name === 'picture') await page.evaluate(() => { $('video').classList.remove('hidden'); $('screenmsg').classList.add('hidden'); });
+    await page.waitForTimeout(100);
+  }
+  await start();
+  await move(0, -70);
+  await sent(page);
+  await page.evaluate(() => renderAssist({phase: 'waiting', version: 99, title: 'Game', message: ''}));
+  await held(false);
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}]);
+  await page.locator('#screenbox').click({position: {x: 60, y: 60}});
+  await page.waitForTimeout(60);
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+  assert.deepEqual(await sent(page), []);
+});
+
+test('Mouse play stops a movement that Click to hold started', async t => {
+  const {page, free, start, click, press, mode, choose} = await playPage(t);
+  await page.locator('#holdMode').check();
+  const stopped = async stop => {
+    await page.locator('[data-hold="Up"]').click();
+    await start();
+    await sent(page);
+    await stop();
+    const now = await sent(page);
+    assert.deepEqual([last(now, 'left').phase, last(now, 'left').y], ['end', 0]);
+    assert.equal(await page.evaluate(() => movement), null);
+  };
+  await stopped(click);
+  assert.equal(await mode(), 'ON FOOT');
+  await free();
+  await stopped(() => press('middle'));
+  assert.equal(await mode(), 'FISTS', 'no gun until the player asks for one');
+  await free();
+  await stopped(() => choose('Get in'));
+  assert.equal(await mode(), 'DRIVING');
+});
+
+test('Mouse play moves through menus with the wheel and two clicks', async t => {
+  const {page, held, start, mode, choose} = await playPage(t, 'any');
+  const taps = async () => buttons(await sent(page)).map(b => b.join(' '));
+  await start();
+  await choose('Pause');
+  await held(false);
+  assert.equal(await mode(), 'MENUS');
+  assert.deepEqual(await taps(), ['OPTIONS tap']);
+  await page.mouse.move(600, 300);
+  await page.mouse.wheel(0, 100); await page.mouse.wheel(0, 100);
+  await page.waitForTimeout(500);
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(100);
+  await page.mouse.click(600, 300);
+  await page.mouse.click(600, 300, {button: 'right'});
+  assert.deepEqual(await taps(), ['DOWN tap', 'DOWN tap', 'UP tap', 'CROSS tap', 'CIRCLE tap']);
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+  await page.locator('#cursor').click();
+  const box = await page.locator('#screenbox').boundingBox();
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2);
+  let now = await sent(page);
+  assert.ok(last(now, 'left').x > 0.9 && Math.abs(last(now, 'left').y) < 0.05, JSON.stringify(now));
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(last(await sent(page), 'left').phase, 'end', 'the middle rests');
+  await page.mouse.move(box.x + 20, box.y + 40);
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.equal(await mode(), 'MENUS');
+  await page.locator('#menus').click();
+  await held(true);
+  assert.equal(await mode(), 'ON FOOT');
+});
+
+test('Mouse play keeps a weapon wheel open until a click takes one', async t => {
+  const {page, held, start, click, roll, mode, choose} = await playPage(t);
+  const box = await page.locator('#screenbox').boundingBox();
+  await start();
+  await roll(100);
+  await held(false);
+  assert.equal(await mode(), 'WEAPONS');
+  assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'L1', action: 'press'}]);
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2);
+  assert.ok(last(await sent(page), 'right').x > 0.99);
+  await roll(100);
+  assert.deepEqual(plain(await sent(page)), [{type: 'button', button: 'R2', action: 'tap'}]);
+  await click();
+  await held(true);
+  const now = await sent(page);
+  assert.deepEqual(now.map(m => m.button || m.stick + ' ' + m.phase), ['L1', 'right end'], 'the button goes first');
+  assert.equal(now[0].action, 'release');
+  assert.equal(await mode(), 'ON FOOT');
+  // Right-click also takes it, and leaves the pointer free.
+  await choose('Get in');
+  await choose('Radio');
+  assert.equal(await mode(), 'RADIO');
+  await page.mouse.click(600, 300, {button: 'right'});
+  await page.waitForTimeout(250);
+  assert.match(await mode(), /drive/, 'the radio does not end the drive');
+  // Escape and a lost picture let go.
+  await start();
+  await choose('Weapons');
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  await start();
+  await choose('Weapons');
+  await page.evaluate(() => hidePicture('gone'));
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+});
+
+test('Mouse play fits any game until the player picks a game setup', async t => {
+  const {page, free, move, start, press, roll, mode, labels, choose} = await playPage(t, 'any');
+  assert.deepEqual(await page.locator('#playPad button:visible').allTextContents(), ['Menus', 'Options']);
+  await start();
+  await roll(-100);
+  await roll(100);
+  assert.deepEqual(await sent(page), [], 'the wheel belongs to game setups');
+  await move(0, -70);
+  assert.equal(last(await sent(page), 'left').y, -1);
+  await press('middle');
+  assert.equal(await mode(), 'LOOK');
+  await move(0, -40);
+  const now = await sent(page);
+  assert.ok(last(now, 'right').y < 0 && !last(now, 'left'), 'looks up and keeps walking');
+  await press('right');
+  assert.deepEqual(await labels(), ['△', 'R1', '○', 'Pause', '✕', 'Free mouse', '□', 'More']);
+  await press('right');
+  await sent(page);
+  await choose('More', '▲');
+  assert.deepEqual(buttons(await sent(page)), [['UP', 'tap']]);
+  await free();
+  await page.locator('#gameSetup').selectOption('gta6');
+  await start();
+  await choose('Get in');
+  await free();
+  await page.locator('#gameSetup').selectOption('any');
+  assert.doesNotMatch(await mode(), /drive/, 'leaving the setup leaves driving');
+});
+
+test('Mouse play is off by default, and saves its settings', async t => {
+  const page = await videoPage(t);
+  const speed = () => page.locator('#lookSpeed').inputValue();
+  assert.equal(await page.locator('#mousePlay').isChecked(), false);
+  await sent(page);
+  await page.locator('#screenbox').click({position: {x: 60, y: 60}});
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+  assert.deepEqual(await sent(page), []);
+  await page.locator('#mousePlay').check();
+  assert.equal(await page.locator('#gameSetup').inputValue(), 'any');
+  await page.locator('#gameSetup').selectOption('gta6');
+  await page.locator('#lookSpeed').fill('8');
+  await page.reload();
+  assert.ok(await page.locator('#mousePlay').isChecked());
+  assert.equal(await speed(), '8');
+  await page.locator('#gameSetup').selectOption('any');
+  assert.equal(await speed(), '5', 'each setup keeps its own slider');
+  await page.locator('#gameSetup').selectOption('gta6');
+  assert.equal(await speed(), '8');
+  await page.locator('[data-layout="left"]').click();
+  await page.locator('#resetLayout').click();
+  assert.equal(await page.locator('#mousePlay').isChecked(), false);
+  assert.deepEqual([await page.locator('#gameSetup').inputValue(), await speed()], ['any', '5']);
+});
+
+async function fullPage(t, setup = 'any') {
+  const play = await playPage(t, setup), {page} = play;
+  await page.setViewportSize({width: 1366, height: 768});
+  // Stands in for the browser's own screen, so the tests do not depend on a real display.
+  await page.evaluate(() => {
+    let element = null;
+    const change = to => { element = to; document.dispatchEvent(new Event('fullscreenchange')); };
+    window.keysLocked = [];
+    Object.defineProperty(document, 'fullscreenElement', {get: () => element});
+    Element.prototype.requestFullscreen = async function () { change(this); };
+    document.exitFullscreen = async () => change(null);
+    Object.defineProperty(navigator, 'keyboard', {value: {}});  // Chrome gives it to secure pages only.
+    navigator.keyboard.lock = async keys => { keysLocked.push(...keys); };
+    navigator.keyboard.unlock = () => { keysLocked.length = 0; };
+  });
+  const start = async () => {
+    await page.locator('#screenbox').click({position: {x: 300, y: 300}});  // Clear of everything in the corners.
+    await play.held(true);
+    await play.move(500, 500);
+  };
+  const full = () => page.evaluate(() => [Boolean(document.fullscreenElement), isFull()]);
+  return {...play, start, full};
+}
+const inside = async (page, inner) => {
+  const box = await page.locator(inner).boundingBox(), size = page.viewportSize();
+  return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
+};
+
+test('full screen shows only the picture and a controller that works', async t => {
+  const {page, full, held, move, start, press, choose} = await fullPage(t);
+  await page.locator('#mousePlay').uncheck();
+  await page.locator('#full').click();
+  assert.deepEqual(await full(), [true, true]);
+  assert.deepEqual(await page.evaluate(() => keysLocked), ['Escape']);
+  assert.deepEqual(await page.locator('#screenbox').boundingBox(), {x: 0, y: 0, width: 1366, height: 768});
+  assert.equal(await page.locator('#compact').isVisible(), false);
+  assert.ok(await inside(page, '#overlay'));
+  await sent(page);
+  await page.locator('#overlay [data-b="CROSS"]').click();
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release']]);
+  const box = await page.locator('#overlay [data-stick="left"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width, box.y + box.height / 2);
+  await page.waitForTimeout(60);
+  assert.ok(last(await sent(page), 'left').x > 0.9);
+  await page.mouse.up();
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}]);
+  await page.locator('#fullTools').click();
+  await page.locator('#holdMode').check();
+  await page.locator('#toolsClose').click();
+  await page.locator('#overlay [data-hold="L2"]').click();
+  assert.equal(await page.locator('#held').textContent(), 'Held: L2');
+  assert.ok(await page.locator('#releaseHolds').isVisible() && await inside(page, '#overlay'));
+  // The controller also shows what Mouse play does.
+  await page.locator('#fullTools').click();
+  await page.locator('#mousePlay').check();
+  await page.locator('#toolsClose').click();
+  await start();
+  await move(0, -70);
+  assert.match(await page.locator('#overlay [data-stick="left"] .knob').getAttribute('style'), /translate\(0%, -86%\)/);
+  assert.equal(await page.locator('#fullBar').isVisible(), false, 'nothing covers the game that cannot be used');
+  await press('right');
+  await held(true);
+  assert.ok(await inside(page, '#ring'));
+  assert.equal(await page.locator('#overlay').isVisible(), false, 'the controller does not cover the wheel');
+  const middle = await page.locator('#playMode').boundingBox(), ring = await page.locator('#ring').boundingBox();
+  const hole = ring.height * 76 / 400;
+  assert.ok(Math.hypot(middle.width, middle.height) / 2 <= hole, 'the words fit inside the wheel');
+  await press('right');
+  assert.ok(await page.locator('#overlay').isVisible());
+  await choose('Free mouse');
+  await held(false);
+  assert.ok(await page.locator('#overlay').isVisible() && await page.locator('#fullExit').isVisible());
+  assert.equal(await page.locator('#overlay [data-stick="left"] .knob').getAttribute('style'), '');
+  assert.ok((await page.locator('#playPad').boundingBox()).height < 60, 'the picture stays free to click');
+  await page.locator('#menus').click();
+  assert.equal(await page.locator('#playPad [data-b="TRIANGLE"]').isVisible(), false, 'the controller has it');
+  await page.locator('#fullExit').click();
+  assert.deepEqual(await full(), [false, false]);
+  assert.ok(await page.locator('#playPad [data-b="TRIANGLE"]').isVisible());
+  assert.ok(await page.locator('#compact [data-stick="left"]').isVisible() && await page.locator('#view #holds #holdMode').isVisible());
+});
+
+test('every way out of full screen releases everything', async t => {
+  const {page, full, held, move, start} = await fullPage(t);
+  const enter = async () => {
+    await page.locator('#full').click();
+    await start();
+    await move(0, -70);
+    assert.ok(last(await sent(page), 'left'));
+  };
+  await enter();
+  await page.keyboard.press('Escape');
+  await held(false);
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.deepEqual(await full(), [true, true], 'the first Esc only stops');
+  await page.locator('#fullTools').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#tools').isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await full(), [false, false]);
+  await enter();
+  await page.evaluate(() => document.exitFullscreen());  // A long Esc, or a browser that keeps Esc for itself.
+  await held(false);
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.deepEqual(await full(), [false, false]);
+  await page.evaluate(() => { Element.prototype.requestFullscreen = () => Promise.reject(Error('no')); });
+  await enter();
+  assert.deepEqual(await full(), [false, true], 'without the browser it still fills the window');
+  await page.evaluate(() => stopLive('Live view is off.'));
+  await held(false);
+  assert.ok(await page.locator('#live').isVisible(), 'a lost picture brings up Live view');
+  await page.locator('#toolsClose').click();
+  await page.evaluate(() => stopLive('Connection unknown. Live view is off.'));
+  assert.equal(await page.locator('#tools').isVisible(), false, 'and does so once');
+});
+
+test('the controller look is set by clicks, kept for each setup and never leaves the screen', async t => {
+  const {page} = await fullPage(t);
+  await page.locator('#full').click();
+  await page.locator('#fullTools').click();
+  await page.locator('#lookPlace').selectOption('top left');
+  await page.locator('[data-color="#ffffff"]').click();
+  await page.locator('[data-show="middle"]').uncheck();
+  await page.locator('#holdMode').check();  // The tallest it gets.
+  const size = await page.locator('#lookSize').boundingBox();
+  await page.mouse.click(size.x + size.width - 2, size.y + size.height / 2);
+  for (const id of ['#overlay', '#tools', '#fullBar']) assert.ok(await inside(page, id), id);
+  const box = await page.locator('#overlay').boundingBox();
+  assert.ok(box.x < 20 && box.y < 20);
+  assert.ok(box.y + box.height < (await page.locator('#fullBar').boundingBox()).y, 'Exit stays free');
+  assert.equal(await page.locator('#overlay [data-b="PS"]').isVisible(), false);
+  assert.equal(await page.evaluate(() => getComputedStyle($('overlay')).color), 'rgb(16, 23, 43)', 'dark text on white');
+  await page.locator('#gameSetup').selectOption('gta6');
+  assert.equal(await page.locator('#lookPlace').inputValue(), 'bottom right');
+  await page.locator('#gameSetup').selectOption('any');
+  assert.equal(await page.locator('#lookSize').inputValue(), '200');
+  await page.reload();
+  assert.equal(await page.locator('#lookPlace').inputValue(), 'top left');
+  assert.equal(await page.locator('#overlay [data-part="middle"]').getAttribute('hidden'), '');
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage['ps5-remote-layout']);
+    saved.looks = {any: {place: 'nowhere', size: 9000, clear: 'x', color: 'red', off: 5}};
+    localStorage['ps5-remote-layout'] = JSON.stringify(saved);
+  });
+  await page.reload();
+  assert.deepEqual(await page.evaluate(() => [$('lookPlace').value, $('lookSize').value]), ['bottom right', '200']);
+});
 
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);
