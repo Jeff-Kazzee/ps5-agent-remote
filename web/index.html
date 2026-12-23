@@ -891,7 +891,6 @@ $("lookReset").addEventListener("click", () => {
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
 const layoutKey = "ps5-remote-layout";
-let game = "", platformers = {};  // Game names, each with platformer mode on (true) or off.
 const layouts = document.querySelectorAll("[data-layout]");
 const favorites = { SQUARE: "Square", TRIANGLE: "Triangle", L1: "L1", R1: "R1",
   L2: "L2", R2: "R2", L3: "L3", R3: "R3", PS: "PS", SHARE: "Create", TOUCHPAD: "Touchpad" };
@@ -942,7 +941,7 @@ function showLayout(side) {
 function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
-      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked, look, platformers
+      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked, look, platformer: $("platformer").checked
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -956,7 +955,8 @@ function restoreLayout() {
   $("holdMode").checked = prefs.holdMode === true;
   $("holdPanel").hidden = !$("holdMode").checked;
   look = {...prefs.look};
-  platformers = {...prefs.platformers};
+  $("platformer").checked = prefs.platformer === true;
+  $("jump").hidden = !$("platformer").checked;
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -1030,16 +1030,9 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
   });
 });
 
-// Platformer mode is remembered for each game. Minecraft starts with it on.
-function showMode() {
-  const on = Object.hasOwn(platformers, game) ? platformers[game] : /minecraft/i.test(game);
-  if (!on && $("jump").classList.contains("down")) releaseLocalInputs(true);
-  $("platformer").checked = on;
-  $("jump").hidden = !on;
-}
 $("platformer").addEventListener("change", () => {
-  platformers[game] = $("platformer").checked;
-  showMode();
+  releaseLocalInputs();
+  $("jump").hidden = !$("platformer").checked;
   saveLayout();
 });
 
@@ -1110,11 +1103,7 @@ let lastState = null, stateVersion = 0;
 function render(s) {
   lastState = s;
   renderAssist(s.assist);
-  if (s.app && s.app !== game) {
-    game = s.app;
-    showMode();
-  }
-  $("app").textContent = s.power === "on" ? (s.app || "No app reported") : s.power === "standby" ? "Rest mode" : "Not found";
+  $("app").textContent = s.power === "on" ? (s.app || "PS5") : s.power === "standby" ? "Rest mode" : "Not found";
   $("sub").textContent = [s.name, s.title_id, s.firmware && `FW ${s.firmware}`].filter(Boolean).join(" · ");
   const p = $("power");
   p.textContent = s.power === "on" ? "PS5 on" : s.power === "standby" ? "PS5 resting" : "PS5 offline";
