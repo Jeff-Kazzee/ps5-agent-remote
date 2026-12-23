@@ -780,6 +780,23 @@ test('Jump forward walks and jumps while it is pressed, and lets go of both', as
   await jump.press('Enter');  // From a keyboard it is one short jump.
   await page.waitForTimeout(700);
   assert.deepEqual(await steps(), ['left start -1', 'CROSS press', 'CROSS release', 'left end 0']);
+  // The end of a canceled jump must not cut the next one short.
+  await jump.press('Enter');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await jump.press('Enter');
+  await steps();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await steps(), []);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await steps(), ['CROSS release', 'left end 0']);
+  // Nor may letting go of Space start a jump that was already canceled.
+  await jump.focus();
+  await page.keyboard.down(' ');
+  await page.evaluate(() => leavePage());
+  await steps();
+  await page.keyboard.up(' ');
+  assert.deepEqual(await steps(), []);
 });
 
 test('full screen shows only the picture and a controller that works', async t => {
@@ -864,6 +881,19 @@ test('Esc, a lost window, a lost connection, a lost picture and leaving full scr
     if (name === 'escape') assert.deepEqual(await full(), [true, true], 'the first Esc only stops');
     if (name === 'picture') assert.ok(await page.locator('#live').isVisible(), 'a lost picture brings up Live view');
   }
+});
+
+test('keyboard shortcuts keep working in full screen', async t => {
+  const {page} = await fullPage(t);
+  await page.locator('#fullTools').click();
+  await page.locator('#toolsClose').click();
+  await sent(page);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('q');
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['UP', 'press'], ['UP', 'release'], ['L1', 'press'], ['L1', 'release']]);
+  await page.keyboard.press('Enter');
+  assert.ok(await page.locator('#tools').isVisible());
+  assert.deepEqual(await sent(page), []);
 });
 
 test('Esc closes Settings, then leaves full screen, also when the browser refuses it', async t => {

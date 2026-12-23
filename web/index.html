@@ -724,7 +724,7 @@ const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
-  '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+  '[data-b], #jump, [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
@@ -744,7 +744,9 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
-  if (!canSend() || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  // Full screen puts focus on its Settings button. There only Enter belongs to the button.
+  const playing = e.target === document.body || e.target === $("fullTools") && e.key !== "Enter";
+  if (!canSend() || !playing || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
   e.preventDefault(); if (e.repeat) return;
   pressedKeys.set(e.code || e.key, b);
@@ -1065,7 +1067,7 @@ $("platformer").addEventListener("change", () => {
   for (const type of ["pointerup", "pointerleave", "pointercancel"]) jump.addEventListener(type, end);
   jump.addEventListener("click", e => {  // Keyboards and screen readers get one jump's worth.
     if (e.detail) return;
-    const press = {pointerId: "click"};
+    const press = {pointerId: Symbol()};  // Its timer must not end a later jump.
     start(press);
     setTimeout(end, 500, press);
   });
