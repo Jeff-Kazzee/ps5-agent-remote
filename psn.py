@@ -46,6 +46,9 @@ class PSN:
                 self._client = PSNAWP(npsso)
             except Exception as err:  # noqa: BLE001
                 raise PSNError(f"PSN sign-in failed: {err}. The NPSSO token may be expired.") from err
+        else:
+            # Sony drops a connection that sat unused, and the next request on it fails. Start on new ones.
+            self._client.authenticator.request_builder.session.close()
         return self._client
 
     def set_npsso(self, npsso: str) -> dict:
@@ -127,7 +130,8 @@ class PSN:
                 if not any(i["title_id"] == tid for i in items.values()):
                     items[tid] = {
                         "name": t.name, "title_id": tid, "concept_id": None, "product_id": None,
-                        "platforms": [str(t.category)], "source": "played (may be PS Plus or disc)",
+                        "platforms": [t.category.name] if t.category.name != "UNKNOWN" else [],
+                        "source": "played (may be PS Plus or disc)",
                         "last_played": str(t.last_played_date_time),
                         "play_hours": round(t.play_duration.total_seconds() / 3600, 1) if t.play_duration else 0,
                     }

@@ -22,8 +22,8 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 | `ps5_home` | `test_ps5_home_goes_home_and_looks`, `test_ps5_home_reports_failure` | 2, 7 |
 | `ps5_power` | `test_ps5_power_on_wakes`, `test_ps5_power_rest_sends_rest`, `test_ps5_power_rejects_unknown_state` | 7 |
 | `psn_now_playing` | `test_psn_now_playing_returns_presence`, `test_psn_tools_turn_non_json_into_an_error` | 7 |
-| `psn_library` | `test_psn_library_passes_query_limit_and_refresh` | 3 |
-| `psn_store_search` | `test_psn_store_search_passes_query_and_limit` | 7 |
+| `psn_library` | `test_psn_library_passes_query_limit_and_refresh`, `test_psn.py` | 3 |
+| `psn_store_search` | `test_psn_store_search_passes_query_and_limit`, `test_psn.py` | 7 |
 
 ## Server routes (`server.py`)
 
