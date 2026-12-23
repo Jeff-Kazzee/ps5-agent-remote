@@ -29,7 +29,7 @@ async function open(t, answers, url = 'http://remote.test/setup') {
     const answer = answers[pathname];
     if (answer === 'gone') return route.abort();
     if (answer === undefined) return route.abort();
-    return route.fulfill({ json: typeof answer === 'function' ? answer(body) : answer });
+    return route.fulfill({ json: typeof answer === 'function' ? await answer(body) : answer });
   });
   await page.routeWebSocket('**/ws', socket => socket.send(JSON.stringify({ type: 'manual', key: 'k1' })));
   page.on('request', r => { if (r.url().endsWith('/wake')) posts.push(['key', r.headers()['x-manual-key']]); });
@@ -104,6 +104,8 @@ test('with two PS5s the player picks one, and enters the TV number with single c
   });
   await button(page, 'Remote Play is on').click();
   await button(page, 'Den, 10.0.0.4 (already linked)').waitFor();
+  await button(page, 'Link this PC').click();
+  await status(page, 'First choose which PS5');
   await button(page, 'Bedroom, 10.0.0.5').click();
   await status(page, 'Found Bedroom');
   for (const key of ['9', 'Clear', '1', '2', '3', '4', '5', '6', '7', '7', 'Delete', '0', '9']) await button(page, key).click();
@@ -232,4 +234,30 @@ test('the remote page turns Live view on when the start page asks for it', async
     assert.equal(await page.locator('#live').isChecked(), expected);
     assert.deepEqual(await page.evaluate(() => window.posts), expected ? ['/api/action/connect k1'] : []);
   }
+});
+
+test('signing in again on a linked PC does not ask to link it again', async t => {
+  const { page } = await open(t, { '/api/state': LINKED, '/api/sign-in': { ok: true, user: 'player2' } }, 'http://remote.test/setup?settings');
+  await button(page, 'Sign in to PlayStation again').click();
+  await page.getByLabel('Or paste the code here yourself').fill('code');
+  await button(page, 'Check my code').click();
+  await heading(page, 'PS5 Remote settings');
+  await page.getByText('Signed in as player2. This PC is linked').waitFor();
+});
+
+test('a number sent while the page is still searching is not lost', async t => {
+  let searched;
+  const search = new Promise(resolve => { searched = resolve; });
+  const state = { reachable: true, power: 'on', signed_in: 'player' };
+  const { page, posts } = await open(t, {
+    '/api/setup': { saved: false }, '/api/state': state, '/api/link': { ok: true },
+    '/api/setup/find': () => search,
+  });
+  await button(page, 'Remote Play is on').click();
+  await page.getByLabel('Number from the TV').fill('12345678');
+  await button(page, 'Link this PC').click();
+  await status(page, 'Linking');
+  assert.deepEqual(posts.map(([url]) => url), ['/api/setup/find']);
+  searched({ ok: true, state });
+  await heading(page, 'Your PS5 is linked');
 });

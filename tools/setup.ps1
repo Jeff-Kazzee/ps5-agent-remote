@@ -24,11 +24,12 @@ function Get-File($Url, $File) {
   catch { throw "A download failed. Check the internet connection. ($($_.Exception.Message))" }
 }
 function Get-Checked($Url, $Hash, $File) {
-  Get-File $Url $File
-  if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $Hash) {
-    Remove-Item -LiteralPath $File
+  Get-File $Url "$File.part"  # Only a complete, checked file gets the real name.
+  if ((Get-FileHash -LiteralPath "$File.part" -Algorithm SHA256).Hash -ne $Hash) {
+    Remove-Item -LiteralPath "$File.part"
     throw "A downloaded file was damaged, so it was deleted."
   }
+  Move-Item -LiteralPath "$File.part" $File -Force
 }
 function Test-Venv {
   if (-not (Test-Path -LiteralPath $Python)) { return $false }
@@ -42,20 +43,28 @@ function Stop-Remote {
   Push-Location -LiteralPath $Root
   try { $port = & $Python -c "from config import PORT; print(PORT)" } finally { Pop-Location }
   $url = "http://127.0.0.1:$port/api/setup"
+  $old = $false
   try {
     $running = Invoke-RestMethod $url -TimeoutSec 3
     if ($running.folder -ne $Root) { return }
     Invoke-RestMethod "$url/quit" -Method Post -TimeoutSec 5 | Out-Null
     Wait-Process -Id $running.pid -Timeout 20
-  } catch { }  # Nothing is running.
+  } catch {
+    # Nothing is running, or it is a version from before guided setup, which cannot be asked to stop.
+    try { $old = $null -ne (Invoke-RestMethod "http://127.0.0.1:$port/api/state" -TimeoutSec 3).reachable } catch { }
+  }
+  if ($old) { throw "An older PS5 Remote is still running. Close its window, or restart the PC." }
 }
 function New-Shortcut($Path, $Arguments, $About) {
-  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
-  $link.TargetPath = Join-Path $Venv "Scripts\pythonw.exe"
+  # Not WScript.Shell, which cannot write a folder name such as one in Cyrillic or Japanese.
+  [IO.File]::WriteAllBytes($Path, [byte[]]@())
+  $folder = (New-Object -ComObject Shell.Application).Namespace((Split-Path $Path))
+  $link = $folder.ParseName((Split-Path $Path -Leaf)).GetLink
+  $link.Path = Join-Path $Venv "Scripts\pythonw.exe"
   $link.Arguments = $Arguments
   $link.WorkingDirectory = $Root
-  $link.IconLocation = Join-Path $Root "assets\ps5-remote.ico"
   $link.Description = $About
+  $link.SetIconLocation((Join-Path $Root "assets\ps5-remote.ico"), 0)
   $link.Save()
 }
 

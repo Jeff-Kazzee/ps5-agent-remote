@@ -168,8 +168,11 @@ class Remote:
         }
 
     async def refresh_status(self) -> None:
-        if not self.host:
+        host = self.host
+        if not host:
             consoles = await asyncio.to_thread(ddp.search, None, 2.0)
+            if self.host:
+                return  # find() chose one meanwhile.
             if not consoles:
                 self.status = {}
                 self.message = "No PS5 found on this network. Turn it on, or set PS5_HOST."
@@ -182,7 +185,9 @@ class Remote:
             if self.message.startswith("No PS5 found"):
                 self.message = ""
             return
-        st = await asyncio.to_thread(ddp.status, self.host)
+        st = await asyncio.to_thread(ddp.status, host)
+        if self.host != host:
+            return  # find() moved on, so this answer is about the old address.
         self.status = st or {}
 
     async def find(self, linking: bool = False) -> dict:

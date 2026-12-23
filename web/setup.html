@@ -161,7 +161,7 @@ const $ = (id) => document.getElementById(id);
 const all = (selector) => document.querySelectorAll(selector);
 const STOPPED = "PS5 Remote stopped answering. Open it again from the shortcut on your desktop.";
 const WAKE_MS = 60000;
-let view = "loading", state = {}, setup = {}, busy = false, wakeUntil = 0;
+let view = "loading", state = {}, setup = {}, busy = null, wakeUntil = 0;
 
 // Changing nothing stays silent, so a screen reader does not repeat itself.
 function say(text) { if ($("status").textContent !== text) $("status").textContent = text; }
@@ -185,11 +185,15 @@ async function api(path, body, headers = {}) {
   } catch { return { ok: false, lost: true, error: STOPPED }; }
 }
 // One action at a time. The buttons stay focusable, so a keyboard user keeps their place.
-async function act(text, work) {
-  if (busy) return;
-  busy = true;
+// A click during a search waits for it to end, so it is never lost. Other repeats are ignored.
+let waiting = false;
+async function act(text, work, search = false) {
+  if (busy && (!busy.search || search || waiting)) return;
   say(text);
-  try { await work(); } finally { busy = false; }
+  if (busy) { waiting = true; await busy.done; waiting = false; say(text); }
+  let finish;
+  busy = { search, done: new Promise((resolve) => { finish = resolve; }) };
+  try { await work(); } finally { busy = null; finish(); }
 }
 // After an AI has used Assist, only a page that holds a key may wake the PS5. Every open socket gets one.
 function withKey(work) {
@@ -230,9 +234,10 @@ function ready() {
 
 async function find(ip) {
   await act("Looking for your PS5…", async () => {
-    const linking = view === "pin";
+    const from = view, linking = from === "pin";
     const r = await api("/api/setup/find", ip ? { ip } : { linking });
     if (r.state) state = r.state;
+    if (view !== from) return;  // The player went to another step.
     if (r.lost) return say(r.error);
     if (linking) {
       $("choices").replaceChildren(...(r.choices || []).map((c) => {
@@ -248,19 +253,21 @@ async function find(ip) {
     if (r.ok) { say(""); return start(state); }
     if (r.other) return showOther(r.other);
     show("missing", r.error);
-  });
+  }, !ip);
 }
 async function signIn(text) {
   await act("Checking with Sony…", async () => {
     const r = await api("/api/sign-in", { npsso: text });
     if (!r.ok) return say(r.error);
     $("code").value = "";
-    show("ps5", `Signed in as ${r.user}.`);
+    state.signed_in = r.user;
+    showAccount();
+    show(setup.saved ? "settings" : "ps5", `Signed in as ${r.user}.`);  // A linked PC needs no second link.
   });
 }
 
 for (const b of all("[data-go]")) b.addEventListener("click", () => {
-  if (busy) return;
+  if (busy && !busy.search) return;
   show(b.dataset.go);
   if (b.dataset.go === "pin") find();
 });
@@ -289,6 +296,7 @@ for (const key of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Clear", "0", "D
 }
 $("pinform").addEventListener("submit", (e) => {
   e.preventDefault();
+  if ($("choices").children.length) { say("First choose which PS5 to link."); return $("choices").firstChild.focus(); }
   const pin = $("pin").value.replace(/\D/g, "");
   if (pin.length !== 8) { say(`The number has 8 digits. You have ${pin.length}.`); return $("pin").focus(); }
   act("Linking…", async () => {
@@ -309,6 +317,9 @@ for (const box of all("[data-auto]")) box.addEventListener("change", async () =>
   showAuto();
   say(!r.ok ? r.error : setup.start_with_windows ? "PS5 Remote will open when you sign in to Windows." : "PS5 Remote will not open by itself.");
 });
+function showAccount() {
+  $("account").textContent = [state.signed_in && `Signed in as ${state.signed_in}.`, setup.saved ? "This PC is linked to a PS5." : "This PC is not linked to a PS5 yet."].filter(Boolean).join(" ");
+}
 function showAuto() {
   for (const label of all(".auto")) label.hidden = setup.start_with_windows == null;
   for (const box of all("[data-auto]")) box.checked = !!setup.start_with_windows;
@@ -345,11 +356,9 @@ async function poll() {
   state = s;
   showAuto();
   setInterval(poll, 2000);
-  if (location.search === "?settings") {
-    $("account").textContent = [s.signed_in && `Signed in as ${s.signed_in}.`, setup.saved ? "This PC is linked to a PS5." : "This PC is not linked to a PS5 yet."].filter(Boolean).join(" ");
-    return show("settings");
-  }
-  if (!setup.saved || !s.signed_in) return show(s.signed_in ? "ps5" : "intro", s.signed_in ? `Signed in as ${s.signed_in}.` : "");
+  showAccount();
+  if (location.search === "?settings") return show("settings");
+  if (!setup.saved) return show(s.signed_in ? "ps5" : "intro", s.signed_in ? `Signed in as ${s.signed_in}.` : "");
   if (s.reachable) return start(s);
   find();
 })();

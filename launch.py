@@ -89,8 +89,11 @@ def main() -> int:
         page = ensure_running()
     except OSError as err:
         page = None
-        with open(LOG, "a", encoding="utf-8") as log:
-            log.write(f"Could not start: {err}\n")
+        try:
+            with open(LOG, "a", encoding="utf-8") as log:
+                log.write(f"Could not start: {err}\n")
+        except OSError:
+            pass  # The log itself may be what Windows blocks. Still show the message below.
     if not page:
         tell("PS5 Remote could not start.\n\n"
              "Restart the PC and try again. If it still fails, run \"Set up PS5 Remote\" again in this folder:\n"

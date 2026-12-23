@@ -44,6 +44,16 @@ class FindTests(IsolatedAsyncioTestCase):
         self.assertTrue(remote.choose("10.0.0.5")["ok"])
         self.assertEqual(remote.host, "10.0.0.5")
 
+    async def test_a_late_answer_about_the_old_address_changes_nothing(self):
+        remote = server.Remote("10.0.0.2")
+        remote.found = {"10.0.0.9": MINE}
+
+        def late(host):
+            remote.choose("10.0.0.9")
+        with patch.object(server.ddp, "status", side_effect=late):
+            await remote.refresh_status()
+        self.assertEqual((remote.host, remote.status), ("10.0.0.9", MINE))
+
     async def test_first_setup_takes_the_ps5_that_answers(self):
         remote, _ = await self.find({"return_value": [OTHER]}, EMPTY)
         self.assertEqual(remote.host, "10.0.0.5")
@@ -136,3 +146,9 @@ class LaunchTests(TestCase):
     def test_another_program_on_the_port_is_not_the_remote(self):
         with patch.object(launch._local, "open", side_effect=launch.http.client.BadStatusLine("SSH-2.0")):
             self.assertIsNone(launch.running_page())
+
+    def test_a_blocked_log_still_shows_the_message(self):
+        with patch.object(launch, "ensure_running", side_effect=PermissionError), \
+                patch("builtins.open", side_effect=PermissionError), patch.object(launch, "tell") as tell:
+            self.assertEqual(launch.main(), 1)
+        tell.assert_called_once()
