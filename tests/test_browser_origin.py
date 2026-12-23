@@ -36,3 +36,9 @@ class BrowserOriginTests(IsolatedAsyncioTestCase):
                 with patch.object(server, "PORT", 8765), self.assertRaises(web.HTTPForbidden):
                     await server.local_browser_only(SimpleNamespace(headers=headers, path=path), handler)
                 handler.assert_not_awaited()
+
+    async def test_setups_script_is_served_fresh(self):
+        response = await server.setups_script(None)
+        self.assertEqual(response.headers["Content-Type"], "text/javascript; charset=utf-8")
+        self.assertEqual(response.headers["Cache-Control"], "no-cache")
+        self.assertTrue(response._path.is_file())

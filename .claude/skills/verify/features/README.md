@@ -30,6 +30,7 @@ All ten: `test_server_lists_exactly_the_ten_tools`,
 | Route | Client side proved by | Server side |
 |---|---|---|
 | `GET /` | none | 1 |
+| `GET /setups.js` | `test_setups_script_is_served_fresh`, `browser-setups.test.cjs` | 1 |
 | `GET /api/state` | `test_ps5_look_returns_screenshot_and_status` (status line) | 2 |
 | `GET /api/activity` | none | 2, the page's Activity feed |
 | `GET /api/debug` | none | 7 |

@@ -19,7 +19,8 @@ npm test --prefix tests
 Use `npm.cmd` if PowerShell blocks the npm script. The lockfile pins Playwright.
 The tests use the installed Chrome channel, so you can skip the Playwright
 browser download. To run one suite use `node --test tests/browser-release.test.cjs`
-or `node --test tests/browser-remote.test.cjs`.
+or `node --test tests/browser-remote.test.cjs`. The control setups have their own,
+`node --test tests/browser-setups.test.cjs`.
 
 The tests serve the local HTML with fake HTTP and WebSocket responses.
 Leave the remote server stopped. No PS5, account or saved browser profile

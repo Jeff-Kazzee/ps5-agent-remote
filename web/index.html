@@ -74,6 +74,40 @@
   .screen { aspect-ratio: 16/9; width: 100%; border-radius: 12px; background: #05070b center/contain no-repeat;
             display: grid; place-items: center; color: var(--dim); border: 1px solid var(--line); overflow: hidden; }
   .screen img, .screen canvas { width: 100%; height: 100%; object-fit: contain; }
+  /* Mouse play draws its stick, its mode and a few buttons over the picture. */
+  .screen { position: relative; }
+  .screen.mouseplay { cursor: crosshair; }
+  .screen.captured { border-color: var(--ok); }
+  #playMode, #playStick, #playPad { display: none; }
+  .screen.mouseplay:has(#screenmsg.hidden) #playMode {
+    display: block; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none;
+    padding: 4px 14px; border-radius: 10px; background: #10172bb3; color: var(--text); font-size: 18px; white-space: nowrap;
+  }
+  .screen.captured #playStick {
+    display: block; position: absolute; bottom: 10px; left: 50%; width: 84px; height: 84px; margin-left: -42px;
+    pointer-events: none; border: 2px solid #ffffff73; border-radius: 50%; background: #10172b80;
+  }
+  #playStick i { position: absolute; left: 30px; top: 30px; width: 20px; height: 20px; border-radius: 50%; background: #a6caff; }
+  .screen.mouseplay:not(.captured):has(#screenmsg.hidden) #playPad {
+    display: flex; gap: 6px; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+  }
+  /* The right-click wheel. It grows with the picture, so it stays readable at any size. */
+  #ring { position: absolute; inset: 0; margin: auto; height: 94%; aspect-ratio: 1; display: none; pointer-events: none; }
+  .screen.ringing #ring { display: block; }
+  .screen.ringing #playStick { display: none; }
+  .screen.mouseplay.ringing:has(#screenmsg.hidden) #playMode { top: 50%; transform: translate(-50%, -50%); }
+  #ring path { fill: rgba(12, 18, 30, .86); stroke: rgba(255, 255, 255, .35); stroke-width: 1.5; }
+  #ring text { fill: #fff; font: 600 21px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  #ring .empty { opacity: .35; }
+  #ring .picked path { fill: #ffd54a; stroke: #fff; stroke-width: 3; }
+  #ring .picked text { fill: #10151f; }
+  #playPad { width: max-content; max-width: 96%; flex-wrap: wrap; justify-content: center; }
+  .screen.mouseplay:is(.menus, .picking) { cursor: pointer; }
+  #playPad button { min-width: 48px; white-space: nowrap; height: 48px; padding: 0 10px; background: #10172bd9; border-color: #ffffff73; }
+  #playPad [aria-pressed="true"] { background: #a6caff; color: #10172b; font-weight: bold; }
+  #playHelp { flex-basis: 100%; display: flex; gap: 4px 14px; flex-wrap: wrap; color: var(--dim); font-size: 13px; }
+  #playHelp label { display: flex; gap: 6px; align-items: center; color: var(--text); }
+  #playHelp input { width: 80px; height: 20px; padding: 0; }
   .bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
   .bar > input { flex: 1; min-width: 135px; }
   .toggle { display: flex; gap: 6px; align-items: center; min-height: 44px; color: var(--text); }
@@ -132,6 +166,36 @@
   #compact button.down { background: #345e9c; }
   .settings { border-top: 1px solid var(--line); padding-top: 10px; justify-content: space-between; }
   #compact .settings button { padding: 6px 10px; }
+  #gameSetup { min-height: 40px; padding: 0 8px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 14px; }
+  #mine { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  #mine:empty { display: none; }
+  #mine button { min-height: 48px; min-width: 64px; max-width: 100%; padding: 6px 14px; font-weight: 600; overflow-wrap: anywhere; }
+  #mine button.on { background: #a6caff; color: #10172b; }
+  #mine [aria-pressed="true"]::after { content: " ✓"; }
+  #editor { width: min(760px, 96vw); max-height: 94vh; padding: 0; color: var(--text); background: var(--panel); border: 1px solid #65708a; border-radius: 16px; }
+  #editor[open] { display: flex; flex-direction: column; }
+  #editor::backdrop { background: #02050bd9; }
+  #editor > * { padding: 12px 16px; }
+  #editor h2 { flex: 1; margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+  #editor header, #editTabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #editTabs { padding-top: 0; }
+  #editor button { min-height: 48px; padding: 6px 14px; }
+  #editor button:disabled { opacity: .5; cursor: default; }
+  #editTabs [aria-pressed="true"], #editDone { background: #a6caff; color: #10172b; font-weight: bold; }
+  #editNote { min-height: 44px; padding-block: 0; color: #a6caff; }
+  #editBody { overflow: auto; border-top: 1px solid var(--line); }
+  #editBody p { margin: 0 0 12px; line-height: 1.45; }
+  #editBody fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; align-items: end;
+                       min-width: 0; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  #editBody legend { padding: 0 6px; font-weight: 650; overflow-wrap: anywhere; }
+  #editBody fieldset p { grid-column: 1 / -1; margin: 0; color: #a6caff; }
+  #editBody label { display: grid; gap: 4px; min-width: 0; }
+  #editBody label.tick { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+  #editBody :is(select, input) { width: 100%; min-height: 48px; padding: 6px 10px; color: var(--text); background: var(--panel2);
+                                 border: 1px solid #65708a; border-radius: 10px; font: inherit; }
+  #editBody [type="checkbox"] { flex: none; width: 24px; min-height: 24px; }
+  #editBody pre { max-height: 300px; overflow: auto; }
+  #editBody summary { min-height: 48px; padding: 12px 0; cursor: pointer; }
   #slots select { width: 100%; margin-top: 4px; color: var(--text); background: var(--panel2);
                   border: 1px solid #65708a; border-radius: 8px; font: inherit; }
   #layoutMessage { color: var(--warn); }
@@ -172,7 +236,7 @@
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
   #held { overflow-wrap: anywhere; }
   #holdBar { display: none; }
-  main:where(:has(#holdMode:checked):not(:has(#assistControl.stop))) #holdBar {
+  main:where(:has(:is(#holdMode, #mousePlay):checked, #mine:not(:empty), #holdBar.active):not(:has(#assistControl.stop))) #holdBar {
     display: flex; align-items: center; gap: 12px; justify-content: space-between;
     position: sticky; top: 0; z-index: 4; padding: 8px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
@@ -180,7 +244,7 @@
   }
   main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
   main:has([data-side="right"]) #holdBar { justify-self: end; }
-  html:has(#holdMode:checked) { scroll-padding-top: 106px; }
+  html:has(:is(#holdMode, #mousePlay):checked, #mine:not(:empty), #holdBar.active) { scroll-padding-top: 106px; }
   #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
   #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
   /* Beside the picture, fit everything needed in play on a laptop screen. */
@@ -192,7 +256,9 @@
     main:has([data-side="left"]) .layout { justify-self: end; }
     main:has([data-side="right"]) .layout { justify-self: start; }
     [data-side] .card { padding: 12px; }
-    [data-side] .screen { width: min(100%, max(480px, (100vh - 380px) * 16 / 9)); margin: auto; }
+    [data-side] .screen { width: min(100%, max(480px, (100vh - 380px - var(--hint, 0px) - var(--mine, 0px)) * 16 / 9)); margin: auto; }
+    [data-side] .screen.mouseplay { --hint: 34px; }  /* Room for the line of help under it. */
+    [data-side] .screen:has(~ #mine:not(:empty)) { --mine: 56px; }
     #view #holds { margin-top: 4px; grid-template-columns: auto 1fr; align-items: center; }
     #view #holdPanel { display: contents; }
     #view #holdPanel[hidden] { display: none; }
@@ -264,12 +330,35 @@
   </section>
   <div class="top" id="top">
     <section class="card" id="view">
-      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
+      <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen" draggable="false"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span>
+        <strong id="playMode" role="status"></strong>
+        <div id="playStick" aria-hidden="true"><i></i></div>
+        <svg id="ring" viewBox="-200 -200 400 400" aria-hidden="true"></svg>
+        <div id="playPad" role="group" aria-label="Mouse play buttons">
+          <button id="menus" data-in="play menus">Menus</button>
+          <button id="padOptions" data-b="OPTIONS" data-in="play menus">Options</button>
+          <button data-b="LEFT" aria-label="Left" data-in="menus">◀</button><button data-b="UP" aria-label="Up" data-in="menus">▲</button>
+          <button data-b="DOWN" aria-label="Down" data-in="menus">▼</button><button data-b="RIGHT" aria-label="Right" data-in="menus">▶</button>
+          <button id="cursor" aria-pressed="false" data-in="menus">Cursor</button>
+          <button data-b="TRIANGLE" aria-label="Triangle" data-in="menus pick">△</button>
+          <button data-b="CROSS" aria-label="Cross" data-in="pick">✕</button>
+          <button data-b="SQUARE" aria-label="Square" data-in="menus pick">□</button>
+          <button id="checkNow" data-in="check">Now</button><button id="checkStop" data-in="check">Stop</button>
+          <button data-b="L1" data-in="menus">L1</button><button data-b="R1" data-in="menus pick">R1</button>
+        </div></div>
+      <div id="mine" role="group" aria-label="My buttons"></div>
       <div class="bar">
         <label class="toggle"><input type="checkbox" id="live"> Live view</label>
+        <label class="toggle"><input type="checkbox" id="mousePlay" aria-describedby="playHint"> Mouse play</label>
+        <select id="gameSetup" aria-label="Setup"></select>
+        <button class="small" id="customize" aria-haspopup="dialog">Make it yours</button>
         <button class="small" data-act="home" id="standardHome">⌂ Home</button>
         <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
         <button class="small" id="typebtn">Send</button>
+        <div id="playHelp" hidden>
+          <label>Look speed <input type="range" id="lookSpeed" min="1" max="10"></label>
+          <span id="playHint"></span>
+        </div>
       </div>
     </section>
     <section class="card" id="compact" aria-label="One-handed controls" hidden>
@@ -373,12 +462,22 @@
       <button data-act="disconnect">Disconnect</button>
     </div>
     <p class="msg" id="msg"></p>
-    <div class="keys">
-      Keys: <kbd>←↑→↓</kbd> D-pad · <kbd>Enter</kbd> ✕ · <kbd>Backspace</kbd> ○ · <kbd>T</kbd> △ · <kbd>S</kbd> □ ·
-      <kbd>P</kbd> PS · <kbd>O</kbd> Options · <kbd>C</kbd> Create · <kbd>Q</kbd>/<kbd>E</kbd> L1/R1 · <kbd>1</kbd>/<kbd>3</kbd> L2/R2
-    </div>
+    <div class="keys" id="keyGuide"></div>
   </section>
 </main>
+<dialog id="editor" aria-labelledby="editTitle">
+  <header>
+    <h2 id="editTitle"></h2>
+    <button id="openFile">Open a file</button>
+    <button id="editUndo">Undo</button>
+    <button id="editDone">Done</button>
+    <input type="file" id="setupFile" accept=".json,application/json" hidden>
+  </header>
+  <div id="editTabs" role="group" aria-label="What to change"></div>
+  <div id="editNote" role="status"></div>
+  <div id="editBody"></div>
+</dialog>
+<script src="/setups.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let ws, inputSeq, manualKey, assistView, assistPointer;
@@ -393,6 +492,11 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
+  if (view.phase === "waiting") {  // The picture stops answering, so nothing may stay pushed.
+    stopPlaying();
+    stopActions();
+  }
+  if (view.phase === "active") $("editor").close();  // Stop must stay in reach.
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
@@ -467,17 +571,31 @@ function send(o) {
 }
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
-let movement = null, pendingHold = null, draggingLeft = false;
+let movement = null, pendingHold = null, dragging = {left: false, right: false};
+let mouseWanted = false;  // Mouse play has the mouse, or has asked the browser for it.
+// These two leave the pointer free, so the buttons on the picture stay in reach.
+let menus = false, cursor = false, menuSteps = 0, menuRoll = 0, menuRolledAt = 0, menuTimer = 0;
+let picking = null, taking = 0;  // The pick wheel the page is holding open, and the moment after a click takes from it.
 function btn(button, action) {
   if (!heldButtons.has(button)) send({ type: "button", button, action });
 }
 function showHolds() {
   const names = movement ? ["Move " + movement] : [];
-  $("holdBar").classList.toggle("active", Boolean(movement || heldButtons.size));
+  if (mouseWanted) names.push("Mouse play");
+  if (cursor) names.push("Menu cursor");
+  if (picking) names.push(picking.name);
+  names.push(...heldSticks());
+  markMine();
+  $("holdBar").classList.toggle("active", Boolean(names.length || heldButtons.size));
   $("held").textContent = "Held: " + ([...names, ...heldButtons].join(", ") || "none");
   for (const el of $("holdPanel").querySelectorAll("[data-hold]")) {
     el.setAttribute("aria-pressed", String(el.dataset.hold === movement || heldButtons.has(el.dataset.hold)));
   }
+}
+function setMovement(name, [x, y] = [0, 0]) {
+  takeStick("left");
+  movement = name;
+  send({type: "stick", stick: "left", phase: name ? "start" : "end", x, y});
 }
 function holdControl(group, name, axes) {
   const el = document.createElement("button");
@@ -492,10 +610,12 @@ function holdControl(group, name, axes) {
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
     if (axes) {
-      if (draggingLeft) return;
-      movement = movement === name ? null : name;
-      const [x, y] = movement ? axes : [0, 0];
-      send({type: "stick", stick: "left", phase: movement ? "start" : "end", x, y});
+      if (dragging.left) return;
+      if (movement === name) setMovement(null);
+      else setMovement(name, axes);
+    } else if (claims.has(name)) {
+      // One of the player's own buttons holds it as well, so it stays down until both let go.
+      if (!ours.delete(name)) ours.add(name);
     } else {
       const down = !heldButtons.delete(name);
       if (down) heldButtons.add(name);
@@ -523,12 +643,14 @@ const pressedKeys = new Map();
 let pendingSpace = null;
 function clearLocalInputs() {
   forgetConsent();
-  draggingLeft = false;
+  dragging.left = dragging.right = false;
   pendingSpace = null;
   sentSinceReset = false;
   pendingHold = null;
   heldButtons.clear();
   movement = null;
+  forgetActions();
+  forgetPlay();
   showHolds();
   activePointers.clear();
   pressedKeys.clear();
@@ -574,16 +696,14 @@ function bindButton(el) {
 }
 document.querySelectorAll("[data-b]").forEach(bindButton);
 
-const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
-  t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
-const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
+const keyFor = (e) => setup.keyMap.get(e.key.toLowerCase());
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
-  '[data-b], [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
+  '[data-b], [data-hold], [data-mine], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size)) {
+  if (e.key === "Escape" && !e.isComposing && (movement || mouseWanted || picking || cursor || checking || doing.size || heldButtons.size)) {
     releaseLocalInputs(true);
     return;
   }
@@ -592,24 +712,614 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
-  if (!canSend() || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (!canSend() || $("editor").open || e.target !== document.body || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
   e.preventDefault(); if (e.repeat) return;
   pressedKeys.set(e.code || e.key, b);
   document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.add("down"));
-  btn(b, "press");
+  (isButton(b) ? btn : act)(b, "press");
 });
 function releaseKey(code) {
   const b = pressedKeys.get(code);
   if (!b) return;
   pressedKeys.delete(code);
   document.querySelectorAll(`[data-b="${b}"]`).forEach(el => el.classList.remove("down"));
-  btn(b, "release");
+  (isButton(b) ? btn : act)(b, "release");
 }
 document.addEventListener("keyup", (e) => {
   if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
   if (e.key === " ") pendingSpace = null;
   releaseKey(e.code || e.key);
+});
+
+// Mouse play: a whole controller from one mouse. The browser hides the pointer, so the hand
+// never runs out of room. Going somewhere works the same on foot and in a car: forward goes, back
+// stops, sideways turns, and a click stops. On foot, turning is the camera, and he walks where it faces.
+// Look around: the mouse only turns the camera, up and down too, until it rests. The speed stays.
+// The player picks these from the ring, in any game:
+//   Drive: left and right steer, forward is gas, back is brake and reverse.
+//   Act: still walking, and a click presses a button. Aim: the mouse aims and a click shoots.
+//   Move any way: the mouse is the whole left stick, for games that move their own camera.
+//   Wheels: the page holds the button that keeps a pick wheel open. The mouse points, a click takes.
+//   Get in: one press of the vehicle button, and the mouse starts to steer.
+// Everything else is on the ring, a wheel that a right-click opens.
+// The setups are in setups.js. They say which of these a game has, what each click and roll does,
+// and what is on the ring.
+let setup = setups.any, tuned = {};  // tuned: the player's own slider positions for each setup.
+let fighting = false, gun = false;
+const clicked = new Map();  // What each mouse button is holding down.
+const started = new Set();  // What a roll of the wheel or the ring started.
+let sprinting = false, pressesLeft = 0, pressAt = 0, restUntil = 0, rolledAt = 0;
+let roaming = false;       // The mouse is the whole left stick, for games that move their own camera.
+let clickButton = null;    // What a click presses in ACT, once the player has picked it.
+let driving = false, looking = false, movedAt = 0, stopUntil = 0, playFrame = 0, playedAt = 0;
+let handX = 0, handY = 0;  // Where the hand is from the stick's center.
+let justTaken = false;     // The first movement after taking the mouse can include the jump there.
+let owedX = 0, owedY = 0;  // Degrees the camera still has to turn. A stick can only turn so fast.
+let wished = {};           // Where Mouse play wants each stick, also while a player's own button has it.
+let pushed = {};           // What Mouse play is holding: each stick and trigger, as last sent.
+let hotwire = null;        // While hotwiring: where each stick is held, and which one the mouse points.
+let ring = null;           // While the ring is open: its spots, the picked one, and where the hand points.
+let holdUntil = {};        // Buttons one click holds for a moment, and when to let go.
+const mouseHeld = () => document.pointerLockElement === $("screenbox");
+const canPlay = () => $("mousePlay").checked && canSend() && pictureShown() &&
+  !["waiting", "active"].includes(assistView?.phase);
+function cameraTilt(speed) {
+  const points = setup.camera;
+  if (speed < points[0][0]) return 0;
+  const i = points.findIndex(([s]) => s >= speed);
+  if (i < 0) return 1;
+  if (!i) return points[0][1];
+  const [s0, t0] = points[i - 1], [s1, t1] = points[i];
+  return t0 + (t1 - t0) * (speed - s0) / (s1 - s0);
+}
+const past = (v, full) => Math.min(1, Math.max(0, (Math.abs(v) - setup.dead) / (full - setup.dead)));
+const ease = (from, share) => from + (1 - from) * share;
+function pushStick(stick, x, y) {
+  wished[stick] = [x, y];
+  if (tilted[stick]) return;  // A button of the player's holds it.
+  const now = x || y ? x.toFixed(2) + "," + y.toFixed(2) : undefined;
+  if (now === pushed[stick]) return;
+  send({type: "stick", stick, phase: !now ? "end" : pushed[stick] ? "move" : "start", x, y});
+  pushed[stick] = now;
+}
+function pushTrigger(button, force) {
+  const now = force ? force.toFixed(2) : undefined;
+  if (now === pushed[button] || heldButtons.has(button)) return;  // Click to hold keeps its own.
+  send(now ? {type: "button", button, action: pushed[button] ? "adjust" : "press", force: +now}
+    : {type: "button", button, action: "release"});
+  pushed[button] = now;
+}
+function holdFor(button, ms) {
+  if (!holdUntil[button]) btn(button, "press");
+  holdUntil[button] = performance.now() + ms;
+}
+function endHolds(now = Infinity) {
+  for (const button in holdUntil) if (now >= holdUntil[button]) {
+    if (!heldButtons.has(button) && !isDown(button)) btn(button, "release");  // Something else may hold it too.
+    delete holdUntil[button];
+    delete pushed[button];
+  }
+}
+function setSprint(on) {
+  if (on === sprinting) return;
+  sprinting = on;
+  pressesLeft = on ? setup.sprintPresses : 0;
+  if (!on) restUntil = performance.now() + setup.walkRestMs;
+  showPlay();
+}
+function centerHand() {
+  sprinting = false;  // Standing still ends a sprint.
+  clicked.forEach(drop);
+  clicked.clear();
+  looking = false;
+  hotwire = null;
+  pressesLeft = restUntil = stopUntil = 0;
+  handX = handY = owedX = owedY = 0;
+}
+const aiming = () => setup.aim && (gun || !canAct(setup));
+const playMode = () => driving ? "drive" : fighting ? aiming() ? "aim" : "act" : "foot";
+const actsLast = () => Object.values(setup.mouse.act).includes("last");
+const modeNames = {drive: "DRIVING", aim: "AIM", foot: "ON FOOT"};
+function showPlay() {
+  $("screenbox").classList.toggle("mouseplay", $("mousePlay").checked);
+  $("playHelp").hidden = !$("mousePlay").checked;
+  $("screenbox").classList.toggle("menus", menus);
+  $("screenbox").classList.toggle("picking", Boolean(picking));
+  const pad = checking ? "check" : picking ? "pick" : menus ? "menus" : "play";
+  for (const el of document.querySelectorAll("#playPad [data-in]")) el.hidden = !el.dataset.in.split(" ").includes(pad);
+  drawRing();
+  $("menus").textContent = menus ? "Back to game" : "Menus";
+  $("cursor").setAttribute("aria-pressed", String(cursor));
+  const mode = playMode();
+  if (checking) {
+    [$("playMode").textContent, $("playHint").textContent] = checkWords();
+    return;
+  }
+  if (picking || menus) {
+    $("playMode").textContent = picking ? picking.name.toUpperCase() : cursor ? "MENU CURSOR" : "MENUS";
+    $("playHint").textContent = picking ? "Point, then click to take it." + (picking.next ? " Scroll: more in a slot." : "")
+      : cursor ? "Point away from the middle to move. Click: choose." : "Scroll: move. Click: choose. Right-click: back.";
+    return;
+  }
+  if (ring) {
+    $("playMode").textContent = ringLabel(ring.spots[ring.picked]);
+    $("playHint").textContent = "Point and click. Right-click: close.";
+    return;
+  }
+  $("playMode").textContent = !mouseHeld() ? "Click the picture to " + (driving ? "drive" : "play")
+    : hotwire ? "HOTWIRE" : looking ? "LOOK" : sprinting ? "SPRINT"
+    : modeNames[mode] || (actsLast() ? "CLICK: " + ringLabel(clickButton || setup.attack) : "FISTS");
+  $("playHint").textContent = !mouseHeld() ? "Click the picture to play. Esc stops everything."
+    : hotwire ? "Keep still while both circles fill. One stays empty? Point that stick. Wheel click: other stick. Click: done."
+    : looking ? "Move to look around. Rest to go back." : playHint(mode);
+}
+function chooseSetup(name) {
+  if (!Object.hasOwn(setups, name)) name = "any";
+  setup = setups[name];
+  $("gameSetup").value = name;
+  const sliders = {...setup.sliders, ...tuned[name]};
+  for (const id in setup.sliders) $(id).value = sliders[id];  // A slider keeps it in range.
+  driving = gun = menus = roaming = false;
+  clickButton = null;
+  showMine();
+  showKeys();
+  showPlay();
+}
+// Forget without sending, for when everything has been released already.
+function forgetPlay() {
+  pushed = {};
+  wished = {};
+  mouseWanted = fighting = cursor = false;
+  picking = ring = checking = null;
+  clearTimeout(taking);
+  taking = menuSteps = 0;
+  holdUntil = {};
+  centerHand();
+  if (mouseHeld()) document.exitPointerLock();
+  showPlay();
+}
+function stopPlaying() {
+  if (!mouseWanted && !picking && !cursor && !checking) return;
+  if (picking) btn(picking.hold, "release");
+  for (const stick of ["left", "right"]) pushStick(stick, 0, 0);
+  for (const button in pushed) if (isButton(button)) pushTrigger(button, 0);
+  for (const what of started) if (["hold", "time"].includes(doing.get(what)?.how)) stopAction(what);
+  started.clear();
+  endHolds();
+  forgetPlay();
+  showHolds();
+}
+function openWheel(wheel) {
+  if (!canPlay()) return;
+  stopPlaying();
+  picking = wheel;
+  btn(wheel.hold, "press");
+  showHolds();
+  showPlay();
+}
+// Let go of the button first, while the stick still points, so the game takes what is highlighted.
+function takeFromWheel(playOn) {
+  btn(picking.hold, "release");
+  taking = setTimeout(() => {
+    taking = 0;
+    picking = null;
+    pushStick("right", 0, 0);
+    showHolds();
+    showPlay();
+    if (playOn && canPlay()) takeMouse();
+  }, 150);
+}
+// Where the pointer is from the middle of the picture, as a stick push.
+function pointAt(e) {
+  if (taking || mouseHeld()) return;
+  const box = $("screenbox").getBoundingClientRect(), half = box.height / 2;
+  const x = (e.clientX - box.left - box.width / 2) / half, y = (e.clientY - box.top - half) / half;
+  const far = Math.hypot(x, y);
+  const tilt = e.type === "mouseleave" || e.target.closest("#playPad") || far < 0.15 ? 0
+    : picking ? 1 : ease(setup.walkFrom, Math.min(1, (far - 0.15) / 0.6));
+  pushStick(picking ? "right" : "left", tilt && x / far * tilt, tilt && y / far * tilt);
+}
+// Send one step at a time, far enough apart for the game to count each.
+function stepMenu() {
+  menuTimer = 0;
+  if (!menuSteps || !menus || !canPlay()) { menuSteps = 0; return; }
+  btn(menuSteps < 0 ? "UP" : "DOWN", "tap");
+  menuSteps -= Math.sign(menuSteps);
+  menuTimer = setTimeout(stepMenu, 180);
+}
+function wheelStep(e) {
+  const now = performance.now(), roll = e.deltaY * (e.deltaMode ? 33 : 1);
+  if (now > menuRolledAt + 300 || menuRoll * roll < 0) menuRoll = 0;
+  menuRolledAt = now;
+  menuRoll += roll;
+  if (Math.abs(menuRoll) < 50) return 0;  // A touchpad reports many small steps.
+  const step = Math.sign(menuRoll);
+  menuRoll = 0;
+  return step;
+}
+function rollMenu(e) {
+  const step = wheelStep(e);
+  if (!step) return;
+  menuSteps = Math.max(-3, Math.min(3, menuSteps + step));
+  if (!menuTimer) stepMenu();
+}
+function setMenus(on) {
+  stopPlaying();
+  menus = on;
+  showPlay();
+}
+const glyphs = {TRIANGLE: "△", CROSS: "✕", SQUARE: "□", CIRCLE: "○", UP: "▲", DOWN: "▼", LEFT: "◀", RIGHT: "▶",
+  fight: "Fight", rest: "Other buttons", back: "Back", TOUCHPAD: "Touchpad", SHARE: "Create"};
+function ringLabel(what) {
+  if (what === "ride") return driving ? "Get out" : "Get in";
+  if (what === "roam") return roaming ? "Walk and turn" : "Move any way";
+  if (what === "driving") return driving ? "On foot" : "Driving";
+  if (what === "fight" && actsLast()) return "Act";
+  if (what === "gun" && canAct(setup) && !actsLast()) return "Aim gun";
+  const name = glyphs[what] || RING[what] || named(what, setup);
+  return name[0].toUpperCase() + name.slice(1);
+}
+// A spot that can't do anything in this setup stays empty.
+const usable = what => what === "ride" ? setup.vehicle && setup.gas : what === "driving" ? setup.gas : what === "gun" ? setup.aim
+  : what === "fight" ? canAct(setup) : Object.hasOwn(PAGES, what) ? setup.ring[what].some(Boolean) : what;
+const ringDo = {
+  ride: () => { btn(setup.vehicle, "tap"); setDriving(!driving); },
+  driving: () => setDriving(!driving),  // For when the page and the game disagree.
+  look: () => setLooking(true),
+  roam: () => {
+    roaming = !roaming;
+    driving = false;
+    restHand();
+    showPlay();
+  },
+  buttons: () => openRing("buttons"),
+  rest: () => openRing("rest"),
+  hotwire: () => {
+    restHand();
+    hotwire = {left: [1, 0], right: [-1, 0], stick: "left"};  // Where most cars want them held until the engine starts.
+    showPlay();
+  },
+  fight: () => setFighting(false),
+  gun: () => setFighting(true),
+  pause: () => { btn("OPTIONS", "tap"); setMenus(true); },
+  menus: () => setMenus(true),
+  free: () => stopPlaying(),
+  more: () => openRing("more"),
+  back: () => openRing(),
+};
+function openRing(page = driving && setup.ring.car.some(Boolean) ? "car" : "foot") {
+  if (looking) setLooking(false);
+  clicked.forEach(drop);
+  clicked.clear();
+  hotwire = null;
+  const spots = setup.ring[page].map(what => usable(what) ? what : "");
+  if (!spots.some(Boolean)) return;
+  ring = {spots, picked: spots.findIndex(Boolean), x: 0, y: 0};
+  menuRoll = 0;
+  showPlay();
+}
+function closeRing() {
+  ring = null;
+  movedAt = performance.now();
+  showPlay();
+}
+function pickFromRing(step) {
+  const count = ring.spots.length;
+  do ring.picked = (ring.picked + step + count) % count; while (!ring.spots[ring.picked]);
+  ring.x = ring.y = 0;
+  showPlay();
+}
+// Any nudge picks the nearest spot in the direction it points. The hand never has to aim at a place.
+function pointRing(e) {
+  ring.x += e.movementX;
+  ring.y += e.movementY;
+  const far = Math.hypot(ring.x, ring.y), count = ring.spots.length;
+  if (far < 20) return;
+  if (far > 45) { ring.x *= 45 / far; ring.y *= 45 / far; }
+  const at = Math.atan2(ring.x, -ring.y) / (2 * Math.PI) * count;
+  const away = i => Math.abs(((i - at) % count + count * 1.5) % count - count / 2);
+  let picked = ring.picked;
+  ring.spots.forEach((what, i) => { if (what && (away(i) < away(picked))) picked = i; });
+  if (picked === ring.picked) return;
+  ring.picked = picked;
+  showPlay();
+}
+function takeFromRing() {
+  const what = ring.spots[ring.picked];
+  closeRing();
+  if (Object.hasOwn(ringDo, what)) return ringDo[what]();
+  if (!setup.wheels.some(({id}) => id === what)) clickButton = what;
+  useSlot(what);
+}
+function drawRing() {
+  $("screenbox").classList.toggle("ringing", Boolean(ring));
+  if (!ring) return;
+  const svg = (tag, attributes, ...children) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const key in attributes) el.setAttribute(key, attributes[key]);
+    el.append(...children);
+    return el;
+  };
+  const step = 2 * Math.PI / ring.spots.length;
+  const at = (angle, far) => (Math.sin(angle) * far).toFixed(1) + " " + (-Math.cos(angle) * far).toFixed(1);
+  $("ring").replaceChildren(...ring.spots.map((what, i) => {
+    const from = (i - .5) * step + .02, to = (i + .5) * step - .02, words = what ? ringLabel(what).split(" ") : [];
+    const [x, y] = at(i * step, 138).split(" ").map(Number);
+    return svg("g", i === ring.picked ? {class: "picked"} : what ? {} : {class: "empty"},
+      svg("path", {d: `M${at(from, 76)}L${at(from, 196)}A196 196 0 0 1 ${at(to, 196)}L${at(to, 76)}A76 76 0 0 0 ${at(from, 76)}Z`}),
+      ...words.map((word, n) => svg("text", {x, y: y + 24 * (n - (words.length - 1) / 2)}, word)));
+  }));
+}
+function setFighting(withGun) {
+  if (!setup.aim && !canAct(setup)) return;
+  gun = withGun;
+  fighting = true;
+  if (movement) setMovement(null);
+  centerHand();
+  showHolds();
+  showPlay();
+}
+// A new way to move starts from rest.
+function restHand() {
+  if (!mouseHeld()) return;
+  endHolds();
+  fighting = false;
+  if (movement) setMovement(null);
+  centerHand();
+  showHolds();
+}
+function setDriving(on) {
+  driving = on;
+  restHand();
+  showPlay();
+}
+function takeMouse() {
+  mouseWanted = true;
+  showHolds();
+  $("screenbox").requestPointerLock()?.catch(() => {});  // pointerlockerror reports it too.
+}
+function setLooking(on) {
+  looking = on;
+  movedAt = performance.now();
+  if (driving) handX = 0;  // A car goes straight on.
+  owedX = owedY = 0;
+  showPlay();
+}
+function walkBy(y) {
+  const now = performance.now();
+  if (y > 0 && now < stopUntil) { stopUntil = now + setup.stopMs; return; }
+  if (handY < -setup.dead && handY + y > -setup.dead) {
+    handY = 0;
+    stopUntil = now + setup.stopMs;
+  } else handY = Math.max(-setup.walkFull, Math.min(setup.walkFull, handY + y));
+}
+// The right stick that turns the camera some of the way it still owes.
+function turnOwed(seconds) {
+  const owed = Math.hypot(owedX, owedY);
+  if (owed < 0.3) {
+    owedX = owedY = 0;
+    return [0, 0];
+  }
+  const speed = Math.min(120, setup.camera.at(-1)[0], Math.max(10, owed / 0.1)), tilt = cameraTilt(speed);
+  const stick = [owedX / owed * tilt, owedY / owed * tilt];
+  const rest = Math.max(0, 1 - speed * seconds / owed);
+  owedX *= rest;
+  owedY *= rest;
+  return stick;
+}
+function play(now) {
+  playFrame = 0;
+  if (!mouseWanted || !mouseHeld()) return;
+  if (!canPlay()) return stopPlaying();
+  const seconds = Math.min(0.05, (now - playedAt) / 1000);
+  playedAt = now;
+  let left = [0, 0], right = [0, 0];
+  const pull = {[setup.gas]: 0, [setup.brake]: 0, [setup.aim]: 0};
+  if (looking && now > movedAt + setup.lookMs) setLooking(false);
+  if (hotwire) ({left, right} = hotwire);
+  else if (driving) {
+    if (ring) handX = 0;  // Nobody steers while choosing, so the car rolls straight on without gas.
+    else if (now > movedAt + setup.steerRestMs) handX *= Math.exp(-1000 * seconds / setup.steerBackMs);
+    if (looking) right = turnOwed(seconds);
+    const steer = past(handX, setup.steerFull), pedal = ring ? 0 : past(handY, setup.pedalFull);
+    if (steer) left = [Math.sign(handX) * ease(setup.steerFrom, steer ** setup.steerCurve), 0];
+    if (pedal && handY < 0) pull[setup.gas] = ease(setup.pedalFrom, pedal);
+    if (pedal && handY > 0) pull[setup.brake] = ease(setup.pedalFrom, pedal);
+    if (pedal && holdUntil[setup.handbrake]) holdUntil[setup.handbrake] = 0;  // Driving off ends the stop.
+  } else if (fighting && aiming()) {
+    pull[setup.aim] = 1;
+    right = turnOwed(seconds);
+  } else {
+    const far = Math.hypot(handX, handY), going = past(far, setup.walkFull);
+    if (!going && sprinting) setSprint(false);
+    if (pressesLeft && now >= Math.max(pressAt, restUntil)) {
+      btn(setup.sprint, "tap");
+      pressesLeft--;
+      pressAt = now + setup.sprintGapMs;
+    }
+    if (going && now >= restUntil) {
+      const tilt = ease(setup.walkFrom, going);
+      left = [handX / far * tilt, handY / far * tilt];
+    }
+    right = turnOwed(seconds);
+  }
+  endHolds(now);
+  if (!movement) pushStick("left", ...left);
+  pushStick("right", ...right);
+  for (const button in pull) if (button && !holdUntil[button]) pushTrigger(button, pull[button]);
+  const [across, along] = driving ? [setup.steerFull, setup.pedalFull] : [setup.walkFull, setup.walkFull];
+  $("playStick").firstChild.style.transform = `translate(${32 * handX / across}px, ${32 * handY / along}px)`;
+  playFrame = requestAnimationFrame(play);
+}
+$("screenbox").addEventListener("mouseleave", e => { if (picking || cursor) pointAt(e); });
+$("screenbox").addEventListener("mousemove", e => {
+  if (picking || cursor) return pointAt(e);
+  if (!mouseWanted || !mouseHeld()) return;
+  if (justTaken) { justTaken = false; return; }
+  if (ring) return pointRing(e);
+  let x = e.movementX, y = e.movementY;
+  if (hotwire) {
+    handX += x;
+    handY += y;
+    const far = Math.hypot(handX, handY);
+    if (far > 20) hotwire[hotwire.stick] = [handX / far, handY / far];
+    if (far > 45) { handX *= 45 / far; handY *= 45 / far; }
+    return;
+  }
+  if (looking) movedAt = performance.now();
+  else if (driving) {
+    if (x) movedAt = performance.now();
+    // Past full tilt the center follows the hand, so turning back works at once.
+    handX = Math.max(-setup.steerFull, Math.min(setup.steerFull, handX + x));
+    handY = Math.max(-setup.pedalFull, Math.min(setup.pedalFull, handY + y));
+    return;
+  } else if (roaming && !(fighting && aiming())) {
+    handX += x;
+    handY += y;
+    const over = Math.hypot(handX, handY) / setup.walkFull;
+    if (over > 1) { handX /= over; handY /= over; }
+    return;
+  } else if (!fighting || !aiming()) {
+    // No hand moves perfectly straight. Turning must not start a walk or change its speed.
+    if (Math.abs(y) > (Math.abs(handY) > setup.dead ? 2 : 1) * Math.abs(x)) walkBy(y);
+    if (Math.abs(y) > 2 * Math.abs(x)) x = 0;
+    y = 0;
+  }
+  const degrees = 0.06 * $("lookSpeed").value * (fighting && aiming() ? setup.aimSpeed : 1);
+  owedX += x * degrees;
+  owedY += y * degrees;
+  // After a big flick the camera may keep turning, but not for long.
+  const over = Math.hypot(owedX, owedY) / 45;
+  if (over > 1) { owedX /= over; owedY /= over; }
+});
+let pressedBy;  // Only a mouse can be captured, so touch and pen get the ordinary controls.
+$("screenbox").addEventListener("pointerdown", e => { pressedBy = e.pointerType; });
+$("screenbox").addEventListener("mousedown", e => {
+  if (!$("mousePlay").checked) return;
+  if (e.button === 1) e.preventDefault();  // The wheel button would start scrolling the page.
+  if (checking && !e.target.closest("#playPad") && e.button === 0) return nextCheck();
+  if (e.target.closest("#playPad") || pressedBy !== "mouse" || !canPlay()) return;
+  if (picking) {
+    if (!taking && e.button !== 1) takeFromWheel(e.button === 0);
+    return;
+  }
+  if (menus) {
+    menuSteps = 0;
+    if (e.button !== 1) btn(e.button ? "CIRCLE" : "CROSS", "tap");
+    return;
+  }
+  if (!mouseHeld()) {
+    if (e.button === 0) takeMouse();  // One right-click too many must not take the pointer away again.
+    return;
+  }
+  if (ring) return e.button === 0 ? takeFromRing() : closeRing();
+  if (e.button === 2) return openRing();
+  if (hotwire) {
+    if (e.button === 1) hotwire.stick = hotwire.stick === "left" ? "right" : "left";
+    else hotwire = null;
+    handX = handY = 0;
+    return showPlay();
+  }
+  if (e.button > 1) return;
+  useSlot(setup.mouse[playMode()][e.button ? "middle" : "left"], e.button);
+});
+// Do what the setup says for a click, or for a roll or a pick from the ring, which have no button to hold.
+function useSlot(what, button) {
+  const wheel = setup.wheels.find(({id}) => id === what);
+  if (wheel) return openWheel(wheel);
+  if (what === "last") what = clickButton || setup.attack;
+  else if (what === "look") return setLooking(!looking);
+  else if (what === "fight" && !fighting) return setFighting(gun);
+  if (what === "fight" || what === "stop") {
+    fighting = false;
+    centerHand();
+    if (what === "stop" && driving && setup.handbrake) holdFor(setup.handbrake, setup.handbrakeMs);
+    if (what === "stop" && movement) setMovement(null);
+  } else if (what === "sprint") {
+    if (setup.sprint && (sprinting || pushed.left)) setSprint(!sprinting);
+    else if (!movement && setup.wheels.length) return openWheel(setup.wheels[0]);
+  } else if (button === undefined) {
+    started.add(what);
+    act(what, "tap");
+  } else {
+    clicked.set(button, what);
+    act(what, "press");
+  }
+  showHolds();
+  showPlay();
+}
+document.addEventListener("mouseup", e => {
+  if (clicked.has(e.button)) act(clicked.get(e.button), "release");
+});
+$("screenbox").addEventListener("wheel", e => {
+  if (!$("mousePlay").checked || !canPlay() || !(menus || picking || (mouseWanted && mouseHeld()))) return;
+  e.preventDefault();
+  if (menus) return rollMenu(e);
+  if (ring) {
+    const step = wheelStep(e);
+    if (step) pickFromRing(step);
+    return;
+  }
+  // One roll reports many steps, so wait for the wheel to rest before taking another.
+  const rolling = performance.now() < rolledAt + 200;
+  rolledAt = performance.now();
+  if (rolling || !e.deltaY) return;
+  const up = e.deltaY < 0;
+  if (picking) {
+    const step = up ? picking.previous : picking.next;
+    if (step && !taking) btn(step, "tap");
+    return;
+  }
+  useSlot(setup.mouse[playMode()][up ? "up" : "down"]);
+}, {passive: false});
+$("screenbox").addEventListener("contextmenu", e => { if ($("mousePlay").checked) e.preventDefault(); });
+$("menus").addEventListener("click", e => {
+  const play = menus;
+  setMenus(!menus);
+  if (play && e.detail && pressedBy === "mouse" && canPlay()) takeMouse();
+});
+$("checkNow").addEventListener("click", nextCheck);
+$("checkStop").addEventListener("click", stopPlaying);
+$("padOptions").addEventListener("click", () => setMenus(true));  // Options opens a menu in most games.
+$("cursor").addEventListener("click", () => {
+  if (!canPlay()) return;
+  const on = !cursor;
+  stopPlaying();
+  cursor = on;
+  showHolds();
+  showPlay();
+});
+document.addEventListener("pointerlockchange", () => {
+  $("screenbox").classList.toggle("captured", mouseHeld());
+  if (!mouseHeld()) {
+    if (mouseWanted) releaseLocalInputs(true);  // Esc, which the browser may keep to itself.
+  } else if (!mouseWanted) document.exitPointerLock();
+  else {
+    centerHand();
+    justTaken = true;
+    if (driving && movement) setMovement(null);  // The mouse steers now.
+    playedAt = performance.now();
+    cancelAnimationFrame(playFrame);
+    playFrame = requestAnimationFrame(play);
+  }
+  showPlay();
+});
+document.addEventListener("pointerlockerror", () => { mouseWanted = false; showHolds(); });
+$("mousePlay").addEventListener("change", () => {
+  releaseLocalInputs();
+  driving = gun = menus = roaming = false;
+  showPlay();
+  saveLayout();
+});
+$("gameSetup").addEventListener("change", () => {
+  releaseLocalInputs();
+  chooseSetup($("gameSetup").value);
+  saveLayout();
+});
+$("lookSpeed").addEventListener("change", () => {
+  tuned[$("gameSetup").value] = {lookSpeed: $("lookSpeed").value};
+  saveLayout();
 });
 
 // Persist layout choices only. Favorites are extra buttons, never system actions.
@@ -670,7 +1380,8 @@ function showLayout(side) {
 function saveLayout() {
   try {
     localStorage.setItem(layoutKey, JSON.stringify({
-      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked
+      side: $("top").dataset.side || "standard", favorites: slots.map(slot => slot.value), holdMode: $("holdMode").checked,
+      mousePlay: $("mousePlay").checked, gameSetup: $("gameSetup").value, tuned
     }));
     $("layoutMessage").textContent = "";
   } catch {
@@ -683,6 +1394,9 @@ function restoreLayout() {
   if (!prefs || !["standard", "left", "right"].includes(prefs.side) || !Array.isArray(prefs.favorites)) return;
   $("holdMode").checked = prefs.holdMode === true;
   $("holdPanel").hidden = !$("holdMode").checked;
+  $("mousePlay").checked = prefs.mousePlay === true;
+  tuned = {...prefs.tuned};
+  chooseSetup(prefs.gameSetup);
   slots.forEach((slot, i) => {
     const key = prefs.favorites[i];
     if (typeof key === "string" && Object.hasOwn(favorites, key) && prefs.favorites.indexOf(key) === i) slot.value = key;
@@ -695,11 +1409,16 @@ $("editPins").addEventListener("click", () => editPins($("slots").hidden));
 $("resetLayout").addEventListener("click", () => {
   $("holdMode").checked = false;
   $("holdPanel").hidden = true;
+  $("mousePlay").checked = false;
+  tuned = {};
+  chooseSetup("any");
   for (const slot of slots) slot.value = "";
   renderPins();
   editPins(false);
   saveLayout();
 });
+startSetups();
+chooseSetup("any");
 restoreLayout();
 
 // Virtual sticks.
@@ -726,18 +1445,20 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     if (activePointers.get(end) !== e.pointerId) return;
     clearTimeout(later);
     activePointers.delete(end);
-    if (which === "left") draggingLeft = false;
+    dragging[which] = false;
     knob.style.transform = "";
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
+    tilt(which);  // An action may have started pushing it meanwhile.
   };
   pad.addEventListener("pointerdown", (e) => {
     if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
     e.preventDefault();
+    takeStick(which);
     if (which === "left" && movement) {
       movement = null;
       showHolds();
     }
-    if (which === "left") draggingLeft = true;
+    dragging[which] = true;
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
     move(e);
@@ -824,6 +1545,8 @@ async function tick() {
 let liveTimer, expiry, liveRequest;
 const pictureShown = () => $("screen").hasAttribute("src") || !$("video").classList.contains("hidden");
 function hidePicture(message) {
+  // Nobody should keep walking or driving without a picture. No message means video is replacing photos.
+  if (message && $("mousePlay").checked && (movement || mouseWanted || picking || cursor || checking || doing.size)) releaseLocalInputs(true);
   $("video").classList.add("hidden");
   const img = $("screen");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
