@@ -332,6 +332,7 @@ test('files that do not fit are refused with a reason, and nothing changes', asy
     [{ ...good, name: 5 }, /isn't text/], [{ ...good, name: 'x'.repeat(41) }, /longer than 40/],
     [{ ...good, sliders: { lookSpeed: 99 } }, /lookSpeed must be a number from 1 to 10/],
     [{ ...good, feel: { walkFull: '70' } }, /must be a number/],
+    [{ ...good, feel: { sprintPresses: 1.5 } }, /whole number/], [{ ...good, feel: { dead: 100, walkFull: 30 } }, /dead must be/],
     [{ ...good, camera: [[5, 1], [1, 1]] }, /camera/], [{ ...good, camera: [[1, 'x']] }, /camera/],
     [{ ...good, aim: 'constructor' }, /doesn't know/], [{ ...good, aim: ['L2'] }, /doesn't know/],
     [{ ...good, actions: [{ ...action, parts: ['POWER_OFF'] }] }, /presses something/],
@@ -426,4 +427,115 @@ test('the editor fits small screens, and Assist closes it', async t => {
   }
   await page.evaluate(() => renderAssist({ phase: 'active', version: 9, title: 'Game', message: '' }));
   assert.equal(await page.locator('#editor').isVisible(), false);
+  await page.locator('#customize').click();
+  assert.equal(await page.locator('#editor').isVisible(), false);
+});
+
+test('typing a name never swallows the next click or Tab', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  await addButton(page, 'One', 'tap', ['CROSS']);
+  const type = async (id, words) => {
+    await page.locator(id).click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(words);
+  };
+  await type('#do-a1-name', 'Jump');
+  await page.locator('#addAction').click();
+  assert.equal(await page.locator('#editBody fieldset').count(), 2);
+  await type('#do-a1-name', '  Leap ');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'do-a1-how');
+  assert.equal(await page.locator('#do-a1-name').inputValue(), 'Leap');
+  assert.equal(await page.locator('#do-a1-delete').textContent(), 'Delete Leap');
+  await page.locator('#editDone').click();
+  await page.locator('#mousePlay').check();
+  await page.locator('#lookSpeed').fill('9');
+  await page.locator('#customize').click();
+  await page.locator('#tab-share').click();
+  await type('#about-name', 'Mine');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#saveFile').click()]);
+  const saved = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+  assert.deepEqual([saved.name, saved.sliders.lookSpeed], ['Mine', 9], 'the file has the newest name and slider');
+});
+
+test('quick clicks and two mouse buttons each keep what they hold', async t => {
+  const page = await remote(t);
+  await ownSetup(page, 'gta6');
+  await page.locator('#tab-mouse').click();
+  await page.locator('#on-look-left').selectOption('SQUARE');
+  await page.locator('#on-look-middle').selectOption('CIRCLE');
+  await page.locator('#on-look-up').selectOption('aim');
+  await playing(page);
+  await page.mouse.down();
+  await page.mouse.down({ button: 'middle' });
+  await wait(150);
+  assert.deepEqual(await sent(page), ['SQUARE press', 'CIRCLE press']);
+  await page.mouse.up();
+  await page.mouse.up({ button: 'middle' });
+  await wait(150);
+  assert.deepEqual(await sent(page), ['SQUARE release', 'CIRCLE release']);
+  await page.mouse.wheel(0, -100);
+  await wait(100);
+  await sent(page);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(250);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(300);
+  assert.deepEqual(await sent(page), ['R2 press'], 'the second click fires for its own full time');
+  await wait(200);
+  assert.deepEqual(await sent(page), ['R2 release']);
+});
+
+test('a hold started again too soon, and a hidden one, still show and work', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  await addButton(page, 'Combo', 'hold', ['L1', 'SQUARE'], 'g');
+  await addButton(page, 'Hidden', 'switch', ['R2'], 'h');
+  await page.locator('#do-a1-show').uncheck();
+  await page.locator('#do-a2-show').uncheck();
+  await page.locator('#editDone').click();
+  await page.evaluate(() => document.activeElement.blur());
+  await sent(page);
+  await page.keyboard.down('g');
+  await wait(250);
+  await page.keyboard.up('g');
+  await wait(30);
+  await page.keyboard.down('g');
+  await wait(300);
+  assert.deepEqual(await sent(page), ['L1 press', 'SQUARE press', 'L1 release', 'SQUARE release', 'L1 press', 'SQUARE press']);
+  await page.keyboard.up('g');
+  await wait(250);
+  assert.equal(await page.locator('#holdBar').isVisible(), false);
+  await page.keyboard.press('h');
+  assert.equal(await page.locator('#releaseHolds').isVisible(), true);
+  await page.locator('#releaseHolds').click();
+  assert.equal(await held(page), 'Held: none');
+});
+
+test('a dragged stick and the menu cursor do not fight with an action', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  await addButton(page, 'Dodge', 'time 0.5', ['LEFT_LEFT', 'CIRCLE'], 'g');
+  await addButton(page, 'Run', 'switch', ['LEFT_UP']);
+  await page.locator('#editDone').click();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.locator('[data-stick="left"]').hover({ position: { x: 60, y: 10 } });
+  await page.mouse.down();
+  await sent(page);
+  await page.keyboard.press('g');
+  await wait(900);
+  assert.deepEqual(await sent(page), ['CIRCLE press', 'CIRCLE release'], 'the hand keeps the stick');
+  await page.mouse.up();
+  await page.evaluate(() => { $('video').classList.remove('hidden'); $('screenmsg').classList.add('hidden'); });
+  await page.locator('#mousePlay').check();
+  await page.locator('#menus').click();
+  await page.locator('#cursor').click();
+  await mine(page, 'Run').click();
+  await sent(page);
+  const box = await page.locator('#screenbox').boundingBox();
+  await page.mouse.move(box.x + 30, box.y + 40);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  assert.deepEqual(await sent(page), []);
+  assert.match(await held(page), /Left stick up/);
 });

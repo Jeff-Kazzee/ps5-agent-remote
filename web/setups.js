@@ -41,14 +41,15 @@ const HOW = {
 };
 
 // Every number a setup can hold: lowest, highest and normal. Distances are mouse pixels from the
-// center, times are milliseconds, and the rest are pushes from 0 to 1.
+// center, times are milliseconds, and the rest are pushes from 0 to 1. A last true means
+// whole numbers only. dead must stay below the shortest distance.
 const SLIDERS = {lookSpeed: [1, 10, 5], turnHelp: [0, 10, 2]};
 const FEEL = {
-  dead: [0, 100, 12], walkFull: [30, 300, 70], walkFrom: [0, 1, 0.4],
+  dead: [0, 25, 12], walkFull: [30, 300, 70], walkFrom: [0, 1, 0.4],
   steerFull: [40, 400, 120], pedalFull: [30, 300, 70], steerFrom: [0, 1, 0.2], steerCurve: [0.5, 4, 1.5], pedalFrom: [0, 1, 0.3],
   stopBrakeMs: [0, 5000, 800],
   // Some games ask for one press to run and another to sprint. Letting the stick rest drops back to a walk.
-  sprintPresses: [1, 3, 1], sprintGapMs: [100, 1000, 250], walkRestMs: [0, 1000, 250],
+  sprintPresses: [1, 3, 1, true], sprintGapMs: [100, 1000, 250], walkRestMs: [0, 1000, 250],
   aimSpeed: [0.1, 2, 0.5],
 };
 const LIMITS = {file: 65536, name: 40, text: 200, actions: 24, parts: 6, wheels: 6, seconds: 5};
@@ -73,8 +74,9 @@ function checkSetup(data) {
     const text = v.replace(/[\p{C}\s]+/gu, " ").trim();
     return text.length > most ? fail(`Its ${what} is longer than ${most} characters.`) : text;
   };
-  const number = (v, [low, high, normal], what) => v === undefined ? normal
-    : typeof v === "number" && v >= low && v <= high ? v : fail(`Its ${what} must be a number from ${low} to ${high}.`);
+  const number = (v, [low, high, normal, whole], what) => v === undefined ? normal
+    : typeof v === "number" && v >= low && v <= high && (!whole || Number.isInteger(v)) ? v
+    : fail(`Its ${what} must be a ${whole ? "whole " : ""}number from ${low} to ${high}.`);
   const numbers = (from, ranges) => Object.fromEntries(Object.entries(ranges).map(([key, range]) => [key, number(from[key], range, key)]));
   const one = (v, allowed, what) => v === undefined || v === "" ? "" : allowed(v) ? v : fail(`Its ${what} has a choice this app doesn't know.`);
   const button = (v, what) => one(v, isButton, what);
@@ -217,6 +219,7 @@ const claims = new Map();  // How many actions want each part.
 const ours = new Set();    // Buttons an action put down, not Click to hold.
 const tilted = {left: false, right: false};
 function tilt(side) {
+  if (dragging[side]) return;  // The hand on the stick has it until it lets go.
   let x = 0, y = 0;
   for (const part of claims.keys()) {
     if (isStick(part) && STICKS[part].side === side) { x += STICKS[part].x; y += STICKS[part].y; }
@@ -270,7 +273,10 @@ function finish(what, run) {
   run.finishing = true;
   unclaim(run.held.shift());
   if (run.held.length) later(run, 100, () => finish(what, run));
-  else doing.delete(what);
+  else {
+    doing.delete(what);
+    if (run.again) act(what, run.again);
+  }
 }
 // Let go of a held click at once. What the player switched on stays on.
 function drop(what) {
@@ -318,10 +324,18 @@ function act(what, phase) {
   if (!action?.parts.length) return;
   const {how, parts} = action, run = doing.get(what);
   if (phase === "release") {
-    if (run && how === "hold") letGo(what, run);
+    if (run?.again) run.again = "tap";
+    else if (run && how === "hold") letGo(what, run);
   } else if (run) {
     if (how === "switch") letGo(what, run);
-    else if (how === "hold" && phase === "press" && !run.finishing) { run.ending = false; if (run.ready) clearTimeout(run.timer); }
+    else if (how === "hold" && run.finishing) run.again = phase;  // Still letting go, so start over after that.
+    else if (how === "hold" && phase === "press") {
+      run.ending = false;
+      if (run.ready) {
+        clearTimeout(run.timer);
+        run.readyAt = performance.now();
+      }
+    }
   } else if (parts.length === 1 && isButton(parts[0]) && (how === "tap" || (how === "hold" && phase === "tap"))) {
     btn(parts[0], "tap");
   } else begin(what, action, how === "tap" || how === "time" || (how === "hold" && phase === "tap"));
@@ -427,19 +441,19 @@ function choose(id) {
 }
 // Change, add or remove one setup, then show it. field names what was touched, so choosing three
 // times in one list is one step to undo.
-function put(id, data, field, note = "Saved.") {
+function put(id, data, field, note = "Saved.", typed = false) {
   if (!field || undos.at(-1)?.field !== field) {
     undos.push({id, field, before: raw[id] && current(id), chosen: chosen()});
   }
   delete tuned[id];
   const saved = storeSetup(id, data);
   choose(data ? id : "any");
-  drawEditor(saved ? note : "This browser couldn't save it. It lasts until you close the page, so save it to a file.");
+  drawEditor(saved ? note : "This browser couldn't save it. It lasts until you close the page, so save it to a file.", typed);
 }
-function change(field, edit) {
+function change(field, edit, typed) {
   const id = chosen(), data = current(id);
   edit(data);
-  put(id, data, field && id + field);
+  put(id, data, field && id + field, undefined, typed);
 }
 function undo() {
   const last = undos.pop();
@@ -498,13 +512,13 @@ function keyChoices(data, now) {
 const TABS = {
   buttons: {name: "My buttons", draw(data) {
     const rows = data.actions.map((action, n) => {
-      const id = "do-" + action.id, edit = (field, change1) => change(id + field, next => change1(next.actions[n]));
+      const id = "do-" + action.id, edit = (field, one, typed) => change(id + field, next => one(next.actions[n]), typed);
       const times = [...new Set([0.5, 1, 2, 5, ...(action.how === "time" ? [action.seconds] : [])])].sort((a, b) => a - b);
       const hows = Object.entries(HOW).flatMap(([how, name]) => how === "time"
         ? times.map(s => ["time " + s, `Hold for ${s} second${s === 1 ? "" : "s"}`]) : [[how, name]]);
       const parts = action.parts.length < LIMITS.parts ? [...action.parts, ""] : action.parts;
       return make("fieldset", {}, make("legend", {textContent: action.name}),
-        write(id + "-name", "Name", action.name, LIMITS.name, v => edit("-name", a => { a.name = v; })),
+        write(id + "-name", "Name", action.name, LIMITS.name, v => edit("-name", a => { a.name = v; }, true)),
         pick(id + "-how", "How it works", hows, action.how === "time" ? "time " + action.seconds : action.how, v => edit("-how", a => {
           const [how, seconds] = v.split(" ");
           a.how = how;
@@ -564,7 +578,7 @@ const TABS = {
         slide("far-walk", "For full walking speed", FEEL.walkFull, data.feel.walkFull, v => change("far-walk", next => { next.feel.walkFull = v; })),
         slide("far-steer", "For full steering", FEEL.steerFull, data.feel.steerFull, v => change("far-steer", next => { next.feel.steerFull = v; }))),
       ...data.wheels.map((wheel, n) => make("fieldset", {}, make("legend", {textContent: "Pick wheel: " + wheel.name}),
-        write(`wheel${n}-name`, "Name", wheel.name, LIMITS.name, v => change(`wheel${n}-name`, next => { next.wheels[n].name = v; })),
+        write(`wheel${n}-name`, "Name", wheel.name, LIMITS.name, v => change(`wheel${n}-name`, next => { next.wheels[n].name = v; }, true)),
         pick(`wheel${n}-hold`, "Stays open with", [buttonChoices()], wheel.hold, v => change(`wheel${n}-hold`, next => { next.wheels[n].hold = v; })),
         pick(`wheel${n}-next`, "Roll down", nothing, wheel.next, v => change(`wheel${n}-next`, next => { next.wheels[n].next = v; })),
         pick(`wheel${n}-previous`, "Roll up", nothing, wheel.previous, v => change(`wheel${n}-previous`, next => { next.wheels[n].previous = v; })),
@@ -589,7 +603,7 @@ const TABS = {
   }},
   share: {name: "Save and share", draw(data) {
     const about = (field, label, most, placeholder) =>
-      write("about-" + field, label, data[field], most, v => change("about-" + field, next => { next[field] = v; }), placeholder);
+      write("about-" + field, label, data[field], most, v => change("about-" + field, next => { next[field] = v; }, true), placeholder);
     return [
       make("fieldset", {}, make("legend", {textContent: "About this setup"}),
         about("name", "Name", LIMITS.name, ""), about("game", "Game", LIMITS.name, "Any"),
@@ -598,11 +612,11 @@ const TABS = {
       make("p", {textContent: "Save it to a file to keep a copy or give it to someone. They choose Open a file here and can change anything. "
         + "The file holds only the settings and words you see here. It has no PS5 name, account or sign-in."}),
       ...(playsAlone(data) ? [make("p", {textContent: PLAYS_ALONE})] : []),
-      press("saveFile", "Save to a file", () => saveFile(data)),
+      press("saveFile", "Save to a file", saveFile),
       make("details", {}, make("summary", {textContent: "See everything in the file"}), make("pre", {textContent: JSON.stringify(data, null, 2)})),
       make("fieldset", {}, make("legend", {textContent: "This setup"}),
         press("copySetup", "Make another copy", () => copySetup()),
-        press("deleteSetup", "Delete " + data.name, () => put(chosen(), undefined, "", `Deleted ${data.name}. Undo brings it back.`))),
+        press("deleteSetup", "Delete " + data.name, () => put(chosen(), undefined, "", `Deleted ${raw[chosen()].name}. Undo brings it back.`))),
     ];
   }},
 };
@@ -614,7 +628,8 @@ function copySetup() {
   put(newId(), {...data, tried: false, name: nameFor("My " + name.replace(/^My /, "").slice(0, LIMITS.name - 7))}, "",
     `This is your own copy of ${name}. Change anything.`);
 }
-function saveFile(data) {
+function saveFile() {
+  const data = current(chosen());
   const link = make("a", {
     href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + "\n"], {type: "application/json"})),
     download: (data.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "setup") + ".json",
@@ -650,22 +665,30 @@ function refresh(box, fresh, using) {
   now[i].before(...fresh.slice(0, i));
   now[i].after(...fresh.slice(i + 1));
 }
-function drawEditor(note = "") {
+// A text box reports its change while the click that left it is still going on. Replacing the page then
+// would swallow that click, so only the words change. Typing never adds or removes anything else.
+function reword(old, fresh) {
+  if (old.nodeType === Node.TEXT_NODE) { if (old.data !== fresh.data) old.data = fresh.data; }
+  else if (old.matches("input:not([type])")) old.value = fresh.value;
+  else old.childNodes.forEach((node, i) => reword(node, fresh.childNodes[i]));
+}
+function drawEditor(note = "", typed = false) {
   const id = chosen(), own = !BUILT_IN[id], body = $("editBody");
   const focused = $("editor").contains(document.activeElement) ? document.activeElement.id : "", top = body.scrollTop;
   $("editTitle").textContent = raw[id].name;
   $("editUndo").disabled = !undos.length;
   $("editTabs").hidden = !own;
   for (const el of $("editTabs").children) el.setAttribute("aria-pressed", String(el.dataset.tab === editTab));
-  const fresh = own ? TABS[editTab].draw(raw[id]) : [
+  const fresh = own ? TABS[editTab].draw(current(id)) : [
     make("p", {textContent: "This setup comes with the app. Make your own copy, then change what every click, key and button does. "
       + "Please do: nobody knows better than you what works for you."}),
     press("copySetup", "Make my own copy", () => copySetup()),
   ];
+  $("editNote").textContent = note;
+  if (typed) return body.childNodes.forEach((node, i) => reword(node, fresh[i]));
   const using = body.contains(document.activeElement) && document.activeElement.matches("select, input") && document.activeElement;
   if (using) refresh(body, fresh, using);
   else body.replaceChildren(...fresh);
-  $("editNote").textContent = note;
   if (!$("editor").open) return;
   body.scrollTop = top;
   if (using && using === document.activeElement) return;
@@ -681,6 +704,7 @@ function startSetups() {
     $("editTabs").append(el);
   }
   $("customize").addEventListener("click", () => {
+    if (assistView?.phase === "active") return;  // The editor would cover Stop.
     releaseLocalInputs(true);
     undos = [];
     $("editor").showModal();

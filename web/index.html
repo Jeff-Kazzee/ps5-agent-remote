@@ -228,7 +228,7 @@
   #holdPanel button[aria-pressed="true"]::after { content: " ✓"; }
   #held { overflow-wrap: anywhere; }
   #holdBar { display: none; }
-  main:where(:has(:is(#holdMode, #mousePlay):checked, #mine:not(:empty)):not(:has(#assistControl.stop))) #holdBar {
+  main:where(:has(:is(#holdMode, #mousePlay):checked, #mine:not(:empty), #holdBar.active):not(:has(#assistControl.stop))) #holdBar {
     display: flex; align-items: center; gap: 12px; justify-content: space-between;
     position: sticky; top: 0; z-index: 4; padding: 8px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
@@ -236,7 +236,7 @@
   }
   main:has([data-side="left"]) #holdBar { justify-self: start; flex-direction: row-reverse; }
   main:has([data-side="right"]) #holdBar { justify-self: end; }
-  html:has(:is(#holdMode, #mousePlay):checked, #mine:not(:empty)) { scroll-padding-top: 106px; }
+  html:has(:is(#holdMode, #mousePlay):checked, #mine:not(:empty), #holdBar.active) { scroll-padding-top: 106px; }
   #releaseHolds { flex: none; min-height: 48px; padding: 8px 14px; border-color: var(--warn); font-weight: bold; }
   #holdBar.active #releaseHolds { background: var(--warn); color: #10172b; }
   /* Beside the picture, fit everything needed in play on a laptop screen. */
@@ -561,7 +561,7 @@ function send(o) {
 }
 // Keep ordinary presses independent of the separate persistent controls.
 const heldButtons = new Set();
-let movement = null, pendingHold = null, draggingLeft = false;
+let movement = null, pendingHold = null, dragging = {left: false, right: false};
 let mouseWanted = false;  // Mouse play has the mouse, or has asked the browser for it.
 // These two leave the pointer free, so the buttons on the picture stay in reach.
 let menus = false, cursor = false, menuSteps = 0, menuRoll = 0, menuRolledAt = 0, menuTimer = 0;
@@ -600,7 +600,7 @@ function holdControl(group, name, axes) {
     pendingHold = null;
     if (!canSend() || !$("holdMode").checked) return;
     if (axes) {
-      if (draggingLeft) return;
+      if (dragging.left) return;
       if (movement === name) setMovement(null);
       else setMovement(name, axes);
     } else {
@@ -630,7 +630,7 @@ const pressedKeys = new Map();
 let pendingSpace = null;
 function clearLocalInputs() {
   forgetConsent();
-  draggingLeft = false;
+  dragging.left = dragging.right = false;
   pendingSpace = null;
   sentSinceReset = false;
   pendingHold = null;
@@ -731,7 +731,7 @@ document.addEventListener("keyup", (e) => {
 // The setups are in setups.js. They say which of these a game has, and what each click and roll does.
 let setup = setups.any, tuned = {};  // tuned: the player's own slider positions for each setup.
 let fighting = false, fists = false;
-let clicked = null;  // What a mouse button is holding down, and which one.
+const clicked = new Map();  // What each mouse button is holding down.
 let sprinting = false, pressesLeft = 0, pressAt = 0, restUntil = 0, rolledAt = 0;
 let walking = false, driving = false, brakeUntil = 0, playFrame = 0, playedAt = 0;
 let handX = 0, handY = 0;  // Where the hand is from the stick's center.
@@ -753,6 +753,7 @@ function cameraTilt(speed) {
 const past = (v, full) => Math.min(1, Math.max(0, (Math.abs(v) - setup.dead) / (full - setup.dead)));
 const ease = (from, share) => from + (1 - from) * share;
 function pushStick(stick, x, y) {
+  if (tilted[stick]) return;  // A button of the player's holds it.
   const now = x || y ? x.toFixed(2) + "," + y.toFixed(2) : undefined;
   if (now === pushed[stick]) return;
   send({type: "stick", stick, phase: !now ? "end" : pushed[stick] ? "move" : "start", x, y});
@@ -774,8 +775,8 @@ function setSprint(on) {
 }
 function centerHand() {
   sprinting = false;  // Standing still ends a sprint.
-  if (clicked) drop(clicked.what);
-  clicked = null;
+  clicked.forEach(drop);
+  clicked.clear();
   pressesLeft = restUntil = 0;
   handX = handY = owedX = owedY = 0;
 }
@@ -955,8 +956,8 @@ function play(now) {
       right = [Math.sign(handX) * cameraTilt(12 * $("turnHelp").value * share * Math.hypot(...stick)), 0];
     }
   } else right = turnOwed(seconds);
-  if (!movement && !tilted.left) pushStick("left", ...left);
-  if (!tilted.right) pushStick("right", ...right);
+  if (!movement) pushStick("left", ...left);
+  pushStick("right", ...right);
   for (const button in pull) if (button) pushTrigger(button, pull[button]);
   const [across, along] = driving ? [setup.steerFull, setup.pedalFull] : [setup.walkFull, setup.walkFull];
   $("playStick").firstChild.style.transform = `translate(${32 * handX / across}px, ${32 * handY / along}px)`;
@@ -1028,16 +1029,14 @@ function useSlot(what, button) {
     if (setup.wheels.length) openWheel(setup.wheels[0]);
   } else if (button === undefined) act(what, "tap");
   else {
-    if (clicked) act(clicked.what, "release");
-    clicked = {what, button};
+    clicked.set(button, what);
     act(what, "press");
   }
   showHolds();
   showPlay();
 }
 document.addEventListener("mouseup", e => {
-  if (clicked?.button !== e.button) return;
-  act(clicked.what, "release");
+  if (clicked.has(e.button)) act(clicked.get(e.button), "release");
 });
 $("screenbox").addEventListener("wheel", e => {
   if (!$("mousePlay").checked || !canPlay() || !(menus || picking || (mouseWanted && mouseHeld()))) return;
@@ -1231,9 +1230,10 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
     if (activePointers.get(end) !== e.pointerId) return;
     clearTimeout(later);
     activePointers.delete(end);
-    if (which === "left") draggingLeft = false;
+    dragging[which] = false;
     knob.style.transform = "";
     send({ type: "stick", stick: which, phase: "end", x: 0, y: 0 });
+    tilt(which);  // An action may have started pushing it meanwhile.
   };
   pad.addEventListener("pointerdown", (e) => {
     if (!canSend() || e.button !== 0 || activePointers.has(end)) return;
@@ -1243,7 +1243,7 @@ document.querySelectorAll("[data-stick]").forEach((pad) => {
       movement = null;
       showHolds();
     }
-    if (which === "left") draggingLeft = true;
+    dragging[which] = true;
     activePointers.set(end, e.pointerId);
     pad.setPointerCapture(e.pointerId);
     move(e);
