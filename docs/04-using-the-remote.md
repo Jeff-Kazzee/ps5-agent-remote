@@ -169,6 +169,34 @@ Suggested settings in the game, from
 
 For a long drive, set a point on the map and use the game's Auto Drive.
 
+## Full screen
+
+Choose **Full screen** under the picture. The game fills your screen, Live view
+turns on if it was off, and a small see-through controller sits in one corner.
+It works in any game, with or without Mouse play.
+
+- **Click the controller** to press buttons and drag its sticks. With Mouse play
+  on, right-click first to get the pointer back.
+- **Watch the controller** to see what Mouse play and the keys are pressing.
+- **Settings** has Live view, Mouse play, the game setup, **Click to hold** and
+  the PS5 keyboard. It also changes the controller, and you see each change at
+  once:
+  - its corner, size and color, and how see-through it is
+  - which buttons show. Clear every box to hide the controller.
+  - the line of Mouse play help at the top
+
+Every choice takes only clicks. Click a slider's line to move it there. The
+choices are saved in this browser, separately for each game setup. **Reset
+look** goes back to the original for the current one.
+
+**To leave,** choose **Exit full screen** or press **Esc**. In Chrome and Edge,
+the first Esc stops everything that is held and stays in full screen. The next
+one closes Settings or leaves. In other browsers one Esc does both. However full
+screen ends, everything held is released.
+
+Buttons keep a light and a dark edge, so they stay readable over bright and dark
+scenes. Full screen has not been tried on a real PS5 yet.
+
 ## Assist Mode
 
 On **Games**, start one tile to the left of an installed Terraria tile.

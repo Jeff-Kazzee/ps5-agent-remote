@@ -988,6 +988,147 @@ test('Mouse play is off by default, and saves its settings', async t => {
   assert.deepEqual([await page.locator('#gameSetup').inputValue(), await page.locator('#turnHelp').inputValue()], ['any', '2']);
 });
 
+async function fullPage(t, setup = 'any') {
+  const play = await playPage(t, setup), {page} = play;
+  await page.setViewportSize({width: 1366, height: 768});
+  // Stands in for the browser's own screen, so the tests do not depend on a real display.
+  await page.evaluate(() => {
+    let element = null;
+    const change = to => { element = to; document.dispatchEvent(new Event('fullscreenchange')); };
+    window.keysLocked = [];
+    Object.defineProperty(document, 'fullscreenElement', {get: () => element});
+    Element.prototype.requestFullscreen = async function () { change(this); };
+    document.exitFullscreen = async () => change(null);
+    Object.defineProperty(navigator, 'keyboard', {value: {}});  // Chrome gives it to secure pages only.
+    navigator.keyboard.lock = async keys => { keysLocked.push(...keys); };
+    navigator.keyboard.unlock = () => { keysLocked.length = 0; };
+  });
+  const start = async () => {
+    await page.locator('#screenbox').click({position: {x: 300, y: 300}});  // Clear of everything in the corners.
+    await play.held(true);
+    await play.move(500, 500);
+  };
+  const full = () => page.evaluate(() => [Boolean(document.fullscreenElement), isFull()]);
+  return {...play, start, full};
+}
+const inside = async (page, inner) => {
+  const box = await page.locator(inner).boundingBox(), size = page.viewportSize();
+  return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
+};
+
+test('full screen shows only the picture and a controller that works', async t => {
+  const {page, full, held, move, start, click} = await fullPage(t);
+  await page.locator('#mousePlay').uncheck();
+  await page.locator('#full').click();
+  assert.deepEqual(await full(), [true, true]);
+  assert.deepEqual(await page.evaluate(() => keysLocked), ['Escape']);
+  assert.deepEqual(await page.locator('#screenbox').boundingBox(), {x: 0, y: 0, width: 1366, height: 768});
+  assert.equal(await page.locator('#compact').isVisible(), false);
+  assert.ok(await inside(page, '#overlay'));
+  await sent(page);
+  await page.locator('#overlay [data-b="CROSS"]').click();
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release']]);
+  const box = await page.locator('#overlay [data-stick="left"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width, box.y + box.height / 2);
+  await page.waitForTimeout(60);
+  assert.ok(last(await sent(page), 'left').x > 0.9);
+  await page.mouse.up();
+  assert.deepEqual(plain(await sent(page)), [{type: 'stick', stick: 'left', phase: 'end', x: 0, y: 0}]);
+  await page.locator('#fullTools').click();
+  await page.locator('#holdMode').check();
+  await page.locator('#toolsClose').click();
+  await page.locator('#overlay [data-hold="L2"]').click();
+  assert.equal(await page.locator('#held').textContent(), 'Held: L2');
+  assert.ok(await page.locator('#releaseHolds').isVisible() && await inside(page, '#overlay'));
+  // The controller also shows what Mouse play does.
+  await page.locator('#fullTools').click();
+  await page.locator('#mousePlay').check();
+  await page.locator('#toolsClose').click();
+  await start();
+  await click();
+  await move(0, -70);
+  assert.match(await page.locator('#overlay [data-stick="left"] .knob').getAttribute('style'), /translate\(0%, -86%\)/);
+  assert.equal(await page.locator('#fullBar').isVisible(), false, 'nothing covers the game that cannot be used');
+  await page.mouse.click(600, 400, {button: 'right'});
+  await held(false);
+  assert.equal(await page.locator('#overlay [data-stick="left"] .knob').getAttribute('style'), '');
+  assert.ok((await page.locator('#playPad').boundingBox()).height < 60, 'the picture stays free to click');
+  assert.equal(await page.locator('#playPad [data-b="TRIANGLE"]').isVisible(), false, 'the controller has it');
+  await page.locator('#fullExit').click();
+  assert.deepEqual(await full(), [false, false]);
+  assert.ok(await page.locator('#playPad [data-b="TRIANGLE"]').isVisible());
+  assert.ok(await page.locator('#compact [data-stick="left"]').isVisible() && await page.locator('#view #holds #holdMode').isVisible());
+});
+
+test('every way out of full screen releases everything', async t => {
+  const {page, full, held, move, start, click} = await fullPage(t);
+  const enter = async () => {
+    await page.locator('#full').click();
+    await start();
+    await click();
+    await move(0, -70);
+    assert.ok(last(await sent(page), 'left'));
+  };
+  await enter();
+  await page.keyboard.press('Escape');
+  await held(false);
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.deepEqual(await full(), [true, true], 'the first Esc only stops');
+  await page.locator('#fullTools').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#tools').isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await full(), [false, false]);
+  await enter();
+  await page.evaluate(() => document.exitFullscreen());  // A long Esc, or a browser that keeps Esc for itself.
+  await held(false);
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  assert.deepEqual(await full(), [false, false]);
+  await page.evaluate(() => { Element.prototype.requestFullscreen = () => Promise.reject(Error('no')); });
+  await enter();
+  assert.deepEqual(await full(), [false, true], 'without the browser it still fills the window');
+  await page.evaluate(() => stopLive('Live view is off.'));
+  await held(false);
+  assert.ok(await page.locator('#live').isVisible(), 'a lost picture brings up Live view');
+  await page.locator('#toolsClose').click();
+  await page.evaluate(() => stopLive('Connection unknown. Live view is off.'));
+  assert.equal(await page.locator('#tools').isVisible(), false, 'and does so once');
+});
+
+test('the controller look is set by clicks, kept for each setup and never leaves the screen', async t => {
+  const {page} = await fullPage(t);
+  await page.locator('#full').click();
+  await page.locator('#fullTools').click();
+  await page.locator('#lookPlace').selectOption('top left');
+  await page.locator('[data-color="#ffffff"]').click();
+  await page.locator('[data-show="middle"]').uncheck();
+  await page.locator('#holdMode').check();  // The tallest it gets.
+  const size = await page.locator('#lookSize').boundingBox();
+  await page.mouse.click(size.x + size.width - 2, size.y + size.height / 2);
+  for (const id of ['#overlay', '#tools', '#fullBar']) assert.ok(await inside(page, id), id);
+  const box = await page.locator('#overlay').boundingBox();
+  assert.ok(box.x < 20 && box.y < 20);
+  assert.ok(box.y + box.height < (await page.locator('#fullBar').boundingBox()).y, 'Exit stays free');
+  assert.equal(await page.locator('#overlay [data-b="PS"]').isVisible(), false);
+  assert.equal(await page.evaluate(() => getComputedStyle($('overlay')).color), 'rgb(16, 23, 43)', 'dark text on white');
+  await page.locator('#gameSetup').selectOption('gta6');
+  assert.equal(await page.locator('#lookPlace').inputValue(), 'bottom right');
+  await page.locator('#gameSetup').selectOption('any');
+  assert.equal(await page.locator('#lookSize').inputValue(), '200');
+  await page.reload();
+  assert.equal(await page.locator('#lookPlace').inputValue(), 'top left');
+  assert.equal(await page.locator('#overlay [data-part="middle"]').getAttribute('hidden'), '');
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage['ps5-remote-layout']);
+    saved.looks = {any: {place: 'nowhere', size: 9000, clear: 'x', color: 'red', off: 5}};
+    localStorage['ps5-remote-layout'] = JSON.stringify(saved);
+  });
+  await page.reload();
+  assert.deepEqual(await page.evaluate(() => [$('lookPlace').value, $('lookSize').value]), ['bottom right', '200']);
+});
+
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);
   const pad = page.locator('[data-stick="right"]');
