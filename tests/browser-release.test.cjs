@@ -8,6 +8,9 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
 after(async () => { await browser?.close(); });
 
+// The page tucks settings and extras away. Most tests use something in there.
+const openAll = page => page.evaluate(() => { showTools(true); $('extras').open = true; });
+
 async function remote(t) {
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -36,6 +39,7 @@ async function remote(t) {
     };
   });
   await page.goto('http://remote.test/');
+  await openAll(page);
   return page;
 }
 
@@ -67,7 +71,7 @@ test('blur releases a trigger and stick together, without late movement or keyup
 
 test('stick drags distinguish fresh input from in-flight motion', async t => {
   const page = await remote(t);
-  await page.locator('[data-stick="left"]').hover();
+  await page.locator('[data-stick="right"]').hover();
   await page.mouse.down();
   // The remote limits drag frames to one per 40 ms.
   await page.waitForTimeout(60);
@@ -80,7 +84,7 @@ test('stick drags distinguish fresh input from in-flight motion', async t => {
 
 test('hiding the page and leaving it clear pointer holds once', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="R2"]').hover();
+  await page.locator('#overlay [data-b="R2"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -180,7 +184,7 @@ test('player starts beside a live picture and progress preserves focus', async t
 
 test('page lifecycle events cancel pending taps even after keyup', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="CIRCLE"]').press('Enter');
+  await page.locator('#overlay [data-b="CIRCLE"]').press('Enter');
   await page.evaluate(() => {
     window.dispatchEvent(new Event('blur'));
     Object.defineProperty(document, 'hidden', { value: true });
@@ -194,15 +198,15 @@ test('page lifecycle events cancel pending taps even after keyup', async t => {
 
 test('layout hook releases before removal and ignores old presses after focus changes', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="L1"]').hover();
+  await page.locator('#overlay [data-b="L1"]').hover();
   await page.mouse.down();
   await page.evaluate(() => {
     releaseLocalInputs();
-    document.querySelector('.remote [data-b="L1"]').remove();
+    document.querySelector('#overlay [data-b="L1"]').remove();
     releaseLocalInputs();
   });
   await page.mouse.up();
-  await page.locator('.remote [data-b="CIRCLE"]').press('Enter');
+  await page.locator('#overlay [data-b="CIRCLE"]').press('Enter');
   await page.evaluate(() => releaseLocalInputs());
   assert.deepEqual(await sent(page), [
     button('L1', 'press', 1), release(2), button('CIRCLE', 'tap', 3), release(4),
@@ -244,7 +248,7 @@ test('socket loss drops old holds and offline gestures, then accepts new input',
 test('old pointer events do not cancel a fresh hold or drag', async t => {
   const page = await remote(t);
   await page.evaluate(() => {
-    const stick = document.querySelector('[data-stick="left"]');
+    const stick = document.querySelector('[data-stick="right"]');
     const key = document.querySelector('[data-b="R1"]');
     stick.setPointerCapture = () => {};
     const fire = (el, name, pointerId) => el.dispatchEvent(new PointerEvent(name, { pointerId }));
@@ -313,7 +317,7 @@ for (const reason of ['disconnect', 'socket', 'protected', 'unavailable', 'stall
 
 test('Space started before a reset or reconnect cannot tap after takeover', async t => {
   const page = await remote(t);
-  const cross = page.locator('.remote [data-b="CROSS"]');
+  const cross = page.locator('#overlay [data-b="CROSS"]');
   await cross.focus();
   for (const reason of ['reset', 'blur', 'layout', 'reconnect', 'offline']) {
     if (reason === 'offline') await page.evaluate(() => sockets.at(-1).close());
@@ -337,7 +341,7 @@ test('Space started before a reset or reconnect cannot tap after takeover', asyn
 
 test('layout change cancels a complete click still queued during connection startup', async t => {
   const page = await remote(t);
-  await page.locator('.remote [data-b="CROSS"]').click();
+  await page.locator('#overlay [data-b="CROSS"]').click();
   await page.evaluate(() => { releaseLocalInputs(); releaseLocalInputs(); });
   assert.deepEqual(await sent(page), [button('CROSS', 'press', 1), button('CROSS', 'release', 2), release(3)]);
 });
@@ -394,6 +398,7 @@ test('all hold exit paths clear state and never restore live gestures', async t 
     await sent(page);
     if (reason === 'reload') {
       await page.reload();
+  await openAll(page);
       assert.ok(await page.locator('#holdMode').isChecked());
     }
     if (reason === 'release') await page.locator('#releaseHolds').press('Enter');
@@ -442,8 +447,9 @@ test('late Space or click on Stop cannot consent to a replacement request', asyn
   assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
 });
 
-test('an active Standard drag cannot leave a phantom fixed direction', async t => {
+test('an active drag cannot leave a phantom fixed direction', async t => {
   const page = await remote(t);
+  await page.locator('[data-layout="left"]').click();
   await page.locator('#holdMode').check();
   await page.locator('[data-hold="Right"]').focus();
   await page.locator('[data-stick="left"]').hover({position:{x:10,y:60}});
@@ -613,7 +619,7 @@ for (const side of ['left', 'right']) {
   test(side + ' layout keeps both sticks and every button beside the picture', async t => {
     const page = await remote(t);
     await page.setViewportSize({width: 1540, height: 788});  // Chrome on a 1920x1080 laptop at 125%.
-    const names = await page.locator('#standard [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
+    const names = await page.locator('#overlay [data-b]').evaluateAll(els => els.map(el => el.dataset.b).sort());
     await page.locator('[data-layout="' + side + '"]').click();
     const shown = await page.locator('[data-b]:visible').evaluateAll(els => els.map(el => el.dataset.b).sort());
     assert.deepEqual(shown, names);
@@ -633,7 +639,7 @@ for (const side of ['left', 'right']) {
       assert.equal(frames.at(-1).phase, 'end');
     }
     await page.locator('[data-layout="standard"]').click();
-    assert.equal(await page.locator('#standard [data-stick]:visible').count(), 2);
+    assert.equal(await page.locator('#overlay [data-stick]:visible').count(), 2);
   });
 }
 
@@ -664,6 +670,7 @@ async function fullPage(t) {
     await page.mouse.up();
   };
   const holding = () => page.locator('#held').textContent();
+  await page.evaluate(() => showTools(false));
   await page.locator('#full').click();
   await sent(page);
   return {page, full, push, holding};
@@ -673,6 +680,52 @@ const inside = async (page, inner) => {
   const box = await page.locator(inner).boundingBox(), size = page.viewportSize();
   return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
 };
+
+test('the page shows the picture with the same controller on it, and tucks the rest away', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => { showTools(false); $('extras').open = false; });
+  const contains = async (outer, inner) => {
+    const [a, b] = [await page.locator(outer).boundingBox(), await page.locator(inner).boundingBox()];
+    return b.x >= a.x && b.y >= a.y && b.x + b.width <= a.x + a.width + 1 && b.y + b.height <= a.y + a.height + 1;
+  };
+  for (const [width, height] of [[1540, 788], [1024, 600], [800, 600]]) {
+    await page.setViewportSize({width, height});
+    for (const size of [100, 200]) {
+      await page.evaluate(size => changeLook({size}), size);
+      assert.ok(await contains('#screenbox', '#overlay'), `size ${size} at ${width}`);
+    }
+    assert.ok(await inside(page, '#screenbox') && await inside(page, '#pageTools'));
+  }
+  for (const id of ['#compact', '#look', '#typetext', '#feed', '#wake', '#holdBar']) assert.equal(await page.locator(id).isVisible(), false, id);
+  await sent(page);
+  // Walk, then jump and hold without stopping.
+  const box = await page.locator('#overlay [data-stick="left"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y);
+  await page.mouse.up();
+  assert.ok((await sent(page)).every(m => m.phase !== 'end'));
+  await page.locator('#overlay [data-b="CROSS"]').click();
+  await page.locator('#overlay [data-b="R2"]').click({button: 'right'});
+  assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['CROSS', 'press'], ['CROSS', 'release'], ['R2', 'press']]);
+  assert.equal(await page.locator('#held').textContent(), 'Held: Move left stick, R2');
+  assert.ok(await contains('#screenbox', '#holdBar'));
+  await page.keyboard.press('Escape');
+  assert.equal((await sent(page)).at(-1).type, 'release_all');
+  // Settings opens over the picture, clear of the controller at its normal size.
+  await page.setViewportSize({width: 1540, height: 788});
+  await page.evaluate(() => changeLook({size: 100}));
+  await page.locator('#pageTools').press('Enter');
+  assert.ok(await contains('#screenbox', '#look'));
+  const [look, pad] = [await page.locator('#look').boundingBox(), await page.locator('#overlay').boundingBox()];
+  assert.ok(look.x + look.width <= pad.x);
+  await page.locator('#toolsClose').press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'pageTools');
+  // On a phone the controller goes below the picture.
+  await page.setViewportSize({width: 390, height: 844});
+  const [picture, below] = [await page.locator('#screenbox').boundingBox(), await page.locator('#overlay').boundingBox()];
+  assert.ok(below.y >= picture.y + picture.height && below.x >= 0 && below.x + below.width <= 390);
+});
 
 test('full screen shows only the picture and a controller that works', async t => {
   const {page, full} = await fullPage(t);
@@ -789,6 +842,7 @@ test('the controller look is set by clicks, saved and never leaves the screen', 
   assert.equal(await page.locator('#overlay [data-b="PS"]').isVisible(), false);
   assert.equal(await page.evaluate(() => getComputedStyle($('overlay')).color), 'rgb(16, 23, 43)', 'dark text on white');
   await page.reload();
+  await openAll(page);
   assert.equal(await page.locator('#lookPlace').inputValue(), 'top left');
   assert.equal(await page.locator('#overlay [data-part="middle"]').getAttribute('hidden'), '');
   await page.evaluate(() => {
@@ -797,6 +851,7 @@ test('the controller look is set by clicks, saved and never leaves the screen', 
     localStorage['ps5-remote-layout'] = JSON.stringify(saved);
   });
   await page.reload();
+  await openAll(page);
   assert.deepEqual(await page.evaluate(() => [$('lookPlace').value, $('lookSize').value]), ['bottom right', '200']);
 });
 
@@ -826,7 +881,7 @@ test('feedback sends only what was written, and only when asked', async t => {
     asked.push(route.request().url());
     return route.fulfill({contentType: 'text/html', body: ''});
   });
-  await page.locator('header .feedbackOpen').click();
+  await page.locator('#feedbackOpen').click();
   await page.locator('#feedbackSend').click();
   assert.equal(await page.locator('#feedback').evaluate(el => el.open), true, 'an empty box stays open');
   const words = '跳&?'.repeat(200);
@@ -847,7 +902,7 @@ test('feedback opens over full screen, lets go of everything and keeps keys from
   await push('left', 0, -1);
   assert.notEqual(await holding(), 'Held: none');
   await page.locator('#fullTools').click();
-  await page.locator('#look .feedbackOpen').click();
+  await page.locator('#feedbackOpen').click();
   assert.equal(await holding(), 'Held: none');
   await sent(page);
   await page.locator('#feedbackNote').click();
