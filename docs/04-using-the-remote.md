@@ -104,8 +104,15 @@ every other button on the controller, and these other ways to play:
 
 **To press the same button again and again,** such as an attack, click the wheel.
 Now a left-click presses the last button you picked, and the picture shows which.
+Keep the mouse button down to hold it, or turn on **Click to hold** so that one
+click holds it and the next lets go.
 Pick another one from the right-click wheel at any time. You still walk and turn.
 Roll the wheel up to jump or down to dodge (○). Click the wheel again to stop.
+
+**In first-person games** such as Minecraft, click the wheel, then right-click and
+choose **More**, then **Look around**. The mouse now looks up and down as well, and
+keeps doing so. Click the wheel to walk again, and once more to go back to looking.
+Choose **Stop looking** to turn this off.
 
 **To get the pointer back,** right-click and choose **Free mouse**, or press
 **Esc**. Everything lets go. Left-click the picture to play again.

@@ -722,7 +722,7 @@ const anyGame = {
   hints: {
     "ON FOOT": "Click: stop. Wheel up: jump, down: sprint, click: act. Right-click: menu.",
     SPRINT: "Click: stop. Wheel up: jump, down: walk, click: act.",
-    ACT: "Click: press it. Wheel up: jump, down: dodge, click: done. Right-click: pick another button.",
+    ACT: "Click: press it, or hold it. Wheel up: jump, down: dodge, click: done. Right-click: pick another button.",
     AIM: "Click: fire. Wheel up: △, down: □, click: done.",
     DRIVING: "Click: let go. Wheel click: look around. Right-click: menu.",
     LOOK: "Move to look around. Rest to go back.",
@@ -770,6 +770,8 @@ let fighting = false, gun = false, shooting = false, shootUntil = 0;
 let sprinting = false, pressesLeft = 0, pressAt = 0, restUntil = 0, rolledAt = 0;
 let roaming = false;       // The mouse is the whole left stick, for games that move their own camera.
 let clickButton = null;    // What a click presses in ACT, once the player has picked it.
+let clickHeld = null, clickedAt = 0;  // The button a click in ACT is holding.
+let lookStays = false;     // In ACT the mouse looks up and down too, for first-person games.
 let driving = false, looking = false, movedAt = 0, stopUntil = 0, playFrame = 0, playedAt = 0;
 let handX = 0, handY = 0;  // Where the hand is from the stick's center.
 let justTaken = false;     // The first movement after taking the mouse can include the jump there.
@@ -823,6 +825,7 @@ function setSprint(on) {
   showPlay();
 }
 function centerHand() {
+  dropClick();
   sprinting = false;  // Standing still ends a sprint.
   shooting = false;
   looking = false;
@@ -862,7 +865,7 @@ function chooseSetup(name) {
   $("gameSetup").value = name;
   const sliders = {...setup.sliders, ...tuned[name]};
   for (const id in setup.sliders) $(id).value = sliders[id];  // A slider keeps it in range.
-  driving = gun = menus = roaming = false;
+  driving = gun = menus = roaming = lookStays = false;
   clickButton = null;
   showPlay();
 }
@@ -874,6 +877,7 @@ function forgetPlay() {
   clearTimeout(taking);
   taking = menuSteps = 0;
   holdUntil = {};
+  clickHeld = null;
   centerHand();
   if (mouseHeld()) document.exitPointerLock();
   showPlay();
@@ -950,13 +954,20 @@ const glyphs = {TRIANGLE: "△", CROSS: "✕", SQUARE: "□", CIRCLE: "○", UP:
   pause: "Pause", free: "Free mouse", more: "More", back: "Back", look: "Look around", fight: "Fight", gun: "Aim gun",
   menus: "Menus", hotwire: "Hotwire", buttons: "Other buttons", rest: "Other buttons",
   TOUCHPAD: "Touchpad", SHARE: "Create"};
-const ringLabel = name => name === "ride" ? driving ? "Get out" : "Get in"
+const acting = () => fighting && !gun && setup.clickRepeats;
+const ringLabel = name => name === "look" && acting() && lookStays ? "Stop looking"
+  : name === "ride" ? driving ? "Get out" : "Get in"
   : name === "roam" ? roaming ? "Walk and turn" : "Move any way"
   : name === "driving" ? driving ? "On foot" : "Driving" : setup.labels?.[name] || glyphs[name] || name;
 const ringDo = {
   ride: () => { btn(setup.vehicle, "tap"); setDriving(!driving); },
   driving: () => setDriving(!driving),  // For when the page and the game disagree.
-  look: () => setLooking(true),
+  look: () => {
+    if (!acting()) return setLooking(true);
+    lookStays = !lookStays;
+    owedX = owedY = 0;
+    showPlay();
+  },
   roam: () => {
     roaming = !roaming;
     driving = false;
@@ -980,6 +991,7 @@ const ringDo = {
 };
 function openRing(list = driving && setup.carRing || setup.ring) {
   if (looking) setLooking(false);
+  dropClick();
   shooting = false;
   hotwire = null;
   ring = {list, picked: 0, x: 0, y: 0};
@@ -1019,6 +1031,19 @@ function takeFromRing() {
     pressButtons(name);
     showPlay();
   }
+}
+// A click in ACT holds the button for as long as the mouse button is down, or until the next click
+// with Click to hold on. The shortest click still lasts as long as a tap.
+function pressClick(name) {
+  if (name.includes("+")) return pressButtons(name);
+  if (clickHeld) return dropClick();
+  clickHeld = name;
+  clickedAt = performance.now();
+  holdFor(name, Infinity);
+}
+function dropClick() {
+  if (holdUntil[clickHeld]) holdUntil[clickHeld] = clickedAt + 100;
+  clickHeld = null;
 }
 function pressButtons(name) {
   if (name.includes("+")) for (const button of name.split("+")) holdFor(button, 200);
@@ -1159,7 +1184,7 @@ $("screenbox").addEventListener("mousemove", e => {
     if (far > 45) { handX *= 45 / far; handY *= 45 / far; }
     return;
   }
-  if (looking) movedAt = performance.now();
+  if (looking || (acting() && lookStays)) movedAt = performance.now();
   else if (driving) {
     if (x) movedAt = performance.now();
     // Past full tilt the center follows the hand, so turning back works at once.
@@ -1221,7 +1246,8 @@ $("screenbox").addEventListener("mousedown", e => {
   }
   if (e.button !== 0) return;
   if (fighting) {
-    if (!gun) return pressButtons(setup.clickRepeats && clickButton || setup.punch);
+    if (acting()) return pressClick(clickButton || setup.punch);
+    if (!gun) return pressButtons(setup.punch);
     shooting = true;  // One click fires a burst. Holding keeps firing, for those who want it.
     shootUntil = performance.now() + setup.burstMs;
     return;
@@ -1232,7 +1258,11 @@ $("screenbox").addEventListener("mousedown", e => {
   showHolds();
   showPlay();
 });
-document.addEventListener("mouseup", e => { if (e.button === 0) shooting = false; });
+document.addEventListener("mouseup", e => {
+  if (e.button !== 0) return;
+  shooting = false;
+  if (!$("holdMode").checked) dropClick();
+});
 $("screenbox").addEventListener("wheel", e => {
   if (!$("mousePlay").checked || !canPlay() || !(menus || picking || (mouseWanted && mouseHeld()))) return;
   e.preventDefault();
@@ -1293,7 +1323,7 @@ document.addEventListener("pointerlockchange", () => {
 document.addEventListener("pointerlockerror", () => { mouseWanted = false; showHolds(); });
 $("mousePlay").addEventListener("change", () => {
   releaseLocalInputs();
-  driving = gun = menus = roaming = false;
+  driving = gun = menus = roaming = lookStays = false;
   showPlay();
   saveLayout();
 });

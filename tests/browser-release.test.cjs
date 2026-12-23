@@ -1109,12 +1109,15 @@ test('In any game, a click repeats the last button picked', async t => {
   await sent(page);
   await move(0, -70);
   await click();
+  await page.waitForTimeout(100);  // Clicks closer together than a tap count as one.
   await click();
+  await page.waitForTimeout(100);
   await roll(-100);
   await roll(100);
   const now = await sent(page);
   assert.equal(last(now, 'left').y, -1, 'the walk goes on');
-  assert.deepEqual(buttons(now), [['R1', 'tap'], ['R1', 'tap'], ['CROSS', 'tap'], ['CIRCLE', 'tap']]);
+  assert.deepEqual(buttons(now), [['R1', 'press'], ['R1', 'release'], ['R1', 'press'], ['R1', 'release'],
+    ['CROSS', 'tap'], ['CIRCLE', 'tap']]);
   await choose('More', 'Aim');
   assert.equal(await mode(), 'AIM');
   await click();
@@ -1122,6 +1125,61 @@ test('In any game, a click repeats the last button picked', async t => {
   assert.deepEqual(buttons(await sent(page)), [['L2', 'press'], ['R2', 'press'], ['R2', 'release']]);
   await press('middle');
   assert.equal(await mode(), 'ON FOOT');
+});
+
+test('In any game, a click can hold a button while the mouse looks up and down', async t => {
+  const {page, held, move, start, click, press, mode, choose} = await playPage(t, 'any');
+  await start();
+  await press('middle');
+  await choose('More', 'Other buttons', 'R2');
+  await choose('More', 'Look around');
+  await sent(page);
+  await page.mouse.down();
+  await move(0, -40);
+  await page.waitForTimeout(1700);  // Longer than the look that ends by itself.
+  await move(0, 40);
+  let now = await sent(page);
+  assert.ok(now.some(m => m.stick === 'right' && m.y < 0) && now.some(m => m.stick === 'right' && m.y > 0));
+  assert.equal(last(now, 'left'), undefined, 'looking never walks');
+  assert.deepEqual(buttons(now), [['R2', 'press']], 'held for as long as the click');
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release']]);
+  // Every way out lets go.
+  for (const button of ['right', 'middle']) {
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    await press(button);
+    await page.waitForTimeout(100);
+    assert.deepEqual(buttons(await sent(page)), [['R2', 'press'], ['R2', 'release']], button);
+    await page.mouse.up();
+    if (button === 'right') await press('right');
+  }
+  assert.equal(await mode(), 'ON FOOT');
+  await move(0, -70);
+  assert.equal(last(await sent(page), 'left').y, -1, 'the mouse walks again');
+  await press('middle');
+  await move(0, -40);
+  assert.ok(last(await sent(page), 'right').y < 0, 'and the next wheel click looks again');
+  await choose('More', 'Stop looking');
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Escape');
+  await held(false);
+  now = await sent(page);
+  assert.equal(now.at(-1).type, 'release_all');
+  await page.mouse.up();
+  // With Click to hold on, one click holds and the next lets go.
+  await page.locator('#holdMode').check();
+  await start();
+  await press('middle');
+  await sent(page);
+  await click();
+  await page.waitForTimeout(150);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'press']]);
+  await click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release']]);
 });
 
 test('In any game, the mouse drives or moves any way', async t => {
