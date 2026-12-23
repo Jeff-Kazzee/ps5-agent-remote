@@ -237,6 +237,7 @@ function ready() {
     : `Found ${s.name || "your PS5"}, but it is in rest mode. Turn it on first.`;
 }
 
+let target = "";  // The PS5 this page shows for linking. Another open page may choose a different one.
 async function find(ip) {
   await act("Looking for your PS5…", async () => {
     const from = view, linking = from === "pin";
@@ -245,6 +246,7 @@ async function find(ip) {
     if (view !== from) return;  // The player went to another step.
     if (r.lost) return say(r.error);
     if (linking) {
+      target = r.ok ? ip || state.host : "";
       $("choices").replaceChildren(...(r.choices || []).map((c) => {
         const b = document.createElement("button");
         b.textContent = `${c.name}, ${c.ip}${c.linked ? " (already linked)" : ""}`;
@@ -312,7 +314,7 @@ $("pinform").addEventListener("submit", (e) => {
   if (pin.length !== 8) { say(`The number has 8 digits. You have ${pin.length}.`); return $("pin").focus(); }
   act("Linking…", async () => {
     if (unchosen()) return;  // A search was still running, and it found more than one PS5.
-    const r = await api("/api/link", { pin });
+    const r = await api("/api/link", { pin, host: target || state.host });
     if (!r.ok) return say(r.error);
     $("pin").value = "";
     show("done", `Linked to ${r.nickname || "your PS5"}.`);
@@ -351,7 +353,11 @@ async function poll() {
     if (s.lost) say(STOPPED);
     else if (s.ok !== false) {
       if ($("status").textContent === STOPPED) say("");
-      if (view === "pin") { state = s; if (!$("choices").children.length) ready(); }
+      if (view === "pin") {
+        if (target && s.host !== target) return;
+        state = s;
+        if (!$("choices").children.length) ready();
+      }
       else if (view !== "loading") start(s);
       // The server asks one address. Search the network now and then, in case the PS5 has a new one.
       if (["missing", "other"].includes(view) && ++polls % 5 === 0) {

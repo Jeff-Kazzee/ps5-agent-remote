@@ -52,9 +52,8 @@ reminds you if you forget. If you made a
 `.env.local` file in the old folder, copy it into the new folder before you open
 **Set up PS5 Remote**.
 
-With Git, run `git pull` and then open **Set up PS5 Remote**. It keeps the
-`native\ps5bridge.dll` you have. If the release notes say that file changed,
-delete it first, and setup gets the one from the newest release.
+With Git, run `git pull` and then open **Set up PS5 Remote**. It checks
+`native\ps5bridge.dll` and gets the right one if yours is damaged or older.
 
 ## Removing
 
@@ -131,8 +130,9 @@ prebuilt file, or [build it yourself](07-building.md).
    Get-FileHash native\ps5bridge.dll -Algorithm SHA256
    ```
 
-   The hash must equal the `SHA-256` listed in the release notes. If it
-   doesn't, delete the file and download it again.
+   The hash must equal the one in `native\ps5bridge.dll.sha256`. If it
+   doesn't, delete the file and download it again. PS5 Remote checks this
+   too, and won't load a file that doesn't match.
 
 The release DLL is built by GitHub Actions from this repository's source,
 using [`tools/build_native.py`](../tools/build_native.py). The workflow is in

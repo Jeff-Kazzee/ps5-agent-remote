@@ -26,6 +26,14 @@ The last step:
 3. Compiles libchiaki, Mbed TLS, nanopb, Jerasure, gf-complete and
    `native\bridge.c` into `native\ps5bridge.dll` (about 1.2 MB).
 
+4. Writes the new file's fingerprint to `native\ps5bridge.dll.sha256`. PS5
+   Remote loads only a file that matches it, and setup then keeps your build.
+
+Every build gives a slightly different file. So don't commit a new fingerprint
+until that exact file has been tried on a PS5 and published in a release. Then
+also change the version in the download address in `tools\setup.ps1` and
+`.github\workflows\build-native.yml`.
+
 The `vendor\`, `.buildenv\` and `native\build\` folders are ignored by git.
 
 ## What the build changes

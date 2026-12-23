@@ -16,8 +16,8 @@ $Dll = Join-Path $Root "native\ps5bridge.dll"
 # The Windows installers from python.org stop at 3.12.10. This build has the later security fixes.
 $PythonUrl = "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.12.16%2B20261110-x86_64-pc-windows-msvc-install_only.tar.gz"
 $PythonHash = "e23fe5b16926de1d81661b1a97352e89fb167549c55a6825796ccd0f32ec7f1b"
-# Only for a copy without the file, such as a Git clone. The release ZIP already holds it.
-$DllUrl = "https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/latest/download/ps5bridge.dll"
+# The file whose fingerprint is in native\ps5bridge.dll.sha256. The release ZIP already holds it.
+$DllUrl = "https://github.com/Jeff-Kazzee/ps5-agent-remote/releases/download/v0.2.0/ps5bridge.dll"
 
 function Get-File($Url, $File) {
   try { Invoke-WebRequest $Url -OutFile $File -UseBasicParsing }
@@ -100,12 +100,9 @@ try {
   Write-Host "Part 2 of 3: getting the other parts..."
   & $Python -m pip install --quiet --disable-pip-version-check --no-input --only-binary=:all: -r (Join-Path $Root "requirements.txt")
   if ($LASTEXITCODE -ne 0) { throw "Some parts could not be downloaded. Check the internet connection." }
-  if (-not (Test-Path -LiteralPath $Dll)) {
-    $sums = Join-Path $Root "native\ps5bridge.dll.sha256"
-    Get-File "$DllUrl.sha256" $sums
-    $hash = ((Get-Content -LiteralPath $sums -Raw).Trim() -split "\s+")[0]
-    Remove-Item -LiteralPath $sums
-    Get-Checked $DllUrl $hash $Dll
+  $hash = ((Get-Content -LiteralPath "$Dll.sha256" -Raw).Trim() -split "\s+")[0]
+  if (-not (Test-Path -LiteralPath $Dll) -or (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash -ne $hash) {
+    Get-Checked $DllUrl $hash $Dll  # Missing, damaged, or not the one this version was tried with.
   }
 
   Write-Host "Part 3 of 3: checking that it starts, and making the shortcuts..."

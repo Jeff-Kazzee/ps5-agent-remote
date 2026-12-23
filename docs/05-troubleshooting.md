@@ -60,9 +60,10 @@ old session for a few seconds. Wait 10 to 20 seconds and try again.
 The `npsso` token expired, or it was replaced by a newer one. Repeat
 [step 1 of the sign-in](02-ps5-setup.md#step-1-sign-in-to-playstation-network).
 
-## "native\ps5bridge.dll is missing" or a DLL load error
+## "ps5bridge.dll is damaged", missing, or a DLL load error
 
-Open **Set up PS5 Remote** in the PS5 Remote folder to get it again. Antivirus
+Open **Set up PS5 Remote** in the PS5 Remote folder. It replaces the file if it
+is missing, damaged or not the right one. Antivirus
 tools sometimes quarantine new DLLs. Check its quarantine list.
 
 ## The agent says the server is not running
