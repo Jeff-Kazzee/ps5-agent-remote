@@ -1059,26 +1059,29 @@ test('Mouse play keeps a weapon wheel open until a click takes one', async t => 
   assert.equal((await sent(page)).at(-1).type, 'release_all');
 });
 
-test('Mouse play fits any game until the player picks a game setup', async t => {
-  const {page, free, move, start, press, roll, mode, labels, choose} = await playPage(t, 'any');
+test('Mouse play works in any game, with nothing from one game in it', async t => {
+  const {page, held, free, move, start, click, press, roll, mode, labels, choose} = await playPage(t, 'any');
   assert.deepEqual(await page.locator('#playPad button:visible').allTextContents(), ['Menus', 'Options']);
   await start();
-  await roll(-100);
-  await roll(100);
-  assert.deepEqual(await sent(page), [], 'the wheel belongs to game setups');
-  await move(0, -70);
-  assert.equal(last(await sent(page), 'left').y, -1);
-  await press('middle');
-  assert.equal(await mode(), 'LOOK');
-  await move(0, -40);
-  const now = await sent(page);
-  assert.ok(last(now, 'right').y < 0 && !last(now, 'left'), 'looks up and keeps walking');
   await press('right');
   assert.deepEqual(await labels(), ['△', 'R1', '○', 'Pause', '✕', 'Free mouse', '□', 'More']);
   await press('right');
-  await sent(page);
-  await choose('More', '▲');
+  await choose('More');
+  assert.deepEqual(await labels(), ['Driving', 'Aim', 'Look around', 'Move any way', 'Menus', 'L1', 'Other buttons', 'Back']);
+  await press('right');
+  await choose('More', 'Other buttons', '▲');
   assert.deepEqual(buttons(await sent(page)), [['UP', 'tap']]);
+  await roll(100);
+  assert.deepEqual(await sent(page), [], 'no weapon wheel to open');
+  await move(0, -70);
+  await roll(-100);
+  await roll(100);
+  assert.equal(await mode(), 'SPRINT');
+  assert.deepEqual(buttons(await sent(page)), [['CROSS', 'tap'], ['L3', 'tap']]);
+  await choose('More', 'Look around');
+  await move(0, -40);
+  let now = await sent(page);
+  assert.ok(last(now, 'right').y < 0 && !last(now, 'left'), 'looks up and keeps walking');
   await free();
   await page.locator('#gameSetup').selectOption('gta6');
   await start();
@@ -1086,6 +1089,58 @@ test('Mouse play fits any game until the player picks a game setup', async t => 
   await free();
   await page.locator('#gameSetup').selectOption('any');
   assert.doesNotMatch(await mode(), /drive/, 'leaving the setup leaves driving');
+});
+
+test('In any game, a click repeats the last button picked', async t => {
+  const {page, held, free, move, start, click, press, roll, mode, choose} = await playPage(t, 'any');
+  await start();
+  await move(0, -70);
+  await press('middle');
+  assert.equal(await mode(), 'CLICK: □');
+  await click();
+  await choose('R1');
+  assert.equal(await mode(), 'CLICK: R1');
+  await sent(page);
+  await move(0, -70);
+  await click();
+  await click();
+  await roll(-100);
+  await roll(100);
+  const now = await sent(page);
+  assert.equal(last(now, 'left').y, -1, 'the walk goes on');
+  assert.deepEqual(buttons(now), [['R1', 'tap'], ['R1', 'tap'], ['CROSS', 'tap'], ['CIRCLE', 'tap']]);
+  await choose('More', 'Aim');
+  assert.equal(await mode(), 'AIM');
+  await click();
+  await page.waitForTimeout(500);
+  assert.deepEqual(buttons(await sent(page)), [['L2', 'press'], ['R2', 'press'], ['R2', 'release']]);
+  await press('middle');
+  assert.equal(await mode(), 'ON FOOT');
+});
+
+test('In any game, the mouse drives or moves any way', async t => {
+  const {page, move, start, click, mode, choose} = await playPage(t, 'any');
+  await start();
+  await choose('More', 'Driving');
+  await move(60, -70);
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'press']]);
+  await click();
+  assert.deepEqual(buttons(await sent(page)), [['R2', 'release']], 'no handbrake, because games differ');
+  await choose('More', 'Move any way');
+  assert.equal(await mode(), 'ON FOOT', 'nobody moves any way in a car');
+  await move(200, 0);
+  let now = await sent(page);
+  assert.deepEqual([last(now, 'left').x, last(now, 'left').y], [1, 0]);
+  await move(-140, 0);
+  now = await sent(page);
+  assert.equal(last(now, 'left').x, -1, 'turning back works at once');
+  assert.equal(last(now, 'right'), undefined, 'the game moves its own camera');
+  await click();
+  assert.equal(last(await sent(page), 'left').phase, 'end');
+  await choose('More', 'Walk and turn');
+  await move(40, 0);
+  now = await sent(page);
+  assert.ok(last(now, 'right').x > 0 && !last(now, 'left'));
 });
 
 test('Mouse play is off by default, and saves its settings', async t => {
@@ -1313,6 +1368,47 @@ test('a shortcut runs with one click, and a second click or Escape stops it', as
   await sent(page);
   await page.keyboard.press('Escape');
   assert.deepEqual((await sent(page)).map(c => c.type), ['release_all']);
+});
+
+test('in full screen Pip and shortcuts are in reach, and Escape stops Pip before it leaves', async t => {
+  const {page, full, held, start} = await fullPage(t);
+  await page.locator('#full').click();
+  await showPip(page, 1, 'idle');
+  for (const place of ['top left', 'bottom right']) {
+    await page.locator('#fullTools').click();
+    await page.locator('#lookPlace').selectOption(place);
+    await page.locator('#toolsClose').click();
+    await page.locator('#helperCall').click();
+    assert.ok(await inside(page, '#helper'));
+    const pip = await page.locator('#helper').boundingBox();
+    for (const id of ['#overlay', '#fullBar']) {
+      const box = await page.locator(id).boundingBox();
+      assert.ok(pip.x + pip.width <= box.x || box.x + box.width <= pip.x, id + ' stays free');
+    }
+    if (place === 'top left') await page.locator('#helperCall').click();
+  }
+  await start();
+  assert.equal(await page.locator('#helper').isVisible(), false, 'the mouse is playing');
+  await page.keyboard.press('Escape');
+  await held(false);
+  await page.locator('#helperText').fill('open the map');
+  await sent(page);
+  await page.keyboard.press('Enter');
+  assert.equal((await sent(page)).at(-1).type, 'helper_ask');
+  await showPip(page, 2, 'working');
+  await page.keyboard.press('Escape');
+  assert.deepEqual((await sent(page)).map(c => c.type), ['helper_stop']);
+  assert.deepEqual(await full(), [true, true], 'the first Esc only stops Pip');
+  await showPip(page, 3, 'idle');
+  await setShortcuts(page, ['Map']);
+  await page.locator('#fullTools').click();
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  assert.equal((await sent(page)).at(-1).type, 'shortcut');
+  await page.evaluate(() => sockets[0].onmessage({ data: JSON.stringify(
+    { type: 'shortcut', name: 'Map', ok: true, error: '' }) }));
+  await page.locator('#toolsClose').click();
+  await page.locator('#fullExit').click();
+  assert.ok(await page.locator('header #helperCall').isVisible() && await page.locator('#shortcuts').isVisible());
 });
 
 test('Remove mode stays on after a removal, and ends with the game', async t => {

@@ -129,6 +129,8 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await server.action(Request("home", headers=self.as_pip())))["ok"])
         self.assertEqual(homes, [1])
         self.assertTrue((await server.press(Request(buttons=["CROSS"])))["ok"])  # The player still can.
+        other = Request(headers={"X-Client": "agent"}, buttons=["CROSS"])
+        self.assertTrue((await server.press(other))["ok"])  # So can an outside agent.
 
     async def test_any_press_by_the_player_stops_it(self):
         await self.start("slow")
