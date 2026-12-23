@@ -1,6 +1,7 @@
 .venv/
 tests/node_modules/
 .buildenv/
+.python/
 __pycache__/
 *.log
 .env.local
