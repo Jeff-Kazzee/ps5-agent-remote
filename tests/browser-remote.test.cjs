@@ -312,6 +312,7 @@ test('a Standard stick centers once on layout change, blur or lost capture', asy
     if (reason === 'capture') {
       const box = await pad.boundingBox();
       await page.mouse.move(box.x + 101, box.y + 60);
+      await page.waitForTimeout(100);  // The page sends a quick second move up to 40 ms late.
       assert.ok(await pad.evaluate(el => el.hasPointerCapture(1)));
       for (const move of await commands(page)) assert.ok(move.type === 'stick' && move.x > .5);
     }
