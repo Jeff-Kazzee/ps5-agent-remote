@@ -57,10 +57,11 @@ async function addButton(page, name, how, parts, key = '') {
   for (const [i, part] of parts.entries()) await page.locator(id + '-part' + i).selectOption(part);
   if (key) await page.locator(id + '-key').selectOption(key);
 }
-async function playing(page) {
+async function playing(page, gun = false) {
   await page.locator('#editDone').click();
   await page.evaluate(() => { $('video').classList.remove('hidden'); $('screenmsg').classList.add('hidden'); });
   await page.locator('#mousePlay').check();
+  if (gun) await page.locator('#gun').click();
   await page.locator('#screenbox').click({ position: { x: 60, y: 60 } });
   await page.waitForFunction(() => $('screenbox').classList.contains('captured'));
   await wait(60);
@@ -228,7 +229,7 @@ test('clicks and rolls on the picture do what the player chose', async t => {
 test('a hold on a click ends when the mouse is let go or right-clicked', async t => {
   const page = await remote(t);
   await ownSetup(page, 'gta6');
-  await playing(page);
+  await playing(page, true);
   await page.mouse.down({ button: 'middle' });
   await page.mouse.up({ button: 'middle' });
   await wait(60);
@@ -466,7 +467,7 @@ test('quick clicks and two mouse buttons each keep what they hold', async t => {
   await page.locator('#on-look-left').selectOption('SQUARE');
   await page.locator('#on-look-middle').selectOption('CIRCLE');
   await page.locator('#on-look-up').selectOption('aim');
-  await playing(page);
+  await playing(page, true);
   await page.mouse.down();
   await page.mouse.down({ button: 'middle' });
   await wait(150);
@@ -600,7 +601,7 @@ test('aiming, fists and the menu cursor keep working around the player\'s own ch
   await page.locator('#on-fists-down').selectOption('a5');
   await page.locator('#tab-keys').click();
   await page.locator('#key-LEFT_UP').selectOption('g');
-  await playing(page);
+  await playing(page, true);
   await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' });
   await wait(60);
   await sent(page);
@@ -612,7 +613,7 @@ test('aiming, fists and the menu cursor keep working around the player\'s own ch
   assert.deepEqual(await sent(page), ['R2 press'], 'a roll fires for the full time too');
   await wait(300);
   await page.mouse.click(600, 400, { button: 'right' });
-  await page.locator('#fists').waitFor();  // It shows once the browser gives the pointer back.
+  await page.locator('#gun').waitFor();  // It shows once the browser gives the pointer back.
   await page.locator('#menus').click();
   await page.locator('#cursor').click();
   await page.evaluate(() => document.activeElement.blur());
@@ -637,4 +638,45 @@ test('passing over a choice in a list adds nothing', async t => {
   await page.locator('#tab-buttons').click();
   await page.locator('#addAction').click();
   assert.equal(await page.locator('#editBody fieldset').count(), 2);
+});
+
+test('aiming needs Gun only when the setup also has something to do with fists', async t => {
+  const page = await remote(t);
+  await ownSetup(page);
+  await page.locator('#tab-mouse').click();
+  await page.locator('#on-look-middle').selectOption('aim');
+  await playing(page);
+  assert.equal(await page.locator('#gun').getAttribute('hidden'), '');
+  assert.match(await page.locator('#playHint').textContent(), /click: aim\./);
+  await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' });
+  await wait(60);
+  assert.equal(await page.locator('#playMode').textContent(), 'AIM');
+  assert.deepEqual(await sent(page), ['L2 press']);
+});
+
+test('rolling again blocks for longer, and a click in the car stops it without a handbrake too', async t => {
+  const page = await remote(t);
+  await ownSetup(page, 'gta6');
+  await page.locator('#tab-mouse').click();
+  await page.locator('#page-handbrake').selectOption('');
+  await playing(page);
+  assert.match(await page.locator('#playHint').textContent(), /click: fight\./);
+  await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' });
+  await page.mouse.wheel(0, -100);
+  await wait(700);
+  await page.mouse.wheel(0, -100);
+  await wait(600);
+  assert.deepEqual(await sent(page), ['CROSS press']);
+  await wait(600);
+  assert.deepEqual(await sent(page), ['CROSS release']);
+  await page.mouse.click(600, 400, { button: 'right' });
+  await page.locator('#drive').click();
+  await page.waitForFunction(() => $('screenbox').classList.contains('captured'));
+  await wait(60);
+  await sent(page);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(300);
+  assert.deepEqual(await sent(page), ['L2 press']);
+  await wait(900);
+  assert.deepEqual(await sent(page), ['L2 release']);
 });

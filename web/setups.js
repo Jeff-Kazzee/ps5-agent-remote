@@ -46,8 +46,8 @@ const HOW = {
 const SLIDERS = {lookSpeed: [1, 10, 5], turnHelp: [0, 10, 2]};
 const FEEL = {
   dead: [0, 25, 12], walkFull: [30, 300, 70], walkFrom: [0, 1, 0.4],
-  steerFull: [40, 400, 120], pedalFull: [30, 300, 70], steerFrom: [0, 1, 0.2], steerCurve: [0.5, 4, 1.5], pedalFrom: [0, 1, 0.3],
-  stopBrakeMs: [0, 5000, 800],
+  steerFull: [40, 400, 120], pedalFull: [30, 300, 70], steerFrom: [0, 1, 0.3], steerCurve: [0.5, 4, 1.1], pedalFrom: [0, 1, 0.3],
+  handbrakeMs: [0, 5000, 1000],
   // Some games ask for one press to run and another to sprint. Letting the stick rest drops back to a walk.
   sprintPresses: [1, 3, 1, true], sprintGapMs: [100, 1000, 250], walkRestMs: [0, 1000, 250],
   aimSpeed: [0.1, 2, 0.5],
@@ -107,7 +107,7 @@ function checkSetup(data) {
     point[0] <= 1000 && point[1] >= 0 && point[1] <= 1)) fail("Its camera speeds can't be read.");
   out.camera = camera.map(point => [...point]);
   // Buttons the page keeps down or presses by itself. Leaving one out leaves out that control.
-  for (const name of ["sprint", "aim", "gas", "brake"]) out[name] = button(data[name], name + " button");
+  for (const name of ["sprint", "aim", "gas", "brake", "handbrake"]) out[name] = button(data[name], name + " button");
   const ids = new Set();
   out.actions = list(data.actions, LIMITS.actions, "buttons").map(action => {
     if (typeof action.id !== "string" || !/^a\d{1,4}$/.test(action.id) || ids.has(action.id)) fail("Its buttons can't be read.");
@@ -146,6 +146,9 @@ function checkSetup(data) {
   return out;
 }
 
+// With something to do in Fists, a click fights with fists until the player turns Gun on.
+const hasFists = ({mouse}) => Object.values(mouse.fists).some(what => what && what !== "aim");
+
 const plainMouse = {look: {left: "walk"}, walk: {left: "walk"}, aim: {left: "R2", middle: "aim"}, fists: {middle: "aim"}, drive: {left: "brake"}};
 const BUILT_IN = {
   // Games differ, so its camera speeds are a middle guess that Look speed can correct.
@@ -156,19 +159,22 @@ const BUILT_IN = {
     // Measured on a real PS5. The game ignores small pushes and speeds up sharply near the end.
     camera: [[1, .36], [2, .41], [6, .48], [10, .55], [19, .62], [58, .8], [170, 1]],
     sprint: "L3", aim: "L2", gas: "R2", brake: "L2",
+    // A click stops with the handbrake. The brake pedal would speed up a car that is already going backwards.
+    handbrake: "R1",
     actions: [
       {id: "a1", name: "jump", parts: ["CROSS"], show: false},
       {id: "a2", name: "fire", how: "hold", seconds: 0.4, parts: ["R2"], show: false},
       {id: "a3", name: "swap gun", parts: ["TRIANGLE"], show: false},
       {id: "a4", name: "cover", parts: ["R1"], show: false},
       {id: "a5", name: "punch", parts: ["SQUARE"], show: false},
-      {id: "a6", name: "block", parts: ["CROSS"], show: false},
+      {id: "a6", name: "block", how: "time", seconds: 1, parts: ["CROSS"], show: false},
+      {id: "a7", name: "dodge", parts: ["CROSS"], show: false},
     ],
     mouse: {
       look: {left: "walk", middle: "aim", up: "a1", down: "wheel"},
       walk: {left: "walk", middle: "aim", up: "a1", down: "sprint"},
       aim: {left: "a2", middle: "aim", up: "a3", down: "a4"},
-      fists: {left: "a5", middle: "aim", up: "a6"},
+      fists: {left: "a5", middle: "aim", up: "a6", down: "a7"},
       drive: {left: "brake"},
     },
     wheels: [
@@ -248,7 +254,7 @@ function unclaim(part) {
   claims.delete(part);
   if (isStick(part)) tilt(STICKS[part].side);
   else if (ours.delete(part) && heldButtons.delete(part)) {
-    if (!isDown(part)) btn(part, "release");
+    if (!isDown(part) && !holdUntil[part]) btn(part, "release");
     delete pushed[part];
   }
 }
@@ -340,7 +346,10 @@ function act(what, phase) {
     else if (run && how === "hold") letGo(what, run);
   } else if (run) {
     if (how === "switch") letGo(what, run);
-    else if (how === "hold" && run.finishing) run.again = phase;  // Still letting go, so start over after that.
+    else if (how === "time" && run.ready && !run.finishing) {  // Again means longer.
+      run.readyAt = performance.now();
+      letGo(what, run);
+    } else if (how === "hold" && run.finishing) run.again = phase;  // Still letting go, so start over after that.
     else if (how === "hold" && phase === "press") {
       run.ending = false;
       if (run.ready) {
@@ -360,10 +369,10 @@ const heldSticks = () => [...claims.keys()].filter(isStick).map(partName);
 function doesWhat(what, settings, mode) {
   if (!what) return "";
   if (what === "walk") return mode === "walk" ? "stop" : "walk";
-  if (what === "aim") return !settings.aim ? "" : mode === "aim" || mode === "fists" ? "done" : "aim";
+  if (what === "aim") return !settings.aim ? "" : mode === "aim" || mode === "fists" ? "done" : hasFists(settings) && !gun ? "fight" : "aim";
   if (what === "sprint") return !settings.sprint ? "" : sprinting ? "walk" : "sprint";
   if (what === "wheel") return settings.wheels[0]?.name || "";
-  if (what === "brake") return "brake";
+  if (what === "brake") return settings.handbrake || settings.brake ? "stop" : "";
   return isButton(what) || isStick(what) ? partName(what) : settings.actions.find(({id}) => id === what)?.name || "";
 }
 function playHint(mode) {
@@ -564,8 +573,8 @@ const TABS = {
   }},
   mouse: {name: "Mouse", draw(data) {
     const specials = {
-      walk: mode => mode === "walk" ? "Stop walking" : "Start walking", aim: mode => mode === "look" || mode === "walk" ? "Start aiming" : "Stop aiming",
-      sprint: () => "Sprint on and off", wheel: () => "Open " + (data.wheels[0]?.name || "a pick wheel"), brake: () => "Straighten and brake",
+      walk: mode => mode === "walk" ? "Stop walking" : "Start walking", aim: mode => mode === "look" || mode === "walk" ? "Start fighting or aiming" : "Stop fighting or aiming",
+      sprint: () => "Sprint on and off", wheel: () => "Open " + (data.wheels[0]?.name || "a pick wheel"), brake: () => "Straighten and stop",
     };
     const modes = Object.keys(MODES).filter(mode => mode === "drive" ? data.gas : ["aim", "fists"].includes(mode) ? data.aim : true);
     const nothing = [["", "Nothing"], buttonChoices()];
@@ -589,7 +598,8 @@ const TABS = {
         pick("page-presses", "How many times", [[1, "Once"], [2, "Twice"], [3, "Three times"]], data.feel.sprintPresses,
           v => change("page-presses", next => { next.feel.sprintPresses = +v; })),
         pick("page-gas", "Gas, for driving", nothing, data.gas, v => change("page-gas", next => { next.gas = v; })),
-        pick("page-brake", "Brake and reverse", nothing, data.brake, v => change("page-brake", next => { next.brake = v; }))),
+        pick("page-brake", "Brake and reverse", nothing, data.brake, v => change("page-brake", next => { next.brake = v; })),
+        pick("page-handbrake", "Handbrake", nothing, data.handbrake, v => change("page-handbrake", next => { next.handbrake = v; }))),
       make("fieldset", {}, make("legend", {textContent: "How far the mouse moves"}),
         slide("far-walk", "For full walking speed", FEEL.walkFull, data.feel.walkFull, v => change("far-walk", next => { next.feel.walkFull = v; })),
         slide("far-steer", "For full steering", FEEL.steerFull, data.feel.steerFull, v => change("far-steer", next => { next.feel.steerFull = v; }))),
@@ -637,7 +647,7 @@ const TABS = {
   }},
 };
 const PLAYS_ALONE = "It has buttons that play a short move by themselves. Some online games don't allow that, so check the game's rules.";
-const playsAlone = data => data.actions.some(({how, parts}) => how === "steps" || how === "time" || (how === "tap" && parts.length > 1));
+const playsAlone = data => data.actions.some(({how, parts}) => how === "steps" || (["tap", "time"].includes(how) && parts.length > 1));
 
 function copySetup() {
   const data = current(chosen()), name = data.name;
