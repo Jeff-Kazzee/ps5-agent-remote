@@ -186,6 +186,7 @@
     #view #holdPanel { display: contents; }
     #view #holdPanel[hidden] { display: none; }
     #view .choices { grid-column: 1 / -1; grid-template-columns: repeat(4,minmax(0,1fr)); }
+    #view #shoulders { grid-template-columns: repeat(8,minmax(0,1fr)); }
   }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
   #assistStatus { margin: 6px 0; }
@@ -277,7 +278,7 @@
     background: color-mix(in srgb, var(--pad) calc(var(--fill) / 3), transparent);
   }
   html.full #overlay { --room-x: 100vw; --room-y: (100vh - 100px); }
-  html:has(#holdMode:checked) #overlay { --tall: 28; }
+  html:has(#holdMode:checked) #overlay { --tall: 31.5; }
   #overlay .halves { display: flex; justify-content: center; align-items: end; gap: calc(var(--u) * .5); }
   #overlay .half { display: grid; gap: calc(var(--u) * .5); }
   #overlay .shoulders { gap: calc(var(--u) * .4); }
@@ -691,6 +692,12 @@ for (const [name, axes] of Object.entries({Up: [0,-1], Down: [0,1], Left: [-1,0]
   holdControl("moves", name, axes);
 }
 for (const name of ["L1", "R1", "L2", "R2"]) holdControl("shoulders", name);
+for (const [name, shape, spoken] of [["CROSS", "✕", "Cross"], ["CIRCLE", "○", "Circle"], ["SQUARE", "□", "Square"], ["TRIANGLE", "△", "Triangle"]]) {
+  holdControl("shoulders", name);
+  const el = $("shoulders").lastChild;
+  el.textContent = "Hold " + shape;
+  el.setAttribute("aria-label", "Hold " + spoken);
+}
 showHolds();
 $("holdMode").addEventListener("change", () => {
   releaseLocalInputs();

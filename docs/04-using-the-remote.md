@@ -48,7 +48,8 @@ free. This is still a work in progress.
 - **Right-click a button** to hold it down. Right-click it again to let go. To move
   and press a button together with one mouse, hold the button this way, then drag
   the stick. You can hold as many as you like. Without a right-click,
-  **Click to hold** in Settings can hold L1, R1, L2, R2 and a left stick direction.
+  **Click to hold** in Settings can hold ✕, ○, □, △, L1, R1, L2, R2 and a left
+  stick direction.
 
 **Platformer mode** in Settings adds one button, **Jump forward**. It pushes the left
 stick up and presses ✕ together, for as long as you press it. Use it in games where
@@ -97,7 +98,8 @@ directions are full-strength left-stick movements, separate from the D-pad.
 Dragging the left stick takes over from fixed movement.
 
 Use **Hold L1**, **Hold R1**, **Hold L2** or **Hold R2** to toggle a shoulder
-button or trigger. Read the Held line or check marks to see active choices.
+button or trigger, and **Hold ✕**, **Hold ○**, **Hold □** or **Hold △** to toggle a
+shape button. Read the Held line or check marks to see active choices.
 With Click to hold enabled, the held list and **Release all** stay at the
 top as you scroll, on your chosen side. Press **Esc** to release all
 holds without moving focus. During Assist, **Stop and take

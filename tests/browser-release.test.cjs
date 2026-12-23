@@ -368,7 +368,7 @@ test('one pointer can move, press Cross, reverse and hold a trigger', async t =>
   await page.locator('#holdMode').check();
   const hold = name => page.locator('[data-hold="' + name + '"]');
   assert.deepEqual(await page.locator('[data-hold]').evaluateAll(els => els.map(e => e.dataset.hold)),
-    ['Up','Down','Left','Right','L1','R1','L2','R2']);
+    ['Up','Down','Left','Right','L1','R1','L2','R2','CROSS','CIRCLE','SQUARE','TRIANGLE']);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await hold('Right').click();
   await page.locator('#compact [data-b="CROSS"]').click();
@@ -385,6 +385,27 @@ test('one pointer can move, press Cross, reverse and hold a trigger', async t =>
   assert.deepEqual(await sent(page), [stick(1,1), button('CROSS','press',2), button('CROSS','release',3),
     button('R2','press',4), button('CIRCLE','press',5), button('CIRCLE','release',6),
     stick(-1,7), stick(0,8), button('R2','release',9)]);
+});
+
+test('the shape buttons can be held without a right-click', async t => {
+  const page = await remote(t);
+  for (const layout of ['standard', 'right']) {
+    await page.locator(`[data-layout="${layout}"]`).click();
+    await page.locator('#holdMode').check();
+    for (const [name, button] of [['Cross', 'CROSS'], ['Circle', 'CIRCLE'], ['Square', 'SQUARE'], ['Triangle', 'TRIANGLE']]) {
+      const hold = page.getByRole('button', {name: `Hold ${name}`, exact: true});
+      const steps = async () => (await sent(page)).map(m => `${m.button} ${m.action}`);
+      await sent(page);
+      await hold.click();
+      assert.equal(await hold.getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('#held').textContent(), `Held: ${button}`);
+      await page.locator(`${layout === 'standard' ? '#overlay' : '#compact'} [data-b="${button}"]`).first().click();
+      assert.deepEqual(await steps(), [`${button} press`], 'an ordinary click does not let go of it');
+      await hold.press('Enter');
+      assert.deepEqual(await steps(), [`${button} release`]);
+      assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    }
+  }
 });
 
 test('all hold exit paths clear state and never restore live gestures', async t => {
