@@ -188,9 +188,18 @@ class HelperTests(unittest.IsolatedAsyncioTestCase):
             self.say("helper_on")
             await self.until(lambda: len(self.texts()) == 2)
         self.assertIn("need Claude Code", self.texts()[-1])
-        self.remote.manual_only = True
-        self.say("helper_ask", text="rifle")
-        self.assertIn("Restart the remote", self.texts()[-1])
+
+    async def test_assist_stops_it_and_the_player_can_ask_again_afterwards(self):
+        await self.start("slow")
+        self.remote.assist.request("Terraria")
+        self.assertNotEqual(self.pip.phase, "working")
+        await self.until(lambda: self.pip.phase == "idle")
+        self.say("helper_ask", text="slow")
+        self.assertIn("Assist Mode is on", self.texts()[-1])
+        self.remote.assist.stop("Canceled by player.")
+        await self.start("slow")
+        self.assertTrue((await server.press(Request(headers=self.as_pip(), buttons=["CROSS"])))["ok"])
+        self.assertFalse((await server.press(Request(headers={"X-Client": "agent"}, buttons=["CROSS"])))["ok"])
 
     async def test_stopping_or_turning_off_while_it_starts(self):
         self.say("helper_on")

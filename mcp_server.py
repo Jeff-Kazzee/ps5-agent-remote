@@ -6,6 +6,7 @@ session, so the agent and the browser remote share one connection.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -23,6 +24,7 @@ HEADERS = {"X-Client": os.environ.get("PS5_REMOTE_CLIENT", "agent")}
 if "PS5_REMOTE_HELPER_KEY" in os.environ:  # Set by helper.py for the character on the page.
     HEADERS["X-Helper-Key"] = os.environ["PS5_REMOTE_HELPER_KEY"]
 SETTLE_S = 0.9
+WAKE_S = 45
 
 INSTRUCTIONS = """\
 These tools see and drive the user's PS5 over Remote Play, and query their PlayStation Network account.
@@ -71,9 +73,9 @@ delete something, send a message, or confirm a dialog.
 Use psn_library to check whether the user owns a game and psn_store_search for prices before navigating \
 the console store.
 
-Hard rules. Never complete a payment: stop before any Confirm Purchase, Buy, Pre-order, Subscribe, or \
-add-funds step and ask the user, stating the item and price. Do not change system or account settings, \
-delete games or saves, or accept new terms without asking. Starting a download of something the user \
+Hard rules. Never complete a payment on your own: stop before any Confirm Purchase, Buy, Pre-order, Subscribe, \
+or add-funds step and ask the user, stating the item and price. Do not change account settings, delete games or \
+saves, or accept new terms without asking. Change a system setting only when they asked for that. Starting a download of something the user \
 owns, or of a free game they asked for, is allowed.\
 """
 
@@ -333,9 +335,13 @@ def ps5_home() -> list:
 
 
 @mcp.tool(annotations=POWER)
-def ps5_power(state: Literal["on", "rest"]) -> str:
-    """Wake the PS5 from rest mode, or put it into rest mode. Waking takes about 20 seconds."""
-    res = _json("POST", f"/api/action/{'wake' if state == 'on' else 'rest'}")
+async def ps5_power(state: Literal["on", "rest"]) -> str:
+    """Wake the PS5 from rest mode, or put it into rest mode. Waking takes about 20 seconds, and this waits for it."""
+    res = await asyncio.to_thread(_json, "POST", f"/api/action/{'wake' if state == 'on' else 'rest'}")
+    end = time.monotonic() + WAKE_S
+    while state == "on" and res.get("ok") and res.get("state", {}).get("power") != "on" and time.monotonic() < end:
+        await asyncio.sleep(2)  # Not in a thread, so a player's stop ends the wait.
+        res["state"] = await asyncio.to_thread(_json, "GET", "/api/state")
     return "OK. " + _status_line(res.get("state", {})) if res.get("ok") else f"Failed: {res.get('error')}"
 
 

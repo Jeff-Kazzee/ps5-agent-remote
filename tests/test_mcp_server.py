@@ -299,6 +299,14 @@ class Ps5PowerTest(ToolTestCase):
         self.assertTrue(texts(call("ps5_power", {"state": "on"}))[0].startswith("OK. PS5 on"))
         self.assertEqual(len(fake.sent("POST", "/api/action/wake")), 1)
 
+    def test_ps5_power_on_waits_until_the_ps5_is_up(self):
+        asleep = {**STATE, "power": "standby"}
+        fake = self.remote({("POST", "/api/action/wake"): FakeResponse(200, {"ok": True, "state": asleep})})
+        with mock.patch.object(mcp_server.asyncio, "sleep", mock.AsyncMock()) as wait:
+            self.assertTrue(texts(call("ps5_power", {"state": "on"}))[0].startswith("OK. PS5 on"))
+        wait.assert_awaited_once()
+        self.assertEqual(len(fake.sent("GET", "/api/state")), 1)
+
     def test_ps5_power_rest_sends_rest(self):
         fake = self.remote({("POST", "/api/action/rest"): FakeResponse(200, {"ok": True, "state": STATE})})
         call("ps5_power", {"state": "rest"})

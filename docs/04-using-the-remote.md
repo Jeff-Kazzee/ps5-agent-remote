@@ -86,9 +86,9 @@ on this PC in `.ps5-remote\shortcuts.json` in your user folder.
 
 ## Pip, your helper
 
-Pip is a small character you can call up while you play. Ask in your own words,
-such as "take out my rifle", "get me through this menu" or "turn on subtitles",
-and Pip does it and tells you what changed.
+Pip is a small character who works the PS5 for you. Ask in your own words,
+such as "wake the PS5", "open YouTube", "take out my rifle" or "turn on
+subtitles", and Pip does it and tells you what changed.
 
 1. Install [Claude Code](https://code.claude.com/docs/en/setup) on this PC and
    sign in to it once. Restart the remote if it was running.
@@ -99,16 +99,23 @@ and Pip does it and tells you what changed.
 
 - **Stop:** click **Stop**, press **Esc**, or use any control. Pip lets go at once,
   and closing the page stops it too.
+- **Pip checks first** before it spends money, deletes something, changes an
+  account or accepts terms. Click **Yes** or **No**, or type or say it. There is
+  no time limit, and no answer means no. If you asked by voice, Pip listens for
+  your answer once, and the button shows **Listening…**.
+- **YouTube and other video apps:** the PS5 hides their picture from Pip and this
+  page, but not from your TV. Pip can still press buttons there, so tell it what
+  you see.
 - **Let go while Pip works:** it cannot move while you are holding something.
 - **Speak out loud** uses a voice on your PC. Untick it for silence.
 - **Hide** keeps Pip on. **Turn off** ends it and clears the chat.
 
-**What leaves your PC:** your words and pictures of the game go to Anthropic
+**What leaves your PC:** your words and pictures of the PS5 go to Anthropic
 through Claude Code, and use your Claude plan or API credit. If you connected
 PSN, so do your games and play time when Pip looks them up. Pip gets this
 remote's PS5 tools only. It cannot run commands or open files on your PC. It is
-told never to buy anything and to ask before it deletes something, but nothing
-in the code can recognize a Buy button, so [ask for a password at checkout](02-ps5-setup.md#24-recommended-require-a-password-for-purchases).
+told to ask you before it buys or deletes anything, but nothing in the code can
+recognize a Buy button, so [ask for a password at checkout](02-ps5-setup.md#24-recommended-require-a-password-for-purchases).
 
 **How fast:** Pip needs time to look and think, so it is for getting things
 ready, not for fights. Ask it to save a move as a [shortcut](#shortcuts) for

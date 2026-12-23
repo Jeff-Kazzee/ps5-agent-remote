@@ -20,7 +20,7 @@ All of them: `test_server_lists_exactly_the_expected_tools`,
 | `ps5_press` | `test_ps5_press_sends_buttons_and_looks`, `test_ps5_press_without_look`, `test_ps5_press_reports_failure`, `test_assist_id_is_scoped_to_one_press_and_never_retried` | 7 |
 | `ps5_type` | `test_ps5_type_sends_text_and_appends_hint`, `test_ps5_type_reports_failure` | 2, 7 |
 | `ps5_home` | `test_ps5_home_goes_home_and_looks`, `test_ps5_home_reports_failure` | 2, 7 |
-| `ps5_power` | `test_ps5_power_on_wakes`, `test_ps5_power_rest_sends_rest`, `test_ps5_power_rejects_unknown_state` | 7 |
+| `ps5_power` | `test_ps5_power_on_wakes`, `test_ps5_power_on_waits_until_the_ps5_is_up`, `test_ps5_power_rest_sends_rest`, `test_ps5_power_rejects_unknown_state` | 7 |
 | `ps5_shortcuts`, `ps5_save_shortcut` | `test_shortcuts_are_listed_and_saved_without_input`, `test_shortcuts.py` | 8 |
 | `psn_now_playing` | `test_psn_now_playing_returns_presence`, `test_psn_tools_turn_non_json_into_an_error` | 7 |
 | `psn_library` | `test_psn_library_passes_query_limit_and_refresh` | 3 |

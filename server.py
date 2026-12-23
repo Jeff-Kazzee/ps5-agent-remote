@@ -169,6 +169,10 @@ class Remote:
         return req.headers.get("X-Client") == HELPER and (
             self.helper.phase != "working" or req.headers.get("X-Helper-Key") != self.helper.key)
 
+    def locked(self, req) -> bool:
+        """An Assist request shuts out other agents. The character stays, because the player asks it in person."""
+        return "X-Manual-Key" in req.headers or (self.manual_only and req.headers.get("X-Client") != HELPER)
+
     def request_epoch(self, req):
         # Snapshot before awaiting the HTTP body. A tab may release while idle.
         return self.input_epoch, self.browser_releases.get(self.from_browser(req), 0)
@@ -410,7 +414,7 @@ class Remote:
         if epoch != self.request_epoch(req) or self.helper_stopped(req):
             return stale
         browser = self.from_browser(req)
-        if browser is None and (self.manual_only or "X-Manual-Key" in req.headers):
+        if browser is None and self.locked(req):
             return stale
         if browser is not None:
             if token is not None:
@@ -769,7 +773,7 @@ async def screen(req):
         after = None
     shot = await remote.picture(width, after=after, enhance=req.query.get("enhance") == "1",
                                   crop=_crop_of(req.query.get("crop")),
-                                  assist_id=req.headers.get("X-Assist-Id"), live=remote.manual_only or req.query.get("live") == "1")
+                                  assist_id=req.headers.get("X-Assist-Id"), live=remote.locked(req) or req.query.get("live") == "1")
     if shot is None:
         return web.json_response({"ok": False, "error": "No fresh picture available."}, status=503)
     stamp, jpg = shot
@@ -851,7 +855,7 @@ async def action(req):
             remote.assist.stop("Canceled by player.")
         remote.release_all()
         return web.json_response({"ok": True})
-    if (remote.manual_only or "X-Manual-Key" in req.headers) and remote.from_browser(req) is None:
+    if remote.locked(req) and remote.from_browser(req) is None:
         return web.json_response({"ok": False, "error": "Player has control."})
     if name == "wake":
         if remote.inputs and remote.inputs.assist_id:

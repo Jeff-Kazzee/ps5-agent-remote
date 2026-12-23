@@ -93,8 +93,8 @@ rules:
 
 - Never finish a payment (Buy, Confirm Purchase, Pre-order, Subscribe, add
   funds). Stop and ask you, with the item and price.
-- Don't change system or account settings, delete games or saves, or accept
-  new terms without asking.
+- Don't change account settings, delete games or saves, or accept new terms
+  without asking. Change a system setting only when you asked for that.
 - Downloading something you own, or a free game you asked for, is allowed.
 
 Turn on [Require Password at Checkout](02-ps5-setup.md#24-recommended-require-a-password-for-purchases)

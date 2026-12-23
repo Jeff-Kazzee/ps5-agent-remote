@@ -759,10 +759,49 @@ test('Pip says where words and pictures go, and is off until turned on', async t
   await showPip(page, 1, 'off');
   assert.equal(await page.locator('#helper').isVisible(), false);
   await page.getByRole('button', { name: 'Call Pip' }).click();
-  assert.match(await page.locator('#helperIntro').innerText(), /pictures of your game go to Anthropic/);
+  assert.match(await page.locator('#helperIntro').innerText(), /pictures of the PS5 screen go to Anthropic/);
   assert.deepEqual(await sent(page), []);
   await page.getByRole('button', { name: 'Turn on Pip' }).click();
   assert.deepEqual(await sent(page), [{ type: 'helper_on', seq: 1 }]);
+});
+
+test('a question from Pip can be answered with one click, and by voice after a spoken request', async t => {
+  const page = await remote(t);
+  await page.addInitScript(() => {
+    window.mics = [];
+    window.speechSynthesis.getVoices = () => [];
+    window.SpeechRecognition = class {
+      static available = async () => 'available';
+      static install = async () => true;
+      start() { mics.push(this); }
+      abort() { this.onend(); }
+      hear(text) { this.onresult({ results: [[{ transcript: text }]] }); this.onend(); }
+    };
+    SpeechRecognition.prototype.processLocally = false;
+  });
+  await page.reload();
+  const question = [{ who: 'pip', text: 'It costs $20. Shall I buy it?' }];
+  await showPip(page, 1, 'idle');
+  await page.getByRole('button', { name: 'Call Pip' }).click();
+  assert.equal(await page.locator('#helperAnswer').isVisible(), false);
+  await showPip(page, 2, 'working', question);
+  assert.equal(await page.locator('#helperAnswer').isVisible(), false);
+  await showPip(page, 3, 'idle', question);
+  await sent(page);
+  await page.getByRole('button', { name: 'No', exact: true }).click();
+  assert.equal((await sent(page)).at(-1).text, 'No');
+  assert.equal(await page.evaluate(() => mics.length), 0);  // It listens only after a spoken request.
+  await page.locator('#helperMic').click();
+  await page.waitForFunction(() => mics.length === 1);
+  await page.evaluate(() => mics[0].hear('buy it'));
+  await showPip(page, 4, 'working', question);
+  await showPip(page, 5, 'idle', question);
+  await page.waitForFunction(() => mics.length === 2);
+  await sent(page);
+  await page.evaluate(() => mics[1].onend());  // Silence.
+  await showPip(page, 6, 'idle', question);
+  assert.deepEqual((await sent(page)).filter(c => c.type === 'helper_ask'), []);
+  assert.equal(await page.evaluate(() => mics.length), 2);
 });
 
 test('asking Pip lets go first, sends no controller keys, and Stop or Escape stops it', async t => {

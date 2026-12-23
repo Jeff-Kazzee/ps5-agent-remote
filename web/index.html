@@ -428,9 +428,9 @@
   </section>
   <section id="helper" aria-label="Pip, your helper" hidden>
     <div id="helperIntro">
-      <p><strong>Pip can do things in the game for you.</strong> Ask in your own words, such as “take out my rifle”
-        or “turn on subtitles”.</p>
-      <p class="msg">Pip thinks with the Claude Code app on this PC. What you say and pictures of your game go to
+      <p><strong>Pip can use the PS5 for you.</strong> Ask in your own words, such as “open YouTube”,
+        “take out my rifle” or “turn on subtitles”.</p>
+      <p class="msg">Pip thinks with the Claude Code app on this PC. What you say and pictures of the PS5 screen go to
         Anthropic, and use your Claude plan or API credit. So do your PlayStation games and play time, if you
         connected PSN and Pip looks them up. Pip can use your PS5, but not your files or other apps.</p>
       <div class="bar"><button id="helperOn">Turn on Pip</button><button id="helperNo">Not now</button></div>
@@ -450,6 +450,7 @@
         <div id="bubbles" role="log" aria-label="Chat with Pip" tabindex="0"></div>
       </div>
       <div id="helperDoing" role="status"></div>
+      <div class="bar" id="helperAnswer" role="group" aria-label="Answer Pip" hidden><button>Yes</button><button>No</button></div>
       <form class="bar" id="helperForm">
         <input id="helperText" aria-label="Ask Pip" placeholder="Ask Pip…" maxlength="500" autocomplete="off">
         <button id="helperMic" type="button" hidden>🎤 Talk</button>
@@ -1134,7 +1135,7 @@ $("typebtn").addEventListener("click", sendText);
 $("typetext").addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
 
 // Pip. The server runs it, so every open page shows the same chat.
-let helperPhase = "off", spoken = 0, mic = null;
+let helperPhase = "off", spoken = 0, mic = null, asking = false, talked = false;
 const speech = window.speechSynthesis;
 function stopHelper() {
   speech?.cancel();
@@ -1150,8 +1151,17 @@ function say(text) {
   words.voice = voice;
   words.pitch = 1.3;
   words.onstart = () => $("helper").classList.add("talking");
-  words.onend = words.onerror = () => $("helper").classList.remove("talking");
+  words.onend = words.onerror = () => {
+    $("helper").classList.remove("talking");
+    hearAnswer();
+  };
   speech.speak(words);
+}
+// Someone who asked by voice can answer by voice, without another click. Silence answers nothing.
+function hearAnswer() {
+  if (!talked || !asking || helperPhase !== "idle" || mic || $("helper").hidden || speech?.speaking || speech?.pending) return;
+  talked = false;
+  $("helperMic").click();
 }
 function renderHelper(view) {
   if (view.version <= helperVersion) return;
@@ -1159,6 +1169,9 @@ function renderHelper(view) {
   helperVersion = view.version;
   helperPhase = view.phase;
   const on = view.phase !== "off", working = view.phase === "working", focused = document.activeElement;
+  const last = view.messages.at(-1);
+  asking = view.phase === "idle" && last?.who === "pip" && last.text.endsWith("?");
+  $("helperAnswer").hidden = !asking;
   $("helperIntro").hidden = on;
   $("helperChat").hidden = !on;
   $("helperStop").hidden = !working;
@@ -1180,9 +1193,9 @@ function renderHelper(view) {
   while ($("bubbles").children.length > view.messages.length) $("bubbles").firstChild.remove();
   if (added) $("bubbles").scrollTop = $("bubbles").scrollHeight;
   // Never read old bubbles out again after a reload.
-  const last = view.messages.at(-1);
   if (!first && last?.who === "pip" && view.total > spoken) say(last.text);
   spoken = view.total;
+  hearAnswer();
 }
 function showHelper(open) {
   $("helper").hidden = !open;
@@ -1210,8 +1223,10 @@ $("helperOff").addEventListener("click", () => {
   showHelper(false);
 });
 $("helperStop").addEventListener("click", stopHelper);
+for (const el of $("helperAnswer").children) el.addEventListener("click", () => askHelper(el.textContent));
 $("helperForm").addEventListener("submit", e => {
   e.preventDefault();
+  talked = false;
   if (askHelper($("helperText").value)) $("helperText").value = "";
 });
 try { $("helperVoice").checked = localStorage.getItem("ps5-remote-pip-voice") !== "off"; } catch {}
@@ -1253,7 +1268,9 @@ $("helperMic").addEventListener("click", async () => {
     heard.processLocally = true;
     heard.onresult = e => {
       const text = e.results[0][0].transcript;
-      if (mic === heard && !askHelper(text)) $("helperText").value = text;
+      if (mic !== heard) return;
+      talked = askHelper(text);
+      if (!talked) $("helperText").value = text;
     };
     heard.onerror = e => done(e.error === "not-allowed" ? "The microphone is blocked. Type instead."
       : e.error === "aborted" ? "" : "I didn't catch that. Try again.");

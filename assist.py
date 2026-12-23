@@ -84,6 +84,7 @@ class Assist:
         # Fence generic commands as soon as the client requests help, including
         # a request whose body is still arriving. Never supersede manual input.
         r = self.remote
+        r.helper.stop("Assist Mode is starting, so I stopped.")
         r.manual_only = True
         if r.inputs and r.inputs.owner is None:
             r.release_all()

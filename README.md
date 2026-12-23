@@ -32,7 +32,7 @@ These prompts come from the [agent guide](docs/03-agents.md):
 
 ## Tools
 
-Ten MCP tools, defined in [`mcp_server.py`](mcp_server.py).
+Twelve MCP tools, defined in [`mcp_server.py`](mcp_server.py).
 
 | Tool | What it does | Access |
 | --- | --- | --- |
@@ -43,6 +43,8 @@ Ten MCP tools, defined in [`mcp_server.py`](mcp_server.py).
 | `ps5_type` | Types into the PS5 keyboard. A text field must be selected first. | Console input |
 | `ps5_home` | Goes to the Home screen. | Console input |
 | `ps5_power` | Wakes the PS5 or puts it in rest mode. | Console power |
+| `ps5_shortcuts` | Lists the one-click moves saved for the running game. | Read |
+| `ps5_save_shortcut` | Saves or removes a one-click move. Presses nothing. | Local file |
 | `psn_library` | Searches your owned and played games. | Read |
 | `psn_store_search` | Searches the PlayStation Store with prices and ownership. | Read |
 | `psn_now_playing` | Shows what your account is playing now. | Read |
@@ -117,7 +119,7 @@ Known limits:
 - It runs one Remote Play session at a time. The official app or chiaki-ng disconnects this one.
 - Consoles with a user login passcode are not supported yet.
 - The PIN linking step with the native library has not been tested end to end on a second PS5.
-- Unit tests cover all ten MCP tools against a fake remote server ([`tests/`](tests)). Nothing tests a real console automatically. CI builds the native library and runs the unit tests. Smoke checks that need a PS5 are in [`tools/`](tools).
+- Unit tests cover all twelve MCP tools against a fake remote server ([`tests/`](tests)). Nothing tests a real console automatically. CI builds the native library and runs the unit tests. Smoke checks that need a PS5 are in [`tools/`](tools).
 
 Not affiliated with or endorsed by Sony Interactive Entertainment. "PlayStation"
 and "PS5" are trademarks of Sony Interactive Entertainment Inc.
