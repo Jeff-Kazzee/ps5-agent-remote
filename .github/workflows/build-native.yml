@@ -28,14 +28,39 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Building the DLL takes about three minutes and its sources rarely change, so a pull
+      # request reuses one already built from the same sources. A push or a tag always builds
+      # it again, which also shows if a newer compiler breaks the build.
+      - name: Look for a DLL built from the same sources
+        id: dll
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            native/ps5bridge.dll
+            native/ps5bridge.dll.sha256
+          key: ps5bridge-${{ hashFiles('native/*.c', 'native/*.h', 'tools/build_native.py', '.github/workflows/build-native.yml') }}
+
       - name: Fetch chiaki-ng v1.10.0 source
+        if: steps.dll.outputs.cache-hit != 'true'
         run: git clone --depth 1 --branch v1.10.0 --recurse-submodules --shallow-submodules https://github.com/streetpea/chiaki-ng.git vendor/chiaki-ng-src
 
       - name: Install build tools
+        if: steps.dll.outputs.cache-hit != 'true'
         run: python -m pip install ziglang "protobuf>=4,<6" grpcio-tools requests
 
       - name: Build ps5bridge.dll
+        if: steps.dll.outputs.cache-hit != 'true'
         run: python tools/build_native.py
+
+      - name: Keep the DLL for later pull requests
+        if: steps.dll.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            native/ps5bridge.dll
+            native/ps5bridge.dll.sha256
+          key: ps5bridge-${{ hashFiles('native/*.c', 'native/*.h', 'tools/build_native.py', '.github/workflows/build-native.yml') }}
 
       - name: Check the app imports with the DLL
         shell: pwsh
