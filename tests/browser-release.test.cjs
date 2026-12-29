@@ -1434,7 +1434,7 @@ for (const place of centers) {
     }).map(el => el.dataset.b || el.dataset.hold));
     for (const holdMode of [false, true]) {
       await page.evaluate(on => { if ($('holdMode').checked !== on) $('holdMode').click(); }, holdMode);
-      for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 768], [911, 512], [800, 400], [640, 360], [600, 600], [768, 1024], [480, 800], [390, 844]]) {
+      for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 768], [911, 512], [800, 400], [640, 360], [600, 600], [768, 1024], [480, 800], [390, 844], [375, 450], [500, 400]]) {
         await page.setViewportSize({width, height});
         for (const size of [70, 100, 200]) {
           const name = `size ${size}, ${width}x${height}, Click to hold ${holdMode}`;
@@ -1453,6 +1453,25 @@ for (const place of centers) {
             await page.evaluate(() => leavePage());
           }
           await requestAssist(page, 'idle', version++);
+        }
+        // A request that comes while the mouse is on Close, or on Live view at the other end, never takes the click.
+        for (const id of ['#toolsClose', '#live']) {
+          const name = `${id} in Settings, ${width}x${height}, Click to hold ${holdMode}`;
+          await page.evaluate(() => { changeLook({size: 100}); showTools(true); });
+          await page.locator(id).hover();
+          for (const phase of ['waiting', 'ended']) {
+            await requestAssist(page, phase, version++);
+            assert.ok(await clear(id), `${name}, ${phase}`);
+          }
+          await requestAssist(page, 'waiting', version++);
+          await sent(page);
+          await page.mouse.down();
+          await page.mouse.up();
+          assert.ok((await sent(page)).every(m => m.type !== 'assist_start'), name);
+          if (id === '#toolsClose') assert.equal(await page.locator('#tools').isVisible(), false, name);
+          else await page.locator('#live').check();
+          await requestAssist(page, 'idle', version++);
+          await page.evaluate(() => showTools(false));
         }
       }
     }

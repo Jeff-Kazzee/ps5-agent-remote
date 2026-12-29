@@ -290,20 +290,28 @@
   html.full[data-place~="center"] #assistStatus { overflow: auto; }  /* A long message scrolls. The buttons always show. */
   html.full[data-place~="center"] #assistBox button { flex: none; }
   html.full[data-place="bottom center"] #assistBox { top: auto; bottom: 12px; }
+  html.full:root[data-place~="center"] #tools { z-index: 6; }  /* A request never lands on open Settings. Stop does. */
   html.full[data-place~="center"] #holdBar { max-width: calc(100vw - 300px); }
-  /* A tall, narrow window has no room beside it. There, Exit, Release all and Assist each get a row of their own. */
-  @media (max-aspect-ratio: 4/5) {
+  /* In a narrow window, Exit and Release all each get a row. */
+  @media (max-width: 520px), (max-aspect-ratio: 4/5) and (min-height: 640px) {
+    html.full[data-place~="center"] :is(#overlay, #assistBox) { --room-y: (100vh - 172px); }
+    html.full[data-place~="center"] :is(#assistBox, #tools) { max-height: calc(100vh - 172px); }
+    html.full[data-place~="center"] #holdBar { max-width: calc(100vw - 24px); }
+    html.full:root[data-place="bottom center"] #holdBar { top: 68px; }
+    html.full:root[data-place="top center"] #holdBar { bottom: 68px; }
+    html.full[data-place="bottom center"] #tools { top: 160px; }
+    html.full[data-place="top center"] #tools { bottom: 160px; }
+  }
+  /* In a tall one, Assist gets the next row, and the controller and Settings share the rest. */
+  @media (max-aspect-ratio: 4/5) and (min-height: 640px) {
     html.full[data-place~="center"] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 352px); }
     html.full[data-place~="center"] #assistBox { display: block; width: min(480px, 100vw - 24px); max-height: 168px; overflow: auto; }
     html.full[data-place~="center"] #assistControl:not(.stop) { width: auto; }
-    html.full[data-place~="center"] #holdBar { max-width: calc(100vw - 24px); }
-    html.full[data-place~="center"] #tools { max-height: calc(100vh - 172px); }
-    html.full:root[data-place="bottom center"] #holdBar { top: 68px; }
+    html.full[data-place~="center"] #tools { max-height: calc(100vh - 352px); }
     html.full[data-place="bottom center"] #assistBox { top: 164px; bottom: auto; }
-    html.full[data-place="bottom center"] #tools { top: 160px; }
-    html.full:root[data-place="top center"] #holdBar { bottom: 68px; }
     html.full[data-place="top center"] #assistBox { top: auto; bottom: 164px; }
-    html.full[data-place="top center"] #tools { bottom: 160px; }
+    html.full[data-place="bottom center"] #tools { top: 340px; }
+    html.full[data-place="top center"] #tools { bottom: 340px; }
   }
   #overlay .halves { display: flex; justify-content: center; align-items: end; gap: calc(var(--u) * .5); }
   #overlay .half { display: grid; gap: calc(var(--u) * .5); }
