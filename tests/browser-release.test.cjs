@@ -1280,7 +1280,8 @@ test('in full screen, every place keeps the whole controller, Release all and Ex
         await page.evaluate(look => changeLook(look), {place, size});
         assert.ok(await placed(page, place, {x: 0, y: 0, width, height}), name);
         assert.ok(await apart(page, '#overlay', '#fullBar'), `${name}: Settings and Exit`);
-        if (!holdMode) assert.ok(await clear('#fullTools') && await clear('#fullExit'), `${name}: Settings and Exit`);
+        // In a corner of a narrow window, Click to hold keeps Release all over these two. Esc still leaves.
+        if (!holdMode || place.includes('center')) assert.ok(await clear('#fullTools') && await clear('#fullExit'), `${name}: Settings and Exit`);
         await page.evaluate(() => { toggleHold('L2'); showHolds(); });
         assert.ok(await apart(page, '#overlay', '#holdBar') && await clear('#releaseHolds'), `${name}: Release all`);
         await page.locator('#releaseHolds').click();
@@ -1419,10 +1420,42 @@ for (const place of centers) {
       await did();
     }
 
-    // A waiting Assist request never covers the controller.
-    await page.setViewportSize({width: 1366, height: 768});
-    await requestAssist(page, 'waiting');
-    assert.ok(await apart(page, '#overlay', '#assistBox') && await clear('#assistControl') && await clear('#cancelRequest'));
+  });
+
+  test(`at the ${place}, an Assist request moves nothing and covers nothing at any window size`, async t => {
+    const {page} = await fullPage(t);
+    const clear = clearOn(page);
+    let version = 1;
+    const box = () => page.locator('#overlay').boundingBox();
+    // Every controller button gets a click in its middle.
+    const covered = () => page.locator('#overlay :is([data-b], [data-hold]):visible').evaluateAll(els => els.filter(el => {
+      const r = el.getBoundingClientRect();
+      return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }).map(el => el.dataset.b || el.dataset.hold));
+    for (const holdMode of [false, true]) {
+      await page.evaluate(on => { if ($('holdMode').checked !== on) $('holdMode').click(); }, holdMode);
+      for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 768], [911, 512], [800, 400], [640, 360], [600, 600], [768, 1024], [480, 800], [390, 844]]) {
+        await page.setViewportSize({width, height});
+        for (const size of [70, 100, 200]) {
+          const name = `size ${size}, ${width}x${height}, Click to hold ${holdMode}`;
+          await page.evaluate(look => changeLook(look), {place, size});
+          const before = await box();
+          for (const [phase, buttons] of [['waiting', ['#assistControl', '#cancelRequest']], ['active', ['#assistControl']]]) {
+            await requestAssist(page, phase, version++);
+            // A long title and message, so the text wraps.
+            await page.evaluate(() => { $('assistTitle').textContent = 'Assist Mode · Grand Theft Auto VI'; $('assistStatus').textContent = 'Enable Live view and check the Games row before starting.'; });
+            assert.deepEqual(await box(), before, `${name}, ${phase}: the controller stays put`);
+            assert.ok(await apart(page, '#overlay', '#assistBox'), `${name}, ${phase}: beside the controller`);
+            assert.ok(await inside(page, '#assistBox'), `${name}, ${phase}: on the screen`);
+            assert.deepEqual(await covered(), [], `${name}, ${phase}`);
+            await page.evaluate(() => { toggleHold('L2'); showHolds(); });
+            for (const id of [...buttons, '#fullTools', '#fullExit', '#releaseHolds']) assert.ok(await clear(id), `${name}, ${phase}: ${id}`);
+            await page.evaluate(() => leavePage());
+          }
+          await requestAssist(page, 'idle', version++);
+        }
+      }
+    }
   });
 }
 

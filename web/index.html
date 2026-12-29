@@ -236,7 +236,6 @@
   html.full[data-place~="left"] #fullBar, html.full:not([data-place~="left"]) #tools { left: 12px; }
   html.full #assistBox:has(.stop) { z-index: 8; }  /* Before it runs, Release all stays above it. */
   html.full #assistBox { position: fixed; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); width: min(480px, calc(100vw - 24px)); margin: 0; background: var(--panel); }
-  html.full[data-place="top center"] #assistBox { top: auto; bottom: 12px; }  /* Across from the controller. */
   #fullBar button { min-height: 48px; padding: 8px 14px; background: #10172bd9; border-color: #ffffff73; }
   html.full #tools:not(.open) { display: none; }
   html.full #tools { z-index: 6; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 96px); overflow: auto; padding: 4px 14px 14px;
@@ -272,16 +271,40 @@
   #look :is(button, select) { min-height: 44px; padding: 6px 12px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; font: inherit; }
   #look [data-color]::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; border: 1px solid #fff; border-radius: 50%; background: var(--swatch); vertical-align: -2px; }
   #look [aria-pressed="true"] { border-color: #a6caff; box-shadow: 0 0 0 2px #a6caff; }
-  html.onpicture #overlay {
+  html.onpicture :is(#overlay, #assistBox) {
     /* One unit is 16 pixels at normal size, and never so large that the controller leaves the picture or covers Exit. */
     --u: min(16px * var(--size), (var(--room-x) - 24px) / 26, var(--room-y) / var(--tall));
     --room-x: var(--wide); --room-y: (var(--wide) * 9 / 16 - 24px); --tall: 21;
+  }
+  html.onpicture #overlay {
     display: grid; justify-content: center; gap: calc(var(--u) * .5); padding: calc(var(--u) * .5);
     border-radius: calc(var(--u) * 2); font-size: calc(var(--u) * .9); color: var(--ink);
     background: color-mix(in srgb, var(--pad) calc(var(--fill) / 3), transparent);
   }
-  html.full #overlay { --room-x: 100vw; --room-y: (100vh - 100px); }
-  html:has(#holdMode:checked) #overlay { --tall: 31.5; }
+  html.full :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 100px); }
+  html:has(#holdMode:checked) :is(#overlay, #assistBox) { --tall: 31.5; }
+  /* A centered controller always leaves room for an Assist request on its right. So when one comes, nothing
+     moves under the mouse, and a click meant for the controller cannot start Assist. */
+  html.full[data-place~="center"] :is(#overlay, #assistBox) { --room-x: max(50vw, 100vw - 400px); }
+  html.full[data-place~="center"] #assistBox { left: auto; right: 12px; transform: none; width: min(480px, 50vw - 13 * var(--u) - 24px); max-height: calc(100vh - 100px); display: flex; flex-direction: column; }
+  html.full[data-place~="center"] #assistStatus { overflow: auto; }  /* A long message scrolls. The buttons always show. */
+  html.full[data-place~="center"] #assistBox button { flex: none; }
+  html.full[data-place="bottom center"] #assistBox { top: auto; bottom: 12px; }
+  html.full[data-place~="center"] #holdBar { max-width: calc(100vw - 300px); }
+  /* A tall, narrow window has no room beside it. There, Exit, Release all and Assist each get a row of their own. */
+  @media (max-aspect-ratio: 4/5) {
+    html.full[data-place~="center"] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 352px); }
+    html.full[data-place~="center"] #assistBox { display: block; width: min(480px, 100vw - 24px); max-height: 168px; overflow: auto; }
+    html.full[data-place~="center"] #assistControl:not(.stop) { width: auto; }
+    html.full[data-place~="center"] #holdBar { max-width: calc(100vw - 24px); }
+    html.full[data-place~="center"] #tools { max-height: calc(100vh - 172px); }
+    html.full:root[data-place="bottom center"] #holdBar { top: 68px; }
+    html.full[data-place="bottom center"] #assistBox { top: 164px; bottom: auto; }
+    html.full[data-place="bottom center"] #tools { top: 160px; }
+    html.full:root[data-place="top center"] #holdBar { bottom: 68px; }
+    html.full[data-place="top center"] #assistBox { top: auto; bottom: 164px; }
+    html.full[data-place="top center"] #tools { bottom: 160px; }
+  }
   #overlay .halves { display: flex; justify-content: center; align-items: end; gap: calc(var(--u) * .5); }
   #overlay .half { display: grid; gap: calc(var(--u) * .5); }
   #overlay .shoulders { gap: calc(var(--u) * .4); }
