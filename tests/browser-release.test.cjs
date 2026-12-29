@@ -703,6 +703,27 @@ const inside = async (page, inner) => {
   return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
 };
 
+// Every part of the button can be clicked, not just its middle.
+const clearOn = page => selector => page.locator(selector).evaluate(el => {
+  const r = el.getBoundingClientRect();
+  return [.05, .5, .95].every(x => [.1, .5, .9].every(y => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+});
+const places = ['bottom right', 'bottom center', 'bottom left', 'top right', 'top center', 'top left'];
+const centers = ['bottom center', 'top center'];
+const apart = async (page, one, two) => {
+  const [a, b] = [await page.locator(one).boundingBox(), await page.locator(two).boundingBox()];
+  return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+};
+// The controller sits where the place says, 12 pixels from each edge it names, inside `area`.
+const placed = async (page, place, area) => {
+  const box = await page.locator('#overlay').boundingBox(), [edge, side] = place.split(' ');
+  const gaps = {top: box.y - area.y, bottom: area.y + area.height - box.y - box.height,
+    left: box.x - area.x, right: area.x + area.width - box.x - box.width};
+  const near = (a, b) => Math.abs(a - b) <= 2;  // The page's picture has a 1 pixel border.
+  return near(gaps[edge], 12) && (side === 'center' ? near(gaps.left, gaps.right) : near(gaps[side], 12))
+    && Object.values(gaps).every(gap => gap >= 10);
+};
+
 test('the page shows the picture with the same controller on it, and tucks the rest away', async t => {
   const page = await remote(t);
   await page.evaluate(() => { showTools(false); $('extras').open = false; });
@@ -840,11 +861,7 @@ test('Esc in the middle of a click or Space on a Hold button cancels it', async 
 test('open Settings never covers Release all or Stop and take over, by mouse or keyboard', async t => {
   const page = await videoPage(t);
   let version = 1;
-  // Every part of the button can be clicked, not just its middle.
-  const clear = selector => page.locator(selector).evaluate(el => {
-    const r = el.getBoundingClientRect();
-    return [.05, .5, .95].every(x => [.1, .5, .9].every(y => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
-  });
+  const clear = clearOn(page);
   const tabTo = async selector => {
     await page.evaluate(() => $('live').focus());
     for (let i = 0; i < 80 && !await page.locator(selector).evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Shift+Tab');
@@ -853,7 +870,7 @@ test('open Settings never covers Release all or Stop and take over, by mouse or 
   for (const [width, height] of [[1366, 768], [1540, 788]]) {
     await page.setViewportSize({width, height});
     for (const layout of ['standard', 'left', 'right']) {
-      for (const place of layout === 'standard' ? ['bottom right', 'bottom left', 'top right', 'top left'] : ['bottom right']) {
+      for (const place of layout === 'standard' ? places : ['bottom right']) {
         const name = `${width} ${layout} ${place}`;
         await page.evaluate(() => { scrollTo(0, 0); showTools(true); });
         await page.locator(`[data-layout="${layout}"]`).click();
@@ -888,10 +905,7 @@ test('open Settings never covers Release all or Stop and take over, by mouse or 
 
 test('in small or zoomed windows, Release all and Live view stay clear', async t => {
   const page = await videoPage(t);
-  const clear = selector => page.locator(selector).evaluate(el => {
-    const r = el.getBoundingClientRect();
-    return [.05, .5, .95].every(x => [.1, .5, .9].every(y => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
-  });
+  const clear = clearOn(page);
   const holdMany = () => page.evaluate(() => {
     for (const name of ['L1', 'L2', 'R1', 'R2', 'UP', 'TRIANGLE', 'CIRCLE', 'SQUARE', 'CROSS']) toggleHold(name);
     showHolds();
@@ -914,7 +928,7 @@ test('in small or zoomed windows, Release all and Live view stay clear', async t
 
   await page.evaluate(() => setFull(true));
   await requestAssist(page, 'waiting');
-  for (const place of ['bottom right', 'bottom left', 'top right', 'top left']) {
+  for (const place of places) {
     await page.evaluate(place => { $('lookPlace').value = place; $('lookPlace').dispatchEvent(new Event('change', {bubbles: true})); }, place);
     await holdMany();
     assert.ok(await clear('#releaseHolds'), `full screen, ${place}, with a waiting request`);
@@ -1253,6 +1267,164 @@ test('the controller look is set by clicks, saved and never leaves the screen', 
   await openAll(page);
   assert.deepEqual(await page.evaluate(() => [$('lookPlace').value, $('lookSize').value]), ['bottom right', '200']);
 });
+
+test('in full screen, every place keeps the whole controller, Release all and Exit clear at any window size', async t => {
+  const {page} = await fullPage(t);
+  const clear = clearOn(page);
+  for (const holdMode of [false, true]) {
+    await page.evaluate(on => { if ($('holdMode').checked !== on) $('holdMode').click(); }, holdMode);
+    for (const [width, height] of [[1920, 1080], [1366, 768], [911, 512], [480, 800]]) {
+      await page.setViewportSize({width, height});
+      for (const place of places) for (const size of [70, 100, 200]) {
+        const name = `${place}, size ${size}, ${width}x${height}, Click to hold ${holdMode}`;
+        await page.evaluate(look => changeLook(look), {place, size});
+        assert.ok(await placed(page, place, {x: 0, y: 0, width, height}), name);
+        assert.ok(await apart(page, '#overlay', '#fullBar'), `${name}: Settings and Exit`);
+        if (!holdMode) assert.ok(await clear('#fullTools') && await clear('#fullExit'), `${name}: Settings and Exit`);
+        await page.evaluate(() => { toggleHold('L2'); showHolds(); });
+        assert.ok(await apart(page, '#overlay', '#holdBar') && await clear('#releaseHolds'), `${name}: Release all`);
+        await page.locator('#releaseHolds').click();
+        assert.equal(await page.locator('#held').textContent(), 'Held: none');
+      }
+    }
+  }
+});
+
+test('on the page, the center places stay on the picture, clear of Release all and Settings', async t => {
+  const page = await videoPage(t);
+  const clear = clearOn(page);
+  await page.evaluate(() => { showTools(false); scrollTo(0, 0); });
+  for (const place of centers) {
+    for (const holdMode of [false, true]) {
+      await page.evaluate(on => { if ($('holdMode').checked !== on) $('holdMode').click(); }, holdMode);
+      for (const [width, height] of [[1540, 788], [1024, 600], [800, 600]]) {
+        await page.setViewportSize({width, height});
+        for (const size of [100, 200]) {
+          const name = `${place}, size ${size}, ${width}x${height}, Click to hold ${holdMode}`;
+          await page.evaluate(look => { changeLook(look); toggleHold('L2'); showHolds(); }, {place, size});
+          assert.ok(await placed(page, place, await page.locator('#screenbox').boundingBox()), name);
+          assert.ok(await apart(page, '#overlay', '#holdBar') && await clear('#releaseHolds'), `${name}: Release all`);
+          await page.locator('#releaseHolds').click();
+        }
+      }
+    }
+    await page.evaluate(() => { $('holdMode').click(); changeLook({size: 100}); });
+    // Settings opens beside the controller, so every change to it shows at once.
+    await page.setViewportSize({width: 1366, height: 768});
+    await page.locator('#pageTools').click();
+    assert.ok(await apart(page, '#overlay', '#look'), `${place}: Settings on the page`);
+    await page.evaluate(() => setFull(true));
+    await page.locator('#fullTools').click();
+    assert.ok(await apart(page, '#overlay', '#tools'), `${place}: Settings in full screen`);
+    await page.evaluate(() => { setFull(false); scrollTo(0, 0); });
+    // On a phone the controller goes below the picture, in the middle.
+    await page.setViewportSize({width: 390, height: 844});
+    const [picture, below] = [await page.locator('#screenbox').boundingBox(), await page.locator('#overlay').boundingBox()];
+    assert.ok(below.y >= picture.y + picture.height && Math.abs(below.x * 2 + below.width - 390) <= 2, `${place}: phone`);
+  }
+});
+
+test('every place is chosen by mouse or keyboard alone, and is there after a reload', async t => {
+  const page = await remote(t);
+  const place = page.locator('#lookPlace');
+  const now = () => page.evaluate(() => [$('lookPlace').value, document.documentElement.dataset.place, JSON.parse(localStorage['ps5-remote-layout']).look.place]);
+  assert.deepEqual(await place.locator('option').evaluateAll(els => els.map(el => el.value)), places);
+  for (const wanted of places) {
+    await place.selectOption(wanted);
+    await page.reload();
+    await openAll(page);
+    assert.deepEqual(await now(), [wanted, wanted, wanted]);
+  }
+  await place.selectOption(places[0]);
+  await sent(page);
+  await place.focus();
+  for (const wanted of places.slice(1)) {
+    await page.keyboard.press('ArrowDown');
+    assert.deepEqual(await now(), [wanted, wanted, wanted]);
+  }
+  assert.deepEqual(await sent(page), [], 'choosing never presses the D-pad');
+  // The place belongs to the saved setup: it stays with the big buttons, and with size and see-through.
+  for (const wanted of centers) {
+    await page.evaluate(look => changeLook(look), {place: wanted, size: 130, clear: 20});
+    for (const side of ['left', 'right', 'standard']) {
+      await page.locator(`[data-layout="${side}"]`).click();
+      await page.reload();
+      await openAll(page);
+      assert.deepEqual(await now(), [wanted, wanted, wanted], side);
+      assert.deepEqual(await page.evaluate(() => [$('lookSize').value, $('lookClear').value]), ['130', '20']);
+    }
+  }
+});
+
+for (const place of centers) {
+  test(`at the ${place}, holds work by mouse and keyboard, and end with full screen`, async t => {
+    const {page, full, push, holding} = await fullPage(t);
+    const clear = clearOn(page);
+    const did = async () => (await sent(page)).map(m => [m.button || m.stick || m.type, m.action || m.phase].filter(Boolean).join(' '));
+    const tabTo = async selector => {
+      const there = () => page.locator(selector).evaluate(el => el === document.activeElement);
+      for (let i = 0; i < 60 && !await there(); i++) await page.keyboard.press('Tab');
+      assert.ok(await there(), `Tab reaches ${selector}`);
+    };
+    const middle = async () => assert.ok(await placed(page, place, {x: 0, y: 0, ...page.viewportSize()}));
+    await page.locator('#fullTools').click();
+    await page.locator('#lookPlace').selectOption(place);
+    await page.locator('#holdMode').check();
+    await page.locator('#toolsClose').click();
+    await middle();
+    for (const control of await page.locator('#overlay :is([data-b], [data-hold])').all()) {
+      assert.ok(await control.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), await control.evaluate(el => el.outerHTML));
+    }
+    await did();
+
+    // One mouse: walk, press Cross, look around, then let go of it all.
+    await page.locator('[data-hold="Right"]').click();
+    await page.locator('#overlay [data-b="CROSS"]').click();
+    assert.deepEqual(await did(), ['left start', 'CROSS press', 'CROSS release']);
+    await push('right', 1, 0);
+    assert.ok((await did()).every(what => what.startsWith('right ')));
+    assert.equal(await holding(), 'Held: Move Right');
+    await page.locator('#releaseHolds').click();
+    assert.deepEqual(await did(), ['release_all']);
+    assert.equal(await holding(), 'Held: none');
+
+    // The keyboard alone.
+    await tabTo('[data-hold="R2"]');
+    await did();  // Tab may pass through the browser's own buttons first, which lets go of everything.
+    await page.keyboard.press('Enter');
+    assert.equal(await holding(), 'Held: R2');
+    await tabTo('#releaseHolds');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await did(), ['R2 press', 'release_all']);
+
+    // A new window size moves the controller and keeps the hold. Leaving full screen, either way, ends it.
+    for (const leave of [() => page.locator('#fullExit').click(), () => page.evaluate(() => document.exitFullscreen())]) {
+      await page.setViewportSize({width: 1366, height: 768});
+      await page.locator('[data-hold="L2"]').click();
+      await page.setViewportSize({width: 911, height: 512});
+      await middle();
+      assert.equal(await holding(), 'Held: L2');
+      assert.ok(await clear('#releaseHolds') && await clear('#fullExit'));
+      assert.deepEqual(await did(), ['L2 press']);
+      await leave();
+      assert.deepEqual(await did(), ['release_all']);
+      assert.equal(await holding(), 'Held: none');
+      assert.deepEqual(await full(), [false, false]);
+      await page.locator('#full').click();
+      assert.deepEqual(await full(), [true, true]);
+      await middle();
+      await did();
+    }
+
+    // A waiting Assist request never covers the controller.
+    await page.setViewportSize({width: 1366, height: 768});
+    await requestAssist(page, 'waiting');
+    assert.ok(await apart(page, '#overlay', '#assistBox') && await clear('#assistControl') && await clear('#cancelRequest'));
+  });
+}
 
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);

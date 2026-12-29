@@ -200,7 +200,7 @@
   #assistBox:has(.stop) .stop { grid-column: 2; grid-row: 1 / 3; }
   html:has(#assistControl.stop) { scroll-padding-top: 152px; }
   #assistControl.stop { background: #ffdc9b; }
-  /* Full screen: the picture fills everything, with a see-through controller in one corner.
+  /* Full screen: the picture fills everything, with a see-through controller in a corner, or at the top or bottom center.
      --pad, --fill, --ink, --halo and --size come from the player's choices. */
   #overlay, #fullBar, #look { display: none; }
   #stage { position: relative; }
@@ -221,7 +221,8 @@
   html.onpicture[data-place~="bottom"] #overlay, html.onpicture[data-place~="top"] #holdBar { bottom: 12px; }
   html.onpicture[data-place~="top"] #overlay, html.onpicture[data-place~="bottom"] #holdBar { top: 12px; }
   html.onpicture[data-place~="right"] #overlay, html.onpicture[data-place~="left"] #holdBar { right: 12px; }
-  html.onpicture[data-place~="left"] #overlay, html.onpicture[data-place~="right"] #holdBar { left: 12px; }
+  html.onpicture[data-place~="left"] #overlay, html.onpicture:not([data-place~="left"]) #holdBar { left: 12px; }
+  html.onpicture:root[data-place~="center"] #overlay { left: 0; right: 0; width: fit-content; margin-inline: auto; }
   html.full body { overflow: hidden; }
   html.full main { visibility: hidden; }  /* Also keeps Tab away from what the picture covers. */
   html.full :is(#screenbox, #overlay, #fullBar, #tools, #holdBar, #assistBox) { visibility: visible; }
@@ -231,10 +232,11 @@
   html.full:root #holdBar { z-index: 7; }
   html.full[data-place~="top"] #fullBar { bottom: 12px; }
   html.full[data-place~="bottom"] #fullBar { top: 12px; }
-  html.full[data-place~="right"] #fullBar, html.full[data-place~="left"] #tools { right: 12px; }
-  html.full[data-place~="left"] #fullBar, html.full[data-place~="right"] #tools { left: 12px; }
+  html.full:not([data-place~="left"]) #fullBar, html.full[data-place~="left"] #tools { right: 12px; }
+  html.full[data-place~="left"] #fullBar, html.full:not([data-place~="left"]) #tools { left: 12px; }
   html.full #assistBox:has(.stop) { z-index: 8; }  /* Before it runs, Release all stays above it. */
   html.full #assistBox { position: fixed; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); width: min(480px, calc(100vw - 24px)); margin: 0; background: var(--panel); }
+  html.full[data-place="top center"] #assistBox { top: auto; bottom: 12px; }  /* Across from the controller. */
   #fullBar button { min-height: 48px; padding: 8px 14px; background: #10172bd9; border-color: #ffffff73; }
   html.full #tools:not(.open) { display: none; }
   html.full #tools { z-index: 6; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 96px); overflow: auto; padding: 4px 14px 14px;
@@ -242,13 +244,14 @@
   /* Across from the controller, so every change to it shows at once. */
   html.full[data-place~="bottom"] #tools { top: 84px; }
   html.full[data-place~="top"] #tools { bottom: 84px; }
+  html.full[data-place~="center"] #tools { width: min(560px, 100vw - 24px, max(320px, 50vw - 232px)); }  /* Beside it. */
   html.full :is(#full, #pageTools) { display: none; }
   html.full #look { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   html:not(.full) .open #look {
     display: grid; gap: 10px; position: absolute; z-index: 6; top: 12px; width: min(440px, 100% - 24px); max-height: calc(var(--wide, 100vh) * 9 / 16 - 24px);
     overflow: auto; padding: 14px; background: var(--panel); border: 1px solid #65708a; border-radius: 16px;
   }
-  html[data-place~="right"]:not(.full) #look { left: 12px; }
+  html:not(.full, [data-place~="left"]) #look { left: 12px; }
   html[data-place~="left"]:not(.full) #look { right: 12px; }
   /* Beside the big buttons, Settings covers only the picture, not Live view below it. */
   @media (min-width: 981px) {
@@ -257,7 +260,7 @@
   /* What is held stays beside the open Settings, so neither covers the other. */
   @media (min-width: 761px) {
     html.onpicture:not(.full):has(#tools.open) #holdBar { max-width: calc(100% - 476px); }
-    html.onpicture[data-place~="right"]:not(.full):has(#tools.open) #holdBar { left: 464px; }
+    html.onpicture:not(.full, [data-place~="left"]):has(#tools.open) #holdBar { left: 464px; }
     html.onpicture[data-place~="left"]:not(.full):has(#tools.open) #holdBar { right: 464px; }
   }
   #look div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
@@ -322,6 +325,11 @@
   #feedback p { margin: 8px 0 14px; }
   #feedback button { min-height: 48px; padding: 8px 18px; }
   #feedbackSend { color: #10172b; background: #a6caff; font-weight: 700; }
+  /* In the center, Release all sits across from the controller, and Settings beside it at normal size. */
+  @media (min-width: 761px) {
+    html.onpicture[data-place~="center"]:not(.full) #overlay { --room-y: (var(--wide) * 9 / 16 - 100px); }
+    html.onpicture[data-place~="center"]:not(.full) .open #look { width: min(440px, max(320px, 50% - 232px)); }
+  }
   /* On a small window the picture has no room for the controller, so it goes below. */
   @media (max-width: 760px) {
     header.card { flex-wrap: wrap; }
@@ -431,8 +439,8 @@
         <label class="toggle"><input id="platformer" type="checkbox"> Platformer mode (like Minecraft): adds Jump forward</label>
         <div>
           <label>Place <select id="lookPlace">
-            <option value="bottom right">Bottom right</option><option value="bottom left">Bottom left</option>
-            <option value="top right">Top right</option><option value="top left">Top left</option>
+            <option value="bottom right">Bottom right</option><option value="bottom center">Bottom center</option><option value="bottom left">Bottom left</option>
+            <option value="top right">Top right</option><option value="top center">Top center</option><option value="top left">Top left</option>
           </select></label>
           <label>Size <input type="range" id="lookSize" min="70" max="200" step="5"></label>
           <label>See-through <input type="range" id="lookClear" min="0" max="100" step="5"></label>

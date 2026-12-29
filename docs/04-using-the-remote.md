@@ -59,8 +59,9 @@ choice is remembered.
 A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
 
-**Settings** changes its corner, size and color, how see-through it is and which
-buttons show. You see each change at once. If small buttons are hard to hit,
+**Settings** changes its place, size and color, how see-through it is and which
+buttons show. **Place** has the four corners, **Top center** and **Bottom center**.
+You see each change at once. If small buttons are hard to hit,
 make it bigger with **Size**. Click a slider's line to move it there. The choices
 are saved in this browser. **Reset look** goes back to the original.
 
