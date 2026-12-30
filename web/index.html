@@ -813,7 +813,7 @@ function renderAssist(view) {
   const reviewFirst = box.dataset.review === "first";
   if (box.dataset.review !== "done") {
     window.removeEventListener("wheel", reviewWheel, true);
-    guardedMouse = guardedTap = tapEnd = null;
+    guardedMouse = guardedTap = null;
     forgetScroll();
     startSecond(false);
   }
@@ -848,18 +848,21 @@ function renderAssist(view) {
 // The window can still change and bring Start under the pointer. So a click on Start counts only after the
 // pointer has left the place where it was at the review. Screen positions stay true when the page moves.
 // A tap or pen stroke must never count as moving a parked mouse.
-let mouseAt, guardedMouse, dragEnd, guardedTap, tapEnd, guardedPress, scrollInput;
+let mouseAt, guardedMouse, guardedTap, scrollInput;
 const screenPoint = e => ({x: e.screenX, y: e.screenY});
-const nearReview = (a, b) => b && Math.hypot(a.x - b.x, a.y - b.y) <= 24;
+// A drag may happen on Review itself or on a later retry. Guard both ends
+// of Review and the latest drag endpoint independently for each input type.
+function nearReview(at, guard) {
+  return guard && [guard.start, guard.end, guard.dragEnd].some(p => p && Math.hypot(at.x - p.x, at.y - p.y) <= 24);
+}
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
   if (e.pointerType !== "mouse") return;
   mouseAt = screenPoint(e);
   if (!guardedMouse) return;
-  if (guardedMouse.unknown) guardedMouse = mouseAt;
+  if (!guardedMouse.start) guardedMouse.start = mouseAt;
   if (type !== "pointermove") return;
-  // A retry at either end of a held drag is still part of the same gesture.
-  if (e.buttons) dragEnd = mouseAt;
-  else if (!nearReview(mouseAt, guardedMouse) && !nearReview(mouseAt, dragEnd)) guardedMouse = null;
+  if (e.buttons) guardedMouse.dragEnd = mouseAt;
+  else if (!nearReview(mouseAt, guardedMouse)) guardedMouse = null;
 }, true);
 document.documentElement.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") mouseAt = null; });
 
@@ -869,11 +872,15 @@ const scrolled = () => (isFull() ? 0 : scrollY) + $("assistBox").scrollTop;
 function forgetScroll() { scrollInput = null; }
 for (const type of ["keydown", "pointerdown", "resize", "blur"]) window.addEventListener(type, forgetScroll, true);
 function reviewWheel(e) {
-  if (!guardedMouse || guardedMouse.unknown || assistPointer != null || e.buttons || e.ctrlKey || !e.deltaY) {
+  if (!guardedMouse?.start || assistPointer || e.buttons || e.ctrlKey || !e.deltaY) {
     forgetScroll();
     return;
   }
-  if (scrollInput?.kind !== "mouse") scrollInput = {kind: "mouse", from: scrolled(), delta: 0};
+  // At a scroll boundary a wheel turn can move nothing. Never subtract it
+  // from the next deliberate scroll back into the page.
+  if (scrollInput?.kind !== "mouse" || scrollInput.delta * e.deltaY < 0) {
+    scrollInput = {kind: "mouse", from: scrolled(), delta: 0};
+  }
   scrollInput.delta += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
 }
 window.addEventListener("touchmove", e => {
@@ -885,7 +892,7 @@ window.addEventListener("scroll", () => {
   const distance = scrolled() - scrollInput.from;
   if (Math.abs(distance) <= 24) return;
   if (scrollInput.kind === "mouse" && Math.sign(distance) * scrollInput.delta > 24) guardedMouse = null;
-  if (scrollInput.kind === "touch") guardedTap = tapEnd = null;
+  if (scrollInput.kind === "touch") guardedTap = null;
 }, true);
 function startSecond(second) {
   const control = $("assistControl"), cancel = $("cancelRequest");
@@ -898,17 +905,12 @@ function stopAssist() {
 }
 $("cancelRequest").addEventListener("click", stopAssist);
 $("assistControl").addEventListener("pointerdown", e => {
-  assistPointer = canSend() && e.button === 0 ? e.pointerId : null;
-  guardedPress = false;
-  // A pen can generate a click at the far end of a drag. Remember where it began.
-  if (e.pointerType !== "mouse" && guardedTap && $("assistBox").dataset.review === "done") {
-    const at = screenPoint(e);
-    guardedPress = nearReview(at, guardedTap) || nearReview(at, tapEnd);
-  }
+  assistPointer = canSend() && e.button === 0 ? {id: e.pointerId, at: screenPoint(e)} : null;
 });
 $("assistControl").addEventListener("pointercancel", forgetConsent);
 $("assistControl").addEventListener("click", e => {
-  if (!assistView || (e.detail && e.pointerId !== assistPointer)) return;
+  const press = e.detail ? assistPointer : null;
+  if (!assistView || (e.detail && (!press || e.pointerId !== press.id))) return;
   assistPointer = null;
   if (assistView?.phase === "ended") {
     $("assistBox").hidden = $("reviewAssist").hidden = true;
@@ -919,9 +921,8 @@ $("assistControl").addEventListener("click", e => {
   if (assistView.phase !== "waiting") return;
   if ($("assistBox").dataset.review === "first") {
     $("assistBox").dataset.review = "done";
-    guardedMouse = mouseAt || {unknown: true};
-    dragEnd = tapEnd = null;
-    guardedTap = e.detail ? screenPoint(e) : null;
+    guardedTap = press ? {start: press.at, end: screenPoint(e)} : null;
+    guardedMouse = press && e.pointerType === "mouse" ? {...guardedTap} : {start: mouseAt};
     startSecond(true);
     $("assistControl").textContent = "Start Assist";
     $("assistTitle").focus({preventScroll: true});  // So a second Enter or Space does not start it.
@@ -933,9 +934,10 @@ $("assistControl").addEventListener("click", e => {
     return;
   }
   const at = screenPoint(e);
-  if (e.detail && guardedPress && !nearReview(at, guardedTap)) tapEnd = at;
-  const guarded = e.pointerType === "mouse" ? guardedMouse : guardedPress || nearReview(at, guardedTap) || nearReview(at, tapEnd);
-  if (e.detail && guarded && $("assistBox").dataset.review) {
+  const mouse = e.pointerType === "mouse";
+  const guard = mouse ? guardedMouse : guardedTap;
+  if (press && guard && (mouse || nearReview(press.at, guard) || nearReview(at, guard))) {
+    if (!nearReview(at, guard)) guard.dragEnd = at;
     $("assistStatus").textContent = "Move away from this spot first, then choose Start Assist. Or press Enter.";
     return;
   }
