@@ -59,10 +59,28 @@ choice is remembered.
 A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
 
-**Settings** changes its corner, size and color, how see-through it is and which
-buttons show. You see each change at once. If small buttons are hard to hit,
-make it bigger with **Size**. Click a slider's line to move it there. The choices
-are saved in this browser. **Reset look** goes back to the original.
+New profiles start with **Floating** at the bottom right. Open the sliders
+icon to switch to **Fixed** for the original controller with no drag handles.
+Each mode remembers its own position, size, colors and visible buttons.
+Switching modes releases held inputs. Your one-handed layout, favorites
+and Click to hold setting stay with you.
+
+Drag the dotted grip at the top of the floating controller to move it. Drag the
+striped corner to resize it. Neither grip presses a game button. You can
+also Tab to either grip and use the arrow keys. Hold Shift for a one-pixel
+move. Esc cancels a drag.
+
+Open the sliders icon for **Size**, **Click to hold** and **Place**. Choose
+one of the four corners, **Top center** or **Bottom center** to return to a
+preset. **All settings** includes colors, transparency and which buttons
+show. **Reset to default** restores the size, place and appearance of the
+current mode only. Choose **Got it** to dismiss the first-use tip.
+
+This browser remembers the size and relative position. A smaller window
+can temporarily limit the size or move the controller clear of controls.
+On narrow pages the controller sits below the picture. Widen the window
+or enter full screen to move it again. Your saved position returns.
+If a control is too small, enlarge the window before playing.
 
 ## Full screen
 
@@ -116,8 +134,9 @@ choose a **Move** direction, then drag the right stick. Game compatibility has n
 
 On **Games**, start one tile to the left of an installed Terraria tile.
 Turn on **Live view** and ask a connected assistant that can read images
-to open Terraria with Assist Mode. Check the requested title beside the
-picture and choose **Start Assist**. The same button becomes **Stop and
+to open Terraria with Assist Mode. On the page, choose **Review Assist**
+above the picture to see the request. In full screen the request appears
+beside the controller. Check the requested title and choose **Start Assist**. The same button becomes **Stop and
 take over**. Click it, activate it with Enter or Space, or press a manual
 controller button to take control. Keep this tab visible. Losing focus
 cancels assistance. Use a second device or a client that can keep working
