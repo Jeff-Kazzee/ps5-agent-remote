@@ -225,7 +225,7 @@
   html.onpicture:root[data-place~="center"] #overlay { left: 0; right: 0; width: fit-content; margin-inline: auto; }
   html.full body { overflow: hidden; }
   html.full main { visibility: hidden; }  /* Also keeps Tab away from what the picture covers. */
-  html.full :is(#screenbox, #overlay, #fullBar, #tools, #holdBar, #assistBox) { visibility: visible; }
+  html.full :is(#screenbox, #overlay, #fullBar, #tools, #holdBar, #assistBox, #padStatus) { visibility: visible; }
   html.full #screenbox { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0; background-color: #000; }
   html.full #fullBar { display: flex; gap: 6px; }
   html.full:root :is(#overlay, #fullBar, #tools, #holdBar) { position: fixed; z-index: 4; margin: 0; }
@@ -376,7 +376,11 @@
   #overlay .middle button, #overlay #holdPanel button { line-height: 1.08; padding: 0; }
   #overlay .middle button { font-size: calc(1.12 * var(--u)); }
   #overlay #holdPanel button { font-size: calc(1.06 * var(--u)); }
-  #overlay #holdPanel button[aria-pressed="true"]::after { content: none; }
+  #overlay #holdPanel button[aria-pressed="true"] { position: relative; }
+  #overlay #holdPanel button[aria-pressed="true"]::after {
+    content: "✓"; position: absolute; top: -.4em; right: -.25em; border-radius: 50%;
+    background: #ffdc9b; color: #10172b; line-height: 1; padding: .1em; box-shadow: 0 0 0 1px #10172b;
+  }
   #overlay #holdPanel button[aria-pressed="true"] { background: #ffdc9b; }
   html.full:has(#overlay.custom) #assistBox { width: min(480px, var(--free-side)); }
   html.full.requestLeft:has(#overlay.custom) #assistBox { left: 12px; right: auto; }
@@ -1205,8 +1209,11 @@ for (const handle of [$("movePad"), $("resizePad")]) {
       const {area, dx, dy} = padArea(), r = pad.getBoundingClientRect();
       const step = direction * (e.shiftKey ? 1 : 12);
       const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
-      placePad((r.x - area.x - 12 + (horizontal ? step : 0)) / (dx || 1),
-        (r.y - area.y - 12 + (horizontal ? 0 : step)) / (dy || 1));
+      // Start from the saved intent. In portrait fullscreen the reserved Assist
+      // row may temporarily keep the rendered pad away from this coordinate.
+      const x = look.position?.x ?? (r.x - area.x - 12) / (dx || 1);
+      const y = look.position?.y ?? (r.y - area.y - 12) / (dy || 1);
+      placePad(x + (horizontal ? step / (dx || 1) : 0), y + (horizontal ? 0 : step / (dy || 1)));
     }
     savePad();
   });

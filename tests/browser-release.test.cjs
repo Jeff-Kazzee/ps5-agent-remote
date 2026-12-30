@@ -1596,6 +1596,27 @@ test('custom location stays in bounds with Hold, Settings and Assist, and preset
   assert.equal(await page.evaluate(() => JSON.parse(localStorage['ps5-remote-layout']).look.position), undefined);
 });
 
+test('keyboard moves a held pad across the portrait Assist row in both directions', async t => {
+  const {page, holding} = await fullPage(t);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.evaluate(() => { $('holdMode').click(); changeLook({position: {x: .5, y: .9}}); });
+  await page.locator('[data-hold="L2"]').click();
+  await sent(page);
+  await page.locator('#movePad').focus();
+  for (const key of ['ArrowUp', 'ArrowDown']) {
+    for (let i = 0; i < 60; i++) await page.keyboard.press(key);
+    const box = await page.locator('#overlay').boundingBox();
+    assert.ok(key === 'ArrowUp' ? box.y < 20 : box.y + box.height > 824, key);
+    assert.equal(await holding(), 'Held: L2');
+    assert.equal(await page.locator('#padStatus').evaluate(el => getComputedStyle(el).visibility), 'visible');
+    assert.match(await page.locator('#padStatus').textContent(), /% down/);
+    assert.match(await page.locator('[data-hold="L2"]').evaluate(el => getComputedStyle(el, '::after').content), /✓/);
+  }
+  assert.deepEqual(await sent(page), []);
+  await page.locator('#releaseHolds').click();
+  assert.equal(await holding(), 'Held: none');
+});
+
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);
   const pad = page.locator('[data-stick="right"]');
