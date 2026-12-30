@@ -466,7 +466,71 @@ test('late Space or click on Stop cannot consent to a replacement request', asyn
     assert.deepEqual(commands.map(c => c.type), reason === 'blur' ? ['release_all'] : [], reason);
   }
   await control.click();
+  assert.deepEqual(await sent(page), [], 'it replaced a request, so it is reviewed first');
+  await control.click();
   assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
+});
+
+// The whole click or key press comes after the new request, meant for what the button said before.
+test('a click or key meant for Dismiss, Stop or another request never starts the one that replaced it', async t => {
+  const page = await remote(t);
+  const control = page.locator('#assistControl');
+  await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
+  let version = 1;
+  const show = (phase, id) => page.evaluate(view => sockets.at(-1).onmessage({data: JSON.stringify({type: 'assist', view})}),
+    {phase, request_id: id, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.', version: version++});
+  const start = async id => assert.deepEqual((await sent(page)).filter(m => m.type !== 'release_all').map(m => [m.type, m.request_id]), [['assist_start', id]]);
+  for (const full of [false, true]) {
+    await page.evaluate(full => { showTools(false); setFull(full); }, full);
+    await sent(page);  // Entering full screen lets go of everything.
+    for (const before of ['ended', 'active', 'waiting']) for (const way of ['click', 'double click', 'Enter', 'Space']) {
+      const name = `${full ? 'full screen' : 'page'}, ${before}, ${way}`, old = `old ${name}`, next = `next ${name}`;
+      await show('waiting', old);
+      assert.equal(await control.textContent(), 'Start Assist', `${name}: nothing was replaced`);
+      if (before !== 'waiting') await show(before, old);
+      await control.focus();
+      await control.hover();
+      if (before !== 'ended') await show('ended', old);
+      await show('waiting', next);
+      if (way === 'click') await control.click();
+      else if (way === 'double click') await control.dblclick();
+      else { await page.keyboard.press(way); await page.keyboard.press(way); }
+      assert.deepEqual(await sent(page), [], name);
+      assert.equal(await control.textContent(), 'Start Assist', `${name}: reviewed`);
+      if (way !== 'double click') assert.equal(await page.evaluate(() => document.activeElement.id), 'assistTitle', name);
+      // Progress on the same request does not ask again. Tab goes to Start.
+      await show('waiting', next);
+      if (way.includes('click')) await control.click();
+      else { await page.keyboard.press('Tab'); await page.keyboard.press(way); }
+      await start(next);
+      await show('ended', next);
+      await control.click();  // Dismiss
+      assert.equal(await page.locator('#assistBox').isVisible(), false, name);
+      assert.deepEqual(await sent(page), [], name);
+    }
+  }
+});
+
+test('a request that came while the connection was lost is reviewed first, and the same one is not', async t => {
+  const page = await remote(t);
+  const control = page.locator('#assistControl');
+  const show = id => page.evaluate(id => sockets.at(-1).onmessage({data: JSON.stringify({type: 'assist',
+    view: {phase: 'waiting', request_id: id, title: 'Terraria', message: '', version: 1}})}), id);
+  const reconnect = async () => {
+    const count = await page.evaluate(() => sockets.length);
+    await page.evaluate(() => sockets.at(-1).close());
+    await page.waitForFunction(count => sockets.length > count, count);
+  };
+  await show('one');
+  await reconnect();
+  await show('one');
+  assert.equal(await control.textContent(), 'Start Assist');
+  await reconnect();
+  await show('two');
+  assert.equal(await control.textContent(), 'Review request');
+  await reconnect();
+  await show('two');
+  assert.equal(await control.textContent(), 'Review request', 'a lost connection is not a review');
 });
 
 test('an active drag cannot leave a phantom fixed direction', async t => {

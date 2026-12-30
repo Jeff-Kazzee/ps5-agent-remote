@@ -782,7 +782,7 @@
 </dialog>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq, manualKey, assistView, assistPointer;
+let ws, inputSeq, manualKey, assistView, assistPointer, assistShown, reviewFirst = false;
 function forgetConsent() {
   assistPointer = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
@@ -798,13 +798,18 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
+  // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
+  // meant for the old one can land here, however late. So the first one only reviews it.
+  if (view.phase !== "waiting") reviewFirst = false;
+  else if (!$("assistBox").hidden && view.request_id !== assistShown) reviewFirst = true;
+  assistShown = view.request_id;  // Also remembered while the connection is lost.
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
   $("reviewAssist").hidden = view.phase !== "waiting" && view.phase !== "ended";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
   $("assistStatus").textContent = view.message;
   $("cancelRequest").hidden = view.phase !== "waiting";
-  $("assistControl").textContent = view.phase === "waiting" ? "Start Assist" :
+  $("assistControl").textContent = reviewFirst ? "Review request" : view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
   // A hidden button drops focus to the page, where Enter means Cross.
@@ -836,6 +841,13 @@ $("assistControl").addEventListener("click", e => {
   }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
+  if (reviewFirst) {
+    reviewFirst = false;
+    $("assistControl").textContent = "Start Assist";
+    $("assistTitle").focus({preventScroll: true});  // A second Enter or Space must not start it either.
+    return;
+  }
+  if (e.detail > 1) return;  // Nor the second half of a double-click.
   if (!canSend() || !$("live").checked || !pictureShown()) {
     $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
     return;
