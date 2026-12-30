@@ -496,12 +496,12 @@ test('clicks and keys meant for Dismiss, Stop or another request never start the
       } else {
         await control.focus();
         await show('waiting', next);
-        assert.match(await page.locator('#assistStatus').textContent(), /Review it first/, name);
+        assert.match(await page.locator('#assistStatus').innerText(), /Review it first/, name);
         if (way === 'click') await control.click();
         else for (let i = 0; i < 3; i++) await page.keyboard.press(way);
         assert.deepEqual(await assists(), [], name);
         assert.equal(await control.textContent(), 'Start Assist', `${name}: reviewed`);
-        assert.doesNotMatch(await page.locator('#assistStatus').textContent(), /Review it first/, name);
+        assert.doesNotMatch(await page.locator('#assistStatus').innerText(), /Review it first/, name);  // Only what can be seen.
         assert.equal(await page.evaluate(() => document.activeElement.id), 'assistTitle', name);
         await show('waiting', next);  // Progress on the same request does not ask again.
         if (way === 'click') await control.click();
@@ -542,6 +542,10 @@ test('after a review, more clicks on the same spot can only cancel, in any windo
         return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
       }, [full, place, version]);
       version += 3;
+      assert.ok(await page.evaluate(s => {
+        const r = $('cancelRequest').getBoundingClientRect(), box = $('assistBox').getBoundingClientRect();
+        return r.width && r.right <= box.right && r.bottom <= box.bottom && (r.left >= s.right + 8 || r.top >= s.bottom + 8);
+      }, spot), `${name}: Cancel shows before the review too, with a gap`);
       await sent(page);
       const x = (spot.left + spot.right) / 2, y = (spot.top + spot.bottom) / 2;
       const edges = [[spot.right - 3, y], [spot.left + 3, y], [x, spot.top + 3], [x, spot.bottom - 3]];
@@ -557,6 +561,62 @@ test('after a review, more clicks on the same spot can only cancel, in any windo
       assert.ok(types.length >= 6 && types.every(type => type === 'assist_stop'), `${name}: ${types}`);
       await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
     }
+  }
+});
+
+test('after a review, a window that changes by a pixel cannot put Start under the next click', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
+  let version = 1;
+  for (const [width, height] of [[390, 844], [600, 800], [800, 400], [1366, 768]]) for (const full of [false, true]) for (const place of full ? places : ['bottom right'])
+    for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0]]) {
+      const name = `${width}x${height}, ${full ? place : 'page'}, ${dx} ${dy}`;
+      await page.setViewportSize({width, height});
+      const spot = await page.evaluate(([full, place, version]) => {
+        showTools(false);
+        setFull(full);
+        changeLook({place});
+        const show = (phase, request_id, i) => renderAssist({phase, request_id, version: version + i, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+        show('waiting', 'old', 0); show('ended', 'old', 1); show('waiting', 'next', 2);
+        $('assistControl').scrollIntoView({block: 'nearest'});
+        const r = $('assistControl').getBoundingClientRect();
+        return {x: (r.left + r.right) / 2, top: r.top, bottom: r.bottom};
+      }, [full, place, version]);
+      version += 3;
+      await page.mouse.click(spot.x, spot.bottom - 3);
+      assert.equal(await page.locator('#assistControl').textContent(), 'Start Assist', `${name}: reviewed`);
+      await page.setViewportSize({width: width + dx, height: height + dy});
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await sent(page);
+      await page.mouse.click(spot.x, spot.bottom - 3);
+      await page.mouse.click(spot.x, spot.top + 3);
+      const types = (await sent(page)).map(m => m.type).filter(type => type !== 'release_all');
+      assert.ok(types.length && types.every(type => type === 'assist_stop'), `${name}: ${types}`);
+      await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
+    }
+});
+
+test('after a review, moving or resizing the controller keeps Cancel in its box', async t => {
+  const page = await remote(t);
+  let version = 1;
+  for (const [width, height] of [[800, 400], [1024, 600], [1366, 768]]) for (const place of places) for (const look of [{size: 200}, {position: {x: .55, y: .5}}]) {
+    await page.setViewportSize({width, height});
+    assert.ok(await page.evaluate(([place, look, version]) => {
+      showTools(false);
+      setFull(true);
+      changeLook({place, size: 70, position: null});
+      const show = (phase, request_id, i) => renderAssist({phase, request_id, version: version + i, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+      show('waiting', 'old', 0); show('ended', 'old', 1); show('waiting', 'next', 2);
+      $('assistControl').click();
+      changeLook(look);
+      const box = $('assistBox').getBoundingClientRect();
+      return ['cancelRequest', 'assistControl'].every(id => {
+        const r = $(id).getBoundingClientRect();
+        return r.width && r.left >= box.left && r.right <= box.right;
+      });
+    }, [place, look, version]), `${width}x${height}, ${place}, ${JSON.stringify(look)}`);
+    version += 3;
+    await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
   }
 });
 
@@ -610,6 +670,12 @@ test('a request that came while the connection was lost is reviewed first, and t
   await reconnect();
   await show('two');
   assert.equal(await control.textContent(), 'Review request', 'a lost connection is not a review');
+  const state = await page.evaluate(() => {  // The message changes when the connection goes. A review then still works.
+    sockets.at(-1).close();
+    $('assistControl').click();
+    return [$('assistControl').textContent, $('assistStatus').innerText];
+  });
+  assert.deepEqual(state, ['Start Assist', 'Disconnected. Check the remote before continuing.']);
 });
 
 test('an active drag cannot leave a phantom fixed direction', async t => {

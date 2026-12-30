@@ -202,9 +202,10 @@
   #assistStatus { margin: 6px 0; }
   #assistBox button { min-height: 48px; white-space: normal; }
   #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
-  /* After a review, Start comes second, with a gap so a shaky click on Cancel cannot reach it. */
-  #cancelRequest + #assistControl { margin-top: 12px; }
-  html.full #assistBox:has(#cancelRequest + #assistControl) { margin-bottom: -12px; }  /* At the bottom, make room below. */
+  /* A request that replaced another has two equal buttons with a gap. The review only swaps them, so nothing moves. */
+  #assistBox[data-review] button { width: 100%; }
+  #assistBox[data-review] button + button { margin-top: 12px; }
+  #assistBox[data-review="done"] #assistStatus span { visibility: hidden; }
   #assistBox:has(.stop) {
     position: sticky; top: 0; z-index: 8; background: var(--panel);
     display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
@@ -348,8 +349,8 @@
     html.full[data-place] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 352px); }
     html.full:root[data-place] #assistBox { display: block; width: min(480px, 100vw - 24px); max-height: 168px; overflow: auto; }
     html.full[data-place] #assistControl:not(.stop) { width: auto; }
-    html.full[data-place] #cancelRequest + #assistControl { margin: 0 0 0 12px; }
-    html.full #assistBox:has(#cancelRequest + #assistControl) { margin-bottom: 0; }
+    html.full[data-place] #assistBox[data-review] button { width: calc(50% - 14px); vertical-align: top; }
+    html.full[data-place] #assistBox[data-review] button + button { margin: 0 0 0 12px; }
     html.full[data-place] #tools { max-height: calc(100vh - 352px); }
     html.full[data-place~="bottom"] #assistBox { top: 164px; bottom: auto; }
     html.full[data-place~="top"] #assistBox { top: auto; bottom: 164px; }
@@ -787,7 +788,7 @@
 </dialog>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq, manualKey, assistView, assistPointer, assistShown, reviewFirst = false;
+let ws, inputSeq, manualKey, assistView, assistPointer, assistShown;
 function forgetConsent() {
   assistPointer = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
@@ -805,16 +806,22 @@ function renderAssist(view) {
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
-  const replaced = view.request_id !== assistShown;
-  if (view.phase !== "waiting") reviewFirst = false;
-  else if (!$("assistBox").hidden && replaced) reviewFirst = true;
-  if (view.phase !== "waiting" || replaced) startSecond(false);
+  const box = $("assistBox");
+  if (view.phase !== "waiting") delete box.dataset.review;
+  else if (!box.hidden && view.request_id !== assistShown) box.dataset.review = "first";
+  const reviewFirst = box.dataset.review === "first";
+  if (box.dataset.review !== "done") startSecond(false);
   assistShown = view.request_id;  // Also remembered while the connection is lost.
   assistView = view;
-  $("assistBox").hidden = view.phase === "idle";
+  box.hidden = view.phase === "idle";
   $("reviewAssist").hidden = view.phase !== "waiting" && view.phase !== "ended";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
-  $("assistStatus").textContent = (reviewFirst ? "New request. Review it first. " : "") + view.message;
+  $("assistStatus").textContent = view.message;
+  if (box.dataset.review) {  // After the review this is hidden but keeps its space.
+    const note = document.createElement("span");
+    note.textContent = " New request. Review it first.";
+    $("assistStatus").append(note);
+  }
   $("cancelRequest").hidden = view.phase !== "waiting";
   $("assistControl").textContent = reviewFirst ? "Review request" : view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
@@ -822,7 +829,7 @@ function renderAssist(view) {
   // A hidden button drops focus to the page, where Enter means Cross.
   if (focused === $("reviewAssist") && $("reviewAssist").hidden) {
     focusView();
-  } else if (view.phase === "idle" && $("assistBox").contains(focused)) {
+  } else if (view.phase === "idle" && box.contains(focused)) {
     focusView();
   } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
              (view.phase !== "waiting" && focused === $("cancelRequest"))) {
@@ -835,17 +842,9 @@ function renderAssist(view) {
 // So more clicks on the same spot, fast or slow, never start Assist.
 function startSecond(second) {
   const control = $("assistControl"), cancel = $("cancelRequest");
-  coverSpot(second);
   if (second) control.before(cancel);
   else if (control.nextElementSibling !== cancel) control.after(cancel);
 }
-function coverSpot(on) {
-  const {width, height} = $("assistControl").getBoundingClientRect(), status = $("assistStatus"), cancel = $("cancelRequest");
-  status.style.minHeight = on ? status.offsetHeight + "px" : "";  // Shorter text must not move the buttons.
-  cancel.style.minWidth = on ? width + "px" : "";
-  cancel.style.minHeight = on ? height + "px" : "";
-}
-window.addEventListener("resize", () => coverSpot(false));  // These sizes fit only the window they came from.
 function stopAssist() {
   if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
   send({type: "assist_stop", request_id: assistView.request_id});
@@ -865,11 +864,10 @@ $("assistControl").addEventListener("click", e => {
   }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
-  if (reviewFirst) {
-    reviewFirst = false;
+  if ($("assistBox").dataset.review === "first") {
+    $("assistBox").dataset.review = "done";
     startSecond(true);
     $("assistControl").textContent = "Start Assist";
-    $("assistStatus").textContent = assistView.message;
     $("assistTitle").focus({preventScroll: true});  // So a second Enter or Space does not start it.
     return;
   }
@@ -1188,7 +1186,6 @@ function setFull(on) {
   endEdit(false);
   releaseLocalInputs(true);  // However full screen starts or ends, nothing stays held.
   document.documentElement.classList.toggle("full", on);
-  coverSpot(false);
   placeControls();
   showTools(false);
   if (on) return;
