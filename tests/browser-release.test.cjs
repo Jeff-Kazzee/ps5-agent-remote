@@ -839,6 +839,45 @@ test('after pen hover a drag on Start is still not a tap, even if it returns', a
   }
 });
 
+test('overlapping pen and finger presses cannot authorize Start or lose a drag endpoint', async t => {
+  for (const order of ['finger up first', 'pen up first', 'finger cancelled', 'finger down first', 'pen cancelled']) {
+    const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+    await tap(x);
+    await resize();
+    for (const px of [x + 60, x]) {
+      await pointer.send('Input.dispatchMouseEvent',
+        {type: 'mouseMoved', x: px, y, pointerType: 'pen', button: 'none', buttons: 0});
+    }
+    const touch = type => pointer.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchStart' ? [{x: order === 'finger up first' ? x : x + 60, y}] : []
+    });
+    if (order === 'pen cancelled') await page.evaluate(() => {
+      // CDP can cancel a touch but has no pen cancel command.
+      $('assistControl').addEventListener('pointerdown', e => {
+        window.cancelPen = () => $('assistControl').dispatchEvent(new PointerEvent('pointercancel',
+          {pointerId: e.pointerId, pointerType: 'pen', bubbles: true}));
+      }, {once: true});
+    });
+    if (order === 'finger down first') await touch('touchStart');
+    await event('mousePressed', x);
+    await event('mouseMoved', x + 60);
+    if (order !== 'finger down first') await touch('touchStart');
+    if (order === 'finger cancelled') await touch('touchCancel');
+    if (order === 'finger up first') await touch('touchEnd');
+    if (order === 'pen cancelled') await page.evaluate(() => window.cancelPen());
+    await event('mouseReleased', x + 60);
+    if (order !== 'finger up first' && order !== 'finger cancelled') await touch('touchEnd');
+    const starts = async () => (await sent(page)).filter(m => m.type === 'assist_start').length;
+    assert.equal(await starts(), 0, order);
+    await page.touchscreen.tap(x + 60, y);
+    assert.equal(await starts(), 0, order + ' must keep the endpoint guarded');
+    await page.touchscreen.tap(x + 120, y);
+    assert.equal(await starts(), 1, order + ' must allow a fresh tap elsewhere');
+    await pointer.detach();
+    await page.close();
+  }
+});
+
 test('pen hover permits a fresh tap without authorizing a parked mouse or finger', async t => {
   const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
   const hover = px => pointer.send('Input.dispatchMouseEvent',

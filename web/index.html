@@ -789,9 +789,11 @@
 </dialog>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq, manualKey, assistView, assistPointer, assistShown;
+let ws, inputSeq, manualKey, assistView, assistClick, assistShown;
+const assistPresses = new Map();
 function forgetConsent() {
-  assistPointer = null;
+  assistPresses.clear();
+  assistClick = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
 }
 function manualHeaders() {
@@ -862,8 +864,9 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
   // separate from the parked mouse and from taps at the old location.
   if (e.pointerType === "pen" && type === "pointermove") {
     const at = screenPoint(e);
-    if (assistPointer?.id === e.pointerId) {
-      if (awayFrom(assistPointer.at, at)) assistPointer.dragged = true;
+    const press = assistPresses.get(e.pointerId);
+    if (press) {
+      if (press.dragEnd || awayFrom(press.at, at)) press.dragEnd = at;
     } else if (!e.buttons && guardedPen && !nearReview(at, guardedPen)) guardedPen = null;
   }
   if (e.pointerType !== "mouse") return;
@@ -884,7 +887,7 @@ for (const type of ["keydown", "pointerdown", "resize", "blur"]) window.addEvent
 function reviewWheel(e) {
   // Shift+wheel can report deltaY while scrolling sideways. It must not
   // get credit for a vertical keyboard scroll still in progress.
-  if (!guardedMouse?.start || assistPointer || e.buttons || e.ctrlKey || e.shiftKey || !e.deltaY) {
+  if (!guardedMouse?.start || assistPresses.size || e.buttons || e.ctrlKey || e.shiftKey || !e.deltaY) {
     forgetScroll();
     return;
   }
@@ -917,18 +920,35 @@ function stopAssist() {
 }
 $("cancelRequest").addEventListener("click", stopAssist);
 $("assistControl").addEventListener("pointerdown", e => {
-  assistPointer = canSend(e.currentTarget) && e.button === 0 ? {id: e.pointerId, at: screenPoint(e)} : null;
+  assistClick = null;
+  if (!canSend(e.currentTarget) || e.button !== 0) return;
+  // Overlapping presses cannot confirm Start. Keep tracking each one so
+  // a finger cannot replace a held pen before we see where it lands.
+  const overlap = assistView?.phase === "waiting" && assistPresses.size > 0;
+  if (overlap) for (const press of assistPresses.values()) press.overlap = true;
+  assistPresses.set(e.pointerId, {id: e.pointerId, at: screenPoint(e), overlap});
 });
-// A release outside Start produces no click on it. Clear only that press,
-// leaving a normal release on the button for the click handler to verify.
-window.addEventListener("pointerup", e => {
-  if (assistPointer?.id === e.pointerId && !$("assistControl").contains(e.target)) assistPointer = null;
-}, true);
-$("assistControl").addEventListener("pointercancel", forgetConsent);
+function finishAssistPress(e) {
+  const press = assistPresses.get(e.pointerId);
+  if (!press) return;
+  assistPresses.delete(e.pointerId);
+  const released = e.type === "pointerup";
+  // Cancellation can report zero coordinates. Keep the last pen position
+  // even if the browser never generates a click.
+  const at = released ? screenPoint(e) : press.dragEnd;
+  if (assistView?.phase === "waiting" && e.pointerType === "pen" && at && (press.dragEnd || awayFrom(press.at, at))) {
+    guardedTap ??= {start: press.at};
+    guardedPen = guardedTap;
+    guardedPen.dragEnd = at;
+  }
+  assistClick = released && !press.overlap && $("assistControl").contains(e.target) ? press : null;
+}
+window.addEventListener("pointerup", finishAssistPress, true);
+window.addEventListener("pointercancel", finishAssistPress, true);
 $("assistControl").addEventListener("click", e => {
-  const press = e.detail ? assistPointer : null;
+  const press = e.detail ? assistClick : null;
   if (!assistView || (e.detail && (!press || e.pointerId !== press.id))) return;
-  assistPointer = null;
+  assistClick = null;
   if (assistView?.phase === "ended") {
     $("assistBox").hidden = $("reviewAssist").hidden = true;
     focusView();
@@ -953,13 +973,6 @@ $("assistControl").addEventListener("click", e => {
   }
   const at = screenPoint(e);
   const mouse = e.pointerType === "mouse";
-  // Hover permits a fresh tap, never a stroke. Include a drag that returned
-  // to its starting point, and protect its endpoint from a follow-up tap.
-  if (press && e.pointerType === "pen" && (press.dragged || awayFrom(press.at, at))) {
-    guardedTap ??= {start: press.at};
-    guardedPen = guardedTap;
-    guardedPen.dragEnd = at;
-  }
   const guard = mouse ? guardedMouse : e.pointerType === "pen" ? guardedPen : guardedTap;
   if (press && guard && (mouse || nearReview(press.at, guard) || nearReview(at, guard))) {
     if (!nearReview(at, guard)) guard.dragEnd = at;
