@@ -795,7 +795,7 @@ let ws, inputSeq, manualKey, assistView, assistClick, assistShown;
 const assistPresses = new Map();
 function hasAssistPress() {
   for (const press of assistPresses.values()) {
-    // A stationary finger can keep capture across a tab switch.
+    // A stationary pointer can keep capture across a tab switch.
     if (!press.suspended || press.control.hasPointerCapture(press.id)) return true;
   }
   return false;
@@ -909,7 +909,10 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
   if (type === "pointerdown") assistPresses.delete(e.pointerId);
   const press = assistPresses.get(e.pointerId);
   if (e.buttons) resumeAssistPress(press);
-  else if (press?.suspended) assistPresses.delete(e.pointerId);
+  else if (press?.suspended) {
+    // Released in another tab. The first hover ends any stale capture.
+    dropAssistPress(press);
+  }
   // A hovering pen can move away and return like a mouse. Keep its choice
   // separate from the parked mouse and from taps at the old location.
   if (e.pointerType === "pen" && type === "pointermove") {
@@ -971,6 +974,9 @@ function beginAssistPress(e) {
   assistClick = null;
   if (e.button !== 0) return;
   const control = e.currentTarget;
+  // Touch already captures implicitly. Retain mouse and pen contact too,
+  // even if neither moves after a tab switch. Check the real hit on lift.
+  if (e.isTrusted && e.pointerType !== "touch") control.setPointerCapture(e.pointerId);
   const waiting = assistView?.phase === "waiting";
   const start = waiting && control === $("assistControl");
   const overlap = waiting && hasAssistPress();
@@ -989,12 +995,17 @@ for (const el of [$("assistControl"), $("cancelRequest"), $("releaseHolds")]) {
     if (e.button === 0 && (e.buttons & 1)) beginAssistPress(e);
   });
 }
+function dropAssistPress(press) {
+  assistPresses.delete(press.id);
+  // A second button may keep the pointer active after primary release.
+  if (press.control.hasPointerCapture(press.id)) press.control.releasePointerCapture(press.id);
+}
 function finishAssistPress(e) {
   const press = assistPresses.get(e.pointerId);
   if (!press) return;
   // The first evidence of overlap after blur can be the lift itself.
   resumeAssistPress(press);
-  assistPresses.delete(e.pointerId);
+  dropAssistPress(press);
   const released = e.type !== "pointercancel" && e.button === 0;
   // Cancellation can report zero coordinates. Keep the last pen position
   // even if the browser never generates a click.

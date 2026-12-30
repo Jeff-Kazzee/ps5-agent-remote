@@ -1029,6 +1029,45 @@ test('a resumed contact after a tab switch cannot confirm an overlapping Assist 
   }
 });
 
+test('a stationary pen or mouse stays down across blur until release or a fresh hover', async t => {
+  for (const pointerType of ['pen', 'mouse']) {
+    for (const away of [false, true]) {
+      const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, pointerType);
+      await tap(x);
+      await resize();
+      await pointer.send('Emulation.setFocusEmulationEnabled', {enabled: false});
+      await page.bringToFront();
+      await page.evaluate(() => window.addEventListener('blur', e => { window.lostFocus = e.isTrusted; }));
+      await event('mousePressed', x);
+      const other = await page.context().newPage();
+      await other.bringToFront();
+      if (away) {
+        const remote = await page.context().newCDPSession(other);
+        await remote.send('Input.dispatchMouseEvent', {type: 'mouseReleased', pointerType,
+          x, y, button: 'left', buttons: 0, clickCount: 1});
+        await remote.detach();
+      }
+      await page.bringToFront();
+      assert.equal(await page.evaluate(() => window.lostFocus), true);
+      await other.close();
+      await sent(page);
+      if (away) {
+        // The old tab did not see the release. Hover proves the button is up.
+        await pointer.send('Input.dispatchMouseEvent', {type: 'mouseMoved', pointerType,
+          x: x + 120, y, button: 'none', buttons: 0});
+      } else {
+        await page.touchscreen.tap(x + 35, y);
+        await event('mouseReleased', x);
+      }
+      assert.deepEqual(await sent(page), [], pointerType);
+      await page.touchscreen.tap(x + 35, y);
+      assert.deepEqual((await sent(page)).map(m => m.type), ['assist_start'], pointerType);
+      await pointer.detach();
+      await page.close();
+    }
+  }
+});
+
 test('a held pen cannot authorize a new request across replacement or completion', async t => {
   for (const ended of [false, true]) {
     const {page, pointer, x, event, tap, resize} = await reviewPointer(t, 'pen');
