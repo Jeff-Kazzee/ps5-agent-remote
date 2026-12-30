@@ -1325,6 +1325,30 @@ test('on the page, the center places stay on the picture, clear of Release all a
   }
 });
 
+test('open Settings leaves centered buttons and sticks clickable while resizing', async t => {
+  const page = await videoPage(t);
+  for (const full of [false, true]) {
+    await page.evaluate(on => { setFull(on); showTools(true); scrollTo(0, 0); }, full);
+    for (const [width, height] of [[1024, 600], [911, 512], [1366, 768], [1064, 736], [480, 800]]) {
+      await page.setViewportSize({width, height});
+      for (const place of centers) for (const size of [100, 200]) for (const hold of [false, true]) {
+        const name = `${place}, ${width}x${height}, size ${size}, full ${full}, hold ${hold}`;
+        await page.evaluate(({place, size, hold}) => {
+          changeLook({place, size});
+          if ($('holdMode').checked !== hold) $('holdMode').click();
+        }, {place, size, hold});
+        assert.ok(await apart(page, '#overlay', full ? '#tools' : '#look'), name);
+        const blocked = await page.locator('#overlay :is([data-b], [data-hold], .stick):visible').evaluateAll(els =>
+          els.filter(el => {
+            const r = el.getBoundingClientRect();
+            return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }).map(el => el.dataset.b || el.dataset.hold || el.dataset.stick));
+        assert.deepEqual(blocked, [], name);
+      }
+    }
+  }
+});
+
 test('every place is chosen by mouse or keyboard alone, and is there after a reload', async t => {
   const page = await remote(t);
   const place = page.locator('#lookPlace');
