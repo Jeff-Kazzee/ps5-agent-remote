@@ -625,6 +625,9 @@ test('after a review, Start needs the pointer to move away first, whatever the p
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   assert.match(await page.locator('#assistStatus').innerText(), /Move away from this spot first/);
   assert.equal(await starts(), 0);
+  await page.evaluate(() => window.dispatchEvent(new WheelEvent('wheel', {deltaY: 100, ctrlKey: true})));  // Zoom, not a scroll.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(await starts(), 0, 'zooming does not count as moving away');
   await control.press('Enter');
   assert.equal(await starts(), 1);
   // Scrolling Start under a resting mouse is a choice as well.
