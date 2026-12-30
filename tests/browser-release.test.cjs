@@ -54,7 +54,8 @@ const isNeutral = async page => {
 test('blur releases a trigger and stick together, without late movement or keyup', async t => {
   const page = await remote(t);
   const stick = page.locator('[data-stick="left"]');
-  await stick.hover({ position: { x: 95, y: 60 } });
+  const box = await stick.boundingBox();
+  await stick.hover({position: {x: box.width * .8, y: box.height / 2}});
   await page.keyboard.down('1');
   await page.mouse.down();
   const [down, move] = await sent(page);
@@ -1504,14 +1505,105 @@ for (const place of centers) {
   });
 }
 
+test('moving and resizing the floating pad never sends game input, including across controls', async t => {
+  const page = await remote(t);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.evaluate(() => { showTools(false); scrollTo(0, 0); });
+  const box = () => page.locator('#overlay').boundingBox();
+  const drag = async (id, dx, dy, cancel = false) => {
+    const r = await page.locator(id).boundingBox();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, {steps: 6});
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+  };
+  await sent(page);
+  const start = await box();
+  await drag('#movePad', -420, -140);
+  const moved = await box();
+  assert.ok(Math.abs(start.x - moved.x - 420) < 3 && Math.abs(start.y - moved.y - 140) < 3);
+  await drag('#resizePad', 65, -15);
+  const resized = await box();
+  assert.ok(resized.width > moved.width + 25 && resized.height > moved.height);
+  await drag('#movePad', 50, 70, true);
+  assert.deepEqual(await box(), resized);
+  await page.locator('#movePad').press('ArrowLeft');
+  assert.ok(Math.abs((await box()).x - resized.x + 12) < 2);
+  await page.locator('#resizePad').press('ArrowDown');
+  assert.ok((await box()).width < resized.width);
+  assert.deepEqual(await sent(page), []);
+  const saved = await box();
+  await page.reload();
+  assert.deepEqual(await box(), saved);
+  await page.setViewportSize({width: 800, height: 450});
+  assert.ok(await inside(page, '#overlay'));
+  await page.setViewportSize({width: 1366, height: 768});
+  assert.deepEqual(await box(), saved);
+  await sent(page);
+  await page.locator('#padMenu').click();
+  assert.equal(await page.locator('#lookPlace').inputValue(), 'custom');
+  await page.locator('#lookSize').press('Home');
+  assert.equal(await page.locator('#lookSize').inputValue(), '70');
+  await page.locator('#quickClose').click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'padMenu');
+  for (const el of await page.locator('#overlay :is(button, .stick):visible').all()) {
+    const r = await el.boundingBox();
+    assert.ok(Math.min(r.width, r.height) >= 24, await el.evaluate(e => e.outerHTML));
+    assert.ok(await el.evaluate(e => {
+      const b = e.getBoundingClientRect();
+      return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+    }));
+  }
+  await page.locator('#padMenu').press('Enter');
+  await page.locator('#lookReset').click();
+  await page.locator('#quickClose').click();
+  assert.deepEqual(await box(), start);
+  assert.deepEqual(await sent(page), []);
+});
+
+test('custom location stays in bounds with Hold, Settings and Assist, and presets clear it', async t => {
+  const {page, holding} = await fullPage(t);
+  const clear = clearOn(page);
+  await page.evaluate(() => { $('holdMode').click(); changeLook({position: {x: .2, y: .7}, size: 100}); });
+  await page.locator('[data-hold="L2"]').click();
+  assert.equal(await holding(), 'Held: L2');
+  await sent(page);
+  for (const [width, height] of [[1366, 768], [911, 512], [480, 800], [800, 400], [390, 844]]) {
+    await page.setViewportSize({width, height});
+    await page.locator('#padMenu').click();
+    assert.ok(await apart(page, '#overlay', '#tools'), width + ' settings');
+    assert.ok(await clear('#releaseHolds') && await clear('#fullExit'));
+    await page.locator('#quickClose').click();
+    assert.ok(await inside(page, '#overlay'));
+    assert.equal(await holding(), 'Held: L2');
+  }
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.locator('#movePad').press('ArrowUp');
+  assert.deepEqual(await sent(page), []);
+  const before = await page.locator('#overlay').boundingBox();
+  await requestAssist(page, 'waiting', 12);
+  assert.deepEqual(await page.locator('#overlay').boundingBox(), before);
+  assert.ok(await apart(page, '#overlay', '#assistBox'));
+  await page.locator('#releaseHolds').click();
+  assert.equal(await holding(), 'Held: none');
+  await requestAssist(page, 'idle', 13);
+  await page.locator('#padMenu').click();
+  await page.locator('#lookPlace').selectOption('top center');
+  await page.locator('#quickClose').click();
+  assert.ok(await placed(page, 'top center', {x: 0, y: 0, ...page.viewportSize()}));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage['ps5-remote-layout']).look.position), undefined);
+});
+
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);
   const pad = page.locator('[data-stick="right"]');
-  await pad.hover({position: {x: 60, y: 60}});
+  await pad.hover();
   await page.mouse.down();
   await pad.evaluate(el => {
-    const {x, y} = el.getBoundingClientRect();
-    for (const dx of [80, 100, 119]) el.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: x + dx, clientY: y + 60}));
+    const {x, y, width, height} = el.getBoundingClientRect();
+    for (const dx of [.67, .83, .995]) el.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: x + width * dx, clientY: y + height / 2}));
     el.dispatchEvent(new PointerEvent('pointerup', {pointerId: 2}));  // Another finger lifts.
   });
   await page.waitForTimeout(100);

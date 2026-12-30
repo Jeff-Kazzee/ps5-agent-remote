@@ -227,7 +227,7 @@
   html.full main { visibility: hidden; }  /* Also keeps Tab away from what the picture covers. */
   html.full :is(#screenbox, #overlay, #fullBar, #tools, #holdBar, #assistBox) { visibility: visible; }
   html.full #screenbox { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0; background-color: #000; }
-  html.full #fullBar { display: flex; gap: 8px; }
+  html.full #fullBar { display: flex; gap: 6px; }
   html.full:root :is(#overlay, #fullBar, #tools, #holdBar) { position: fixed; z-index: 4; margin: 0; }
   html.full:root #holdBar { z-index: 7; }
   html.full[data-place~="top"] #fullBar { bottom: 12px; }
@@ -271,17 +271,18 @@
   #look [data-color]::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; border: 1px solid #fff; border-radius: 50%; background: var(--swatch); vertical-align: -2px; }
   #look [aria-pressed="true"] { border-color: #a6caff; box-shadow: 0 0 0 2px #a6caff; }
   html.onpicture :is(#overlay, #assistBox) {
-    /* One unit is 16 pixels at normal size, and never so large that the controller leaves the picture or covers Exit. */
-    --u: min(16px * var(--size), (var(--room-x) - 24px) / 26, (var(--room-y) - var(--settings-space, 0px)) / var(--tall));
-    --room-x: var(--wide); --room-y: (var(--wide) * 9 / 16 - 24px); --tall: 21;
+    /* One unit is 12 pixels at normal size, and never so large that the controller leaves the picture or covers Exit. */
+    --u: min((2.5px + 9.5px * var(--size)), (var(--room-x) - 24px) / 26, (var(--room-y) - var(--settings-space, 0px)) / var(--tall));
+    --room-x: var(--wide); --room-y: (var(--wide) * 9 / 16 - 24px); --tall: 25;
   }
   html.onpicture #overlay {
-    display: grid; justify-content: center; gap: calc(var(--u) * .5); padding: calc(var(--u) * .5);
+    display: grid; justify-content: center; gap: calc(var(--u) * .5); padding: calc(var(--u) * .5); padding-top: 2px;
     border-radius: calc(var(--u) * 2); font-size: calc(var(--u) * .9); color: var(--ink);
-    background: color-mix(in srgb, var(--pad) calc(var(--fill) / 3), transparent);
+    background: color-mix(in srgb, var(--pad) calc(var(--fill) * .86), transparent);
+    box-shadow: inset 0 0 0 1px #ffffff38, 0 6px 24px #0002;
   }
   html.full :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 100px); }
-  html:has(#holdMode:checked) :is(#overlay, #assistBox) { --tall: 31.5; }
+  html:has(#holdMode:checked) :is(#overlay, #assistBox) { --tall: 35.5; }
   /* A centered controller always leaves room for an Assist request on its right. So when one comes, nothing
      moves under the mouse, and a click meant for the controller cannot start Assist. */
   html.full[data-place~="center"] :is(#overlay, #assistBox) { --room-x: max(50vw, 100vw - 400px); }
@@ -316,20 +317,28 @@
   #overlay .half { display: grid; gap: calc(var(--u) * .5); }
   #overlay .shoulders { gap: calc(var(--u) * .4); }
   #overlay button, #overlay .stick {
-    color: var(--ink); border: 2px solid var(--ink); background: color-mix(in srgb, var(--pad) var(--fill), transparent);
-    /* An edge of the opposite color keeps text and outlines readable over any scene. */
-    box-shadow: 0 0 0 1.5px var(--halo), inset 0 0 0 1px var(--halo);
-    -webkit-text-stroke: .28em var(--halo); paint-order: stroke fill; stroke-linejoin: round;
+    color: var(--ink); border: 1px solid color-mix(in srgb, var(--ink) 50%, transparent);
+    background: color-mix(in srgb, var(--pad) var(--fill), transparent);
+    box-shadow: inset 0 1px 2px #ffffff14, 0 1px 3px #0005;
+    text-shadow: 0 1px 2px var(--halo), 0 0 3px var(--halo);
   }
-  #overlay button { min-height: calc(var(--u) * 2.8); padding: 0 calc(var(--u) * .4); font-size: calc(var(--u) * .9); font-weight: 700; }
+  #overlay button {
+    min-height: calc(var(--u) * 2.8); padding: 0 calc(var(--u) * .3); border-radius: calc(var(--u) * .8);
+    font-size: calc(var(--u) * 1.1); font-weight: 650;
+  }
+  #overlay [data-part="shapes"] button { border-radius: 50%; }
+  #overlay[data-dark] [data-b="CROSS"] { color: #a8caff; }
+  #overlay[data-dark] [data-b="CIRCLE"] { color: #ff9da7; }
+  #overlay[data-dark] [data-b="TRIANGLE"] { color: #7af1cf; }
+  #overlay[data-dark] [data-b="SQUARE"] { color: #ffb4f6; }
   #overlay button:hover { background: color-mix(in srgb, var(--pad) 85%, transparent); }
-  #overlay :is(button.down, button.lit, button:active, [aria-pressed="true"]) { color: #10172b; background: #ffdc9b; border-color: #10172b; -webkit-text-stroke: 0; }
+  #overlay :is(button.down, button.lit, button:active, button[aria-pressed="true"]) { color: #10172b; background: #ffdc9b; border-color: #10172b; text-shadow: none; }
   #overlay .pad { width: calc(var(--u) * 9); height: calc(var(--u) * 9); }
   #overlay .pad button { width: calc(var(--u) * 3); height: calc(var(--u) * 3); padding: 0; font-size: calc(var(--u) * 1.4); }
   /* Drawn here, because the □ sign is much smaller than the other three in Windows. */
   #overlay .pad [data-b="SQUARE"] { font-size: 0; }
   #overlay [data-b="SQUARE"]::before { content: ""; display: inline-block; width: var(--u); height: var(--u);
-    border: calc(var(--u) * .18) solid; box-shadow: 0 0 0 1.5px var(--halo), inset 0 0 0 1.5px var(--halo); }
+    border: max(1px, var(--u) * .16) solid; box-shadow: 0 0 2px var(--halo); }
   #overlay .pad :is(.n, .s) { left: calc(var(--u) * 3); }
   #overlay .pad :is(.w, .e) { top: calc(var(--u) * 3); }
   #overlay .middle { display: grid; gap: calc(var(--u) * .4); width: calc(var(--u) * 5.4); }
@@ -339,12 +348,80 @@
   #overlay .cap { font-size: 0; }
   #overlay .sticks { position: relative; }
   #overlay #jump { position: absolute; left: 50%; translate: -50%; top: 0; width: calc(var(--u) * 6.4); line-height: 1.1; }
-  #overlay .cap button { min-width: calc(var(--u) * 2.8); }
+  #overlay .cap button { min-width: calc(var(--u) * 2.8); padding: 0; }
   #overlay .stick { width: calc(var(--u) * 6.5); height: calc(var(--u) * 6.5); }
-  #overlay .knob { width: 36%; height: 36%; left: 32%; top: 32%; background: var(--ink); border: 1px solid var(--halo); }
+  #overlay .knob { opacity: .85; width: 36%; height: 36%; left: 32%; top: 32%; background: var(--ink); border: 1px solid var(--halo); }
   #view #overlay #holdPanel:not([hidden]) { display: grid; gap: calc(var(--u) * .4); width: calc(var(--u) * 25); }
   #overlay #holdPanel > span { display: none; }
   #view #overlay .choices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--u) * .4); }
+  /* These are layout controls only. Keep them separate from the game buttons and stick surfaces. */
+  #padTools { grid-row: 1; display: flex; justify-content: space-between; align-items: center; }
+  #overlay #padTools button {
+    display: grid; place-items: center; padding: 0; min-height: 0; min-width: 0;
+    height: min(26px, var(--u) * 3); width: min(30%, 32px);
+    background: transparent; border: none; border-radius: 6px; box-shadow: none;
+    color: var(--ink); transform: none; touch-action: none;
+  }
+  #overlay #padTools button:is(:hover, :focus-visible, :active, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--ink) 20%, transparent);
+  }
+  #overlay #padTools #movePad { width: 38%; cursor: grab; }
+  #overlay #padTools #movePad:active { cursor: grabbing; }
+  #padTools svg { max-width: 100%; height: min(17px, var(--u) * 2.6); pointer-events: none; filter: drop-shadow(0 1px 2px var(--halo)); }
+  #resizePad { cursor: nesw-resize; }
+  #overlay.fromRight #resizePad { cursor: nwse-resize; order: -1; }
+  #overlay.fromRight #resizePad svg { transform: scaleX(-1); }
+  #overlay.fromRight #padMenu { order: 1; }
+  #overlay :focus-visible { outline: 3px solid #90ddff; outline-offset: 1px; }
+  #overlay .middle button, #overlay #holdPanel button { line-height: 1.08; padding: 0; }
+  #overlay .middle button { font-size: calc(1.12 * var(--u)); }
+  #overlay #holdPanel button { font-size: calc(1.06 * var(--u)); }
+  #overlay #holdPanel button[aria-pressed="true"]::after { content: none; }
+  #overlay #holdPanel button[aria-pressed="true"] { background: #ffdc9b; }
+  html.full:has(#overlay.custom) #assistBox { width: min(480px, var(--free-side)); }
+  html.full.requestLeft:has(#overlay.custom) #assistBox { left: 12px; right: auto; }
+  @media (max-aspect-ratio: 4/5) and (min-height: 640px) {
+    html.full:has(#overlay.custom) #assistBox { width: min(480px, 100vw - 24px); }
+  }
+  @media (max-width: 760px) {
+    html.onpicture:not(.full) #overlay.custom { --room-y: (var(--wide) * 9 / 16 - 24px); }
+  }
+  #overlay.custom { inset: var(--pad-y) auto auto var(--pad-x) !important; margin: 0 !important; }
+  html.onpicture:not(.full) #overlay.custom { position: absolute; }
+  #sizeValue { font-variant-numeric: tabular-nums; min-width: 4ch; }
+  #look .placement { gap: 8px; }
+  #look .placement label { flex-wrap: wrap; }
+  #look .placement input { width: min(128px, 32vw); }
+  #look .placement button { font-size: 14px; }
+  /* Keep an open menu clear of the pad in a corner, too. */
+  html.full:not([data-place~="center"]) #tools { width: min(400px, 45vw); }
+  html.full:not([data-place~="center"]):has(#tools.open) #overlay { --room-x: max(55vw, 100vw - 412px); }
+  html.full #holdBar { max-width: calc(100vw - 290px); }
+  @media (max-width: 600px) {
+    html.full:not([data-place~="center"]) #holdBar { max-width: calc(100vw - 24px); }
+    html.full:not([data-place~="center"])[data-place~="bottom"] #holdBar { top: 68px; }
+    html.full:not([data-place~="center"])[data-place~="top"] #holdBar { bottom: 68px; }
+    html.full:not([data-place~="center"]) #overlay { --room-y: (100vh - 172px); }
+    html.full:not([data-place~="center"]) #tools { max-height: calc(100vh - 172px); }
+    html.full:not([data-place~="center"])[data-place~="bottom"] #tools { top: 160px; }
+    html.full:not([data-place~="center"])[data-place~="top"] #tools { bottom: 160px; }
+  }
+  /* The handle menu shows only the controls needed while playing. */
+  #look #quickBar, #tools.quick #look > :not(.placement, #quickBar, #holdToggle),
+  #tools.quick .placement label:has(#lookClear), html.full #tools.quick #viewBar { display: none; }
+  #tools.quick #quickBar { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; }
+  #tools.quick #look { gap: 5px; }
+  html.full #tools.quick #look { border: none; padding: 0; margin: 0; }
+  #tools.quick .placement { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
+  #tools.quick .placement label { justify-content: space-between; min-height: 32px; gap: 4px; }
+  #tools.quick #look :is(button, select) { min-height: 32px; padding: 4px 8px; font-size: 13px; border-radius: 8px; }
+  #tools.quick #lookSize { flex: 1; min-width: 60px; }
+  #tools.quick #holdToggle { min-height: 36px; }
+  #tools.quick #look #lookReset { justify-self: start; }
+  html:not(.full) #tools.quick #look, html.full #tools.quick {
+    max-width: min(268px, 100% - 24px); padding: 10px 12px;
+  }
+  #padStatus { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   /* A dialog, so it also opens over full screen. */
   #feedback { width: min(560px, calc(100vw - 24px)); padding: 18px; color: var(--text); background: var(--panel);
               border: 1px solid #65708a; border-radius: 16px; font-size: 16px; }
@@ -358,8 +435,8 @@
   /* Keep near-edge clicks inside the short Close button, even with narrow Windows fonts. */
   html.full[data-place~="center"] #toolsClose { border-radius: 8px; }
   /* Leave room on both sides for 320px of Settings plus a 12px margin.
-     A unit is 16px at size 100, and the controller is at most 26 units wide. */
-  html.onpicture[data-place~="center"] { --half-pad: calc(13 * 16px * var(--size)); }
+     A unit is 12px at size 100, and the controller is at most 26 units wide. */
+  html.onpicture[data-place~="center"] { --half-pad: calc(13 * (2.5px + 9.5px * var(--size))); }
   @media (min-width: 1024px) {
     html.full[data-place~="center"] #tools { width: clamp(320px, 50vw - var(--half-pad) - 24px, 560px); }
     html.full[data-place~="center"]:has(#tools.open) #overlay { --room-x: (100vw - 2 * 332px); }
@@ -379,7 +456,7 @@
   }
   /* On the page, stack Settings below a small picture instead of covering the controls. */
   @media (min-width: 761px) {
-    html.onpicture[data-place~="center"]:not(.full) #overlay { --room-y: (var(--wide) * 9 / 16 - 100px); }
+    html.onpicture:not(.full) #overlay { --room-y: (var(--wide) * 9 / 16 - 100px); }
   }
   /* A 1024px picture needs 40px of horizontal and 160px of vertical page space. */
   @media (min-width: 1064px) and (min-height: 736px) {
@@ -387,15 +464,18 @@
     html.onpicture[data-place~="center"]:not(.full):has(#tools.open) #overlay { --room-x: (var(--wide) - 2 * 332px); }
   }
   @media (width < 1064px), (height < 736px) {
-    html.onpicture[data-place~="center"]:not(.full) .open #look { position: static; width: auto; max-height: none; margin-top: 8px; }
-    html.onpicture[data-place~="center"]:not(.full):has(#tools.open) #holdBar { left: 12px; max-width: calc(100% - 24px); }
+    html.onpicture:not(.full) .open #look { position: static; width: auto; max-height: none; margin-top: 8px; }
+    html.onpicture:not(.full):has(#tools.open) #holdBar { left: 12px; right: auto; max-width: calc(100% - 24px); }
   }
   /* On a small window the picture has no room for the controller, so it goes below. */
   @media (max-width: 760px) {
     header.card { flex-wrap: wrap; }
-    html.onpicture:not(.full) { --wide: calc(100vw - 24px); }
-    html.onpicture:not(.full) #overlay { position: static; margin: 8px auto; width: fit-content; --room-y: 100vh; }
-    html.onpicture:not(.full) #holdBar { position: fixed; top: 8px; bottom: auto; }
+    html.onpicture:not(.full) { --wide: min(100vw - 24px, (100vh - 48px) * 16 / 9); }
+    html.onpicture:not(.full) #overlay { position: static; margin: 8px auto; width: fit-content; --room-y: max(260px, 100vh - var(--wide) * 9 / 16 - 130px); }
+    html.onpicture:not(.full) #holdBar { position: fixed; top: 2px; bottom: auto; padding: 2px 8px; }
+    html.onpicture:not(.full) #held { max-height: 38px; }
+    html.onpicture:not(.full) #releaseHolds { min-height: 38px; padding-block: 4px; }
+    html.onpicture:not(.full) #overlay.custom { width: fit-content; }
     html:not(.full) .open #look { position: static; width: auto; max-height: none; margin-top: 8px; }
   }
 </style>
@@ -446,6 +526,17 @@
       <div id="stage">
       <div class="screen" id="screenbox"><img id="screen" class="hidden" alt="PS5 screen" draggable="false"><canvas id="video" class="hidden" role="img" aria-label="PS5 screen"></canvas><span id="screenmsg" role="status">Turn on Live view to see the PS5 screen</span></div>
       <div id="overlay" role="group" aria-label="Controller">
+        <div id="padTools" role="group" aria-label="Position and size">
+          <button id="padMenu" title="Controller settings" aria-label="Controller settings" aria-expanded="false" aria-controls="look">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h7m4 0h7M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>
+          </button>
+          <button id="movePad" title="Move controller • drag or use arrow keys" aria-label="Move controller with arrow keys or drag">
+            <svg viewBox="0 0 36 16" width="36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 5h.01M12 5h.01M18 5h.01M24 5h.01M30 5h.01M6 11h.01M12 11h.01M18 11h.01M24 11h.01M30 11h.01"/></svg>
+          </button>
+          <button id="resizePad" title="Resize controller • drag or use arrow keys" aria-label="Resize controller with arrow keys or drag">
+            <svg viewBox="0 0 20 20" width="20" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l14 14M10 3l7 7M16 3l1 1"/></svg>
+          </button>
+        </div>
         <div class="halves">
           <div class="half">
             <div class="shoulders" data-part="shoulders"><button data-b="L2">L2</button><button data-b="L1">L1</button></div>
@@ -468,12 +559,13 @@
         </div>
         <div id="overlaySticks" data-part="sticks">
           <div class="sticks" id="sticks">
-            <div><div class="stick" data-stick="left"><div class="knob"></div></div><div class="cap">L stick · <button class="small" data-b="L3" style="padding:2px 8px">L3</button></div></div>
-            <div><div class="stick" data-stick="right"><div class="knob"></div></div><div class="cap">R stick · <button class="small" data-b="R3" style="padding:2px 8px">R3</button></div></div>
+            <div><div class="stick" data-stick="left"><div class="knob"></div></div><div class="cap">L stick · <button class="small" data-b="L3">L3</button></div></div>
+            <div><div class="stick" data-stick="right"><div class="knob"></div></div><div class="cap">R stick · <button class="small" data-b="R3">R3</button></div></div>
             <button id="jump" hidden title="Pushes the left stick up and presses ✕">Jump forward</button>
           </div>
         </div>
       </div>
+      <span id="padStatus" role="status"></span>
       <div id="fullBar">
         <button id="fullTools" aria-controls="tools" aria-expanded="false">Settings</button>
         <button id="fullExit">Exit full screen</button>
@@ -487,6 +579,19 @@
         <button class="small" id="pageTools" aria-controls="look" aria-expanded="false">Settings</button>
       </div>
       <div id="look" role="group" aria-label="Controller settings">
+        <div id="quickBar">
+          <button id="moreSettings">All settings</button>
+          <button id="quickClose" aria-label="Close controller settings">✕</button>
+        </div>
+        <div class="placement">
+          <label>Place <select id="lookPlace">
+            <option value="bottom right">Bottom right</option><option value="bottom center">Bottom center</option><option value="bottom left">Bottom left</option>
+            <option value="top right">Top right</option><option value="top center">Top center</option><option value="top left">Top left</option>
+          </select></label>
+          <label>Size <input type="range" id="lookSize" min="70" max="200" step="1" aria-label="Controller size"><output id="sizeValue" for="lookSize"></output></label>
+          <button id="lookReset">Reset to default</button>
+          <label>See-through <input type="range" id="lookClear" min="0" max="100" step="5"></label>
+        </div>
         <div class="layout" role="group" aria-label="Controller layout">
           <strong>Controller</strong>
           <div>
@@ -497,14 +602,6 @@
         </div>
         <div id="layoutMessage" role="status"></div>
         <label class="toggle"><input id="platformer" type="checkbox"> Platformer mode (like Minecraft): adds Jump forward</label>
-        <div>
-          <label>Place <select id="lookPlace">
-            <option value="bottom right">Bottom right</option><option value="bottom center">Bottom center</option><option value="bottom left">Bottom left</option>
-            <option value="top right">Top right</option><option value="top center">Top center</option><option value="top left">Top left</option>
-          </select></label>
-          <label>Size <input type="range" id="lookSize" min="70" max="200" step="5"></label>
-          <label>See-through <input type="range" id="lookClear" min="0" max="100" step="5"></label>
-        </div>
         <div role="group" aria-label="Color">
           <button data-color="#10172b">Dark</button><button data-color="#ffffff">White</button>
           <button data-color="#2f6bff">Blue</button><button data-color="#e0559b">Pink</button>
@@ -523,7 +620,7 @@
           <input id="typetext" aria-label="Type into the PS5 keyboard" placeholder="PS5 keyboard" title="Select a text field on your PS5 first">
           <button class="small" id="typebtn">Send</button>
         </div>
-        <div><button id="lookReset">Reset look</button><button id="feedbackOpen">Give feedback</button><button id="toolsClose">Close</button></div>
+        <div><button id="feedbackOpen">Give feedback</button><button id="toolsClose">Close</button></div>
       </div>
       </div>
       <p class="msg" id="msg"></p>
@@ -853,6 +950,10 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
   '[data-b], #jump, [data-hold], #assistControl, #typebtn, [data-act="home"], [data-act="rest"], [data-act="wake"], [data-act="connect"]'
 );
 document.addEventListener("keydown", (e) => {
+  if (editing && e.key === "Escape") {
+    endEdit(false);
+    if (!(movement || heldButtons.size || activePointers.size || pressedKeys.size)) return;
+  }
   if ($("feedback").open) return;  // Its keys are its own. Esc closes it.
   // Also when a click on a control is only half done.
   if (e.key === "Escape" && !e.isComposing && (movement || heldButtons.size || activePointers.size || pressedKeys.size || pendingHold || pendingSpace)) {
@@ -872,6 +973,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   // Full screen puts focus on its Settings button. There only Enter belongs to the button.
+  if (editing) return;
   const playing = e.target === document.body || e.target === $("fullTools") && e.key !== "Enter";
   if (!canSend() || !playing || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const b = keyFor(e); if (!b) return;
@@ -916,12 +1018,17 @@ function knobAt(x, y) { return `translate(${x * 86}%, ${y * 86}%)`; }
 function focusView() {
   $(isFull() && !$("tools").classList.contains("open") ? "fullTools" : "live").focus();
 }
-function showTools(open) {
+function showTools(open, quick = false) {
+  const returning = $("tools").classList.contains("quick") && !open;
+  $("tools").classList.toggle("quick", quick && open);
   const focused = $("look").contains(document.activeElement);
   $("tools").classList.toggle("open", open);
-  for (const id of ["fullTools", "pageTools"]) $(id).setAttribute("aria-expanded", String(open));
-  if (isFull()) focusView();
-  else if (!open && focused) $("pageTools").focus();
+  for (const id of ["fullTools", "pageTools", "padMenu"]) $(id).setAttribute("aria-expanded", String(open));
+  if (returning && onPicture()) $("padMenu").focus({preventScroll: true});
+  else if (open && quick) $("lookPlace").focus();
+  else if (isFull()) focusView();
+  else if (!isFull() && !open && focused) $("pageTools").focus();
+  fitPad();
 }
 // The sticks and holds exist once, and move to wherever they are in use.
 function placeControls() {
@@ -942,6 +1049,7 @@ function placeControls() {
 }
 function setFull(on) {
   if (on === isFull()) return;
+  endEdit(false);
   releaseLocalInputs(true);  // However full screen starts or ends, nothing stays held.
   document.documentElement.classList.toggle("full", on);
   placeControls();
@@ -965,18 +1073,159 @@ $("full").addEventListener("click", async () => {
 for (const id of ["screenbox", "overlay"]) $(id).addEventListener("contextmenu", e => { if (onPicture()) e.preventDefault(); });
 $("fullExit").addEventListener("click", () => setFull(false));
 for (const id of ["fullTools", "pageTools"]) $(id).addEventListener("click", () => showTools(!$("tools").classList.contains("open")));
+$("padMenu").addEventListener("click", () => showTools(!$("tools").classList.contains("open"), true));
+$("quickClose").addEventListener("click", () => showTools(false));
+$("moreSettings").addEventListener("click", () => { showTools(true); $("lookPlace").focus(); });
 $("toolsClose").addEventListener("click", () => showTools(false));
 document.addEventListener("fullscreenchange", () => {
   if (!document.fullscreenElement) setFull(false);
   else if (!isFull()) document.exitFullscreen().catch(() => {});  // Left before it had started.
 });
+// Store fractions of the available travel, not screen pixels. Window constraints are
+// temporary. Closing Settings or returning to a large display restores the same spot.
+const pad = $("overlay");
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+const fraction = n => clamp(n, 0, 1);
+let editing = null;
+function padArea() {
+  const area = $("screenbox").getBoundingClientRect();
+  const w = pad.offsetWidth, h = pad.offsetHeight;
+  return {area, w, h, dx: Math.max(0, area.width - w - 24), dy: Math.max(0, area.height - h - 24)};
+}
+function fitPad() {
+  if (!onPicture() || pad.hidden) return;
+  const {area, w, h, dx, dy} = padArea();
+  const pos = look.position;
+  pad.classList.toggle("fromRight", pos ? pos.x > .5 : document.documentElement.dataset.place.includes("right"));
+  if (!pos) return;
+  let x = 12 + dx * pos.x, y = 12 + dy * pos.y;
+  // Keep the nearest free spot when opening a panel. Never rewrite the saved position.
+  const full = isFull();
+  const obstacles = [full ? $("fullBar") : null, $("holdBar")];
+  if ($("tools").classList.contains("open")) obstacles.push($(full ? "tools" : "look"));
+  for (const el of obstacles) {
+    if (!el || !el.offsetWidth) continue;
+    const r = el.getBoundingClientRect();
+    const l = r.left - area.x, t = r.top - area.y, b = t + r.height, right = l + r.width;
+    if (x >= right || x + w <= l || y >= b || y + h <= t) continue;
+    if (right + w + 16 <= area.width) { x = right + 4; continue; }
+    if (l >= w + 16) { x = l - w - 4; continue; }
+    y = clamp(pos.y < .5 ? t - h - 4 : b + 4, 12, dy + 12);
+  }
+  // An incoming request in a portrait window uses a reserved row at the opposite edge.
+  if (full && matchMedia("(max-aspect-ratio: 4/5) and (min-height: 640px)").matches) {
+    y = pos.y < .5 ? Math.min(y, area.height - 340 - h) : Math.max(y, 340);
+  }
+  pad.style.setProperty("--pad-x", x + "px");
+  pad.style.setProperty("--pad-y", y + "px");
+  // In full screen the request occupies the larger side of the custom pad.
+  const left = x > dx / 2 + 12;
+  document.documentElement.classList.toggle("requestLeft", left);
+  $("assistBox").style.setProperty("--free-side", Math.max(0, (left ? x : area.width - x - w) - 20) + "px");
+}
+function placePad(x, y) {
+  look.position = {x: fraction(x), y: fraction(y)};
+  pad.classList.add("custom");
+  document.documentElement.dataset.place = (y < .5 ? "top" : "bottom") + " center";
+  if (!$("lookPlace").querySelector('[value="custom"]')) {
+    $("lookPlace").add(new Option("Custom", "custom"));
+  }
+  $("lookPlace").value = "custom";
+  fitPad();
+}
+function sizePad(value) {
+  $("lookSize").value = Math.round(value);
+  look.size = Number($("lookSize").value);
+  document.documentElement.style.setProperty("--size", look.size / 100);
+  showSize();
+  fitPad();
+}
+function showSize() {
+  const value = $("lookSize").value + "%";
+  $("sizeValue").value = value;
+  $("lookSize").setAttribute("aria-valuetext", value);
+}
+function savePad() {
+  const {x, y} = look.position || {};
+  $("padStatus").textContent = (x == null ? $("lookPlace").value : Math.round(x * 100) + "% across, " + Math.round(y * 100) + "% down") +
+    ", size " + $("lookSize").value + "%";
+  saveLayout();
+}
+function adjustPad(e) {
+  if (!editing || editing.id !== e.pointerId || editing.handle !== e.currentTarget) return;
+  const {startX, startY, px, py, size, scale, direction, handle} = editing;
+  const mx = e.clientX - startX, my = e.clientY - startY;
+  if (!mx && !my && !editing.moved) return;
+  editing.moved = true;
+  if (handle === $("resizePad")) {
+    sizePad(size + (mx * direction - my) / scale);
+  } else {
+    const {dx, dy} = padArea();
+    placePad((px + mx) / (dx || 1), (py + my) / (dy || 1));
+  }
+}
+function endEdit(commit) {
+  if (!editing) return;
+  const {handle, id, before} = editing;
+  editing = null;
+  if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+  if (commit) savePad();
+  else { look = before; applyLook(); }
+}
+for (const handle of [$("movePad"), $("resizePad")]) {
+  handle.addEventListener("pointerdown", e => {
+    if (editing || e.button !== 0 || !e.isPrimary || activePointers.size) return;
+    e.preventDefault();
+    handle.focus({preventScroll: true});
+    handle.setPointerCapture(e.pointerId);
+    const {area, w} = padArea(), r = pad.getBoundingClientRect();
+    // The visible pad can be smaller than the saved size. Start from the
+    // rendered scale, so dragging inward has no dead zone after a resize.
+    const unit = parseFloat(getComputedStyle(pad).fontSize) / .9;
+    const size = Math.max(70, (unit - 2.5) / .095);
+    const x = look.position?.x ?? (document.documentElement.dataset.place.includes("center") ? .5 : 1);
+    const scale = Math.max(.5, w / unit * .095 * Math.max(x, 1 - x));
+    editing = {handle, id: e.pointerId, startX: e.clientX, startY: e.clientY, before: {...look},
+      px: r.x - area.x - 12, py: r.y - area.y - 12, size, scale,
+      direction: pad.classList.contains("fromRight") ? -1 : 1};
+  });
+  handle.addEventListener("pointermove", adjustPad);
+  handle.addEventListener("pointerup", e => { if (editing?.id === e.pointerId) endEdit(true); });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    handle.addEventListener(type, e => { if (editing?.id === e.pointerId) endEdit(false); });
+  }
+  handle.addEventListener("keydown", e => {
+    const direction = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1}[e.key];
+    if (!direction) return;
+    e.preventDefault();
+    if (editing) return;
+    if (handle === $("resizePad")) {
+      sizePad(Number($("lookSize").value) + (e.key === "ArrowUp" || e.key === "ArrowRight" ? 5 : -5));
+    } else {
+      const {area, dx, dy} = padArea(), r = pad.getBoundingClientRect();
+      const step = direction * (e.shiftKey ? 1 : 12);
+      const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
+      placePad((r.x - area.x - 12 + (horizontal ? step : 0)) / (dx || 1),
+        (r.y - area.y - 12 + (horizontal ? 0 : step)) / (dy || 1));
+    }
+    savePad();
+  });
+}
+window.addEventListener("blur", () => endEdit(false));
+window.addEventListener("resize", fitPad);
+const padObserver = new ResizeObserver(fitPad);
+for (const id of ["screenbox", "overlay", "holdBar", "tools"]) padObserver.observe($(id));
+
 // The inputs hold the player's look, because they keep every saved value in range.
 function applyLook() {
+  if (!Number.isFinite(look.position?.x) || !Number.isFinite(look.position?.y)) delete look.position;
   const shown = {...plainLook, ...($("top").dataset.side === "left" && {place: "bottom left"}), ...look};
   if (!Array.isArray(shown.off)) shown.off = [];
+  if (!look.position) $("lookPlace").querySelector('[value="custom"]')?.remove();
   $("lookPlace").value = shown.place;
   if (!$("lookPlace").value) $("lookPlace").value = plainLook.place;
   $("lookSize").value = shown.size;
+  showSize();
   $("lookClear").value = shown.clear;
   $("lookColor").value = shown.color;
   const color = $("lookColor").value, root = document.documentElement;
@@ -986,6 +1235,7 @@ function applyLook() {
   root.style.setProperty("--pad", color);
   const [red, green, blue] = [1, 3, 5].map(i => (parseInt(color.slice(i, i + 2), 16) / 255) ** 2.2);
   const bright = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.3;
+  pad.toggleAttribute("data-dark", !bright);
   root.style.setProperty("--ink", bright ? "#10172b" : "#ffffff");
   root.style.setProperty("--halo", bright ? "#ffffff" : "#10172b");
   for (const el of document.querySelectorAll("[data-color]")) {
@@ -995,9 +1245,13 @@ function applyLook() {
   for (const el of document.querySelectorAll("[data-show]")) el.checked = !shown.off.includes(el.dataset.show);
   const parts = [...document.querySelectorAll("#overlay [data-part]")];
   for (const el of parts) el.hidden = shown.off.includes(el.dataset.part);
-  $("overlay").hidden = parts.every(el => el.hidden) && !$("holdMode").checked;
+  pad.hidden = parts.every(el => el.hidden) && !$("holdMode").checked;
+  pad.classList.toggle("custom", !!look.position);
+  if (look.position) placePad(look.position.x, look.position.y);
+  else fitPad();
 }
 function changeLook(change) {
+  if (change.place) delete look.position;
   look = {...look, ...change};
   applyLook();
   saveLayout();

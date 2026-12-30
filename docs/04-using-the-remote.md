@@ -59,11 +59,19 @@ choice is remembered.
 A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
 
-**Settings** changes its place, size and color, how see-through it is and which
-buttons show. **Place** has the four corners, **Top center** and **Bottom center**.
-You see each change at once. If small buttons are hard to hit,
-make it bigger with **Size**. Click a slider's line to move it there. The choices
-are saved in this browser. **Reset look** goes back to the original.
+Drag the dotted grip at the top of the controller to move it. Drag the
+striped corner to resize it. Neither grip presses a game button. You can
+also Tab to either grip and use the arrow keys. Hold Shift for a one-pixel
+move. Esc cancels a drag.
+
+Open the sliders icon for **Size**, **Click to hold** and **Place**. Choose
+one of the four corners, **Top center** or **Bottom center** to return to a
+preset. **All settings** includes colors, transparency and which buttons
+show. **Reset to default** restores the original size, place and appearance.
+
+This browser remembers the size and relative position. A smaller window
+can temporarily limit the size or move the controller clear of controls.
+If the picture is too small for a preset, the controller sits below it.
 
 ## Full screen
 
