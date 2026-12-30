@@ -644,6 +644,62 @@ test('after a review, Start needs the pointer to move away first, whatever the p
   assert.equal(await starts(), 1);
 });
 
+// The window gets shorter after the review, so Start lands under a mouse that nobody moved.
+test('after a review, only a real move or scroll lets a click on that spot start Assist', async t => {
+  const tries = {
+    'a wheel turn that moves nothing': async page => { await page.mouse.wheel(0, 100); },
+    'a wheel turn before the window changes': async () => {},
+    'moving with the button held': async (page, x, y) => {
+      await page.mouse.down(); await page.mouse.move(x + 60, y); await page.mouse.move(x, y); await page.mouse.up();
+    },
+    'letting go of the button somewhere else on Start': async (page, x, y) => {
+      await page.mouse.down(); await page.mouse.move(x + 60, y); await page.mouse.up();
+    },
+    'a small move': async (page, x, y) => { await page.mouse.move(x + 20, y); },
+    'a mouse that was never seen': async () => {},
+    'a mouse that was outside the window': async () => {},
+  };
+  for (const [name, act] of Object.entries(tries)) {
+    const page = await remote(t);
+    const frame = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const starts = async () => (await sent(page)).filter(m => m.type === 'assist_start').length;
+    const control = page.locator('#assistControl');
+    await page.setViewportSize({width: 1366, height: 768});
+    await page.evaluate(() => {
+      $('live').checked = true;
+      $('screen').src = 'data:,test';
+      showTools(false);
+      setFull(true);
+      changeLook({place: 'bottom right', size: 70, position: null});
+      [['waiting', 'old'], ['ended', 'old'], ['waiting', 'next']].forEach(([phase, request_id], i) =>
+        renderAssist({phase, request_id, version: i + 1, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'}));
+      $('assistControl').focus();
+    });
+    await frame();
+    const review = await control.boundingBox(), x = review.x + 40, y = review.y + review.height - 6;
+    if (name === 'a mouse that was outside the window') {
+      await page.mouse.move(600, 300);
+      await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerleave', {pointerType: 'mouse'})));
+    }
+    if (name.startsWith('a mouse that was')) await page.keyboard.press('Enter'); else await page.mouse.click(x, y);
+    assert.equal(await control.textContent(), 'Start Assist', `${name}: reviewed`);
+    if (name === 'a wheel turn before the window changes') await page.mouse.wheel(0, 100);
+    await frame();
+    await page.setViewportSize({width: 1366, height: 738});
+    await frame();
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [x, y]), 'assistControl', `${name}: Start is under the mouse`);
+    await act(page, x, y);
+    await frame();
+    await page.mouse.click(x, y);
+    await page.mouse.click(x, y);
+    assert.equal(await starts(), 0, name);
+    await page.mouse.move(600, 300);
+    await page.mouse.click(x, y);
+    assert.equal(await starts(), 1, `${name}: a real choice works`);
+    await page.close();
+  }
+});
+
 test('after a review, moving or resizing the controller keeps Cancel in its box', async t => {
   const page = await remote(t);
   let version = 1;
