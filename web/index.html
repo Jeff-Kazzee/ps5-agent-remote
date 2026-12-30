@@ -797,20 +797,19 @@ function hasAssistPress() {
   for (const press of assistPresses.values()) if (!press.suspended) return true;
   return false;
 }
-function forgetConsent({keepCancel = false} = {}) {
+function forgetConsent() {
   // Resetting game input invalidates clicks, but a pen can still be down.
   // Track it to release or cancellation so a finger cannot confirm its drag.
   for (const press of assistPresses.values()) {
-    if (press.suspended || (keepCancel && press.control === $("cancelRequest"))) continue;
+    // Gameplay resets cannot withdraw a deliberate Cancel or Stop on the
+    // same request. Request changes and pointer cancellation still end it.
+    if (press.suspended || safetyControl(press.control)) continue;
     press.blocked = true;
     if (press.pen && assistView?.phase === "waiting") {
-      // The pen may keep moving after Release all. Protect both locations.
-      const at = press.dragEnd || press.at;
-      guardStroke(press, at);
-      guardedPen.interruptedAt = at;
+      guardStroke(press, press.dragEnd || press.at);
     }
   }
-  assistClick = null;
+  if (assistClick && !safetyControl(assistClick.control)) assistClick = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
 }
 function manualHeaders() {
@@ -825,6 +824,7 @@ function renderAssist(view) {
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) {
     assistPresses.clear();
+    assistClick = null;
     forgetConsent();
   }
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
@@ -872,19 +872,20 @@ function renderAssist(view) {
 // A tap or pen stroke must never count as moving a parked mouse.
 let mouseAt, guardedMouse, guardedPen, guardedTap, scrollInput;
 const screenPoint = e => ({x: e.screenX, y: e.screenY});
-// A drag may happen on Review itself or on a later retry. Guard both ends
-// of Review and the latest stroke, including where it was interrupted.
-// Pen and touch share locations but clear their own guards independently.
 const awayFrom = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > 24;
 function nearReview(at, guard) {
-  return guard && [guard.start, guard.end, guard.dragStart, guard.interruptedAt, guard.dragEnd]
-    .some(p => p && !awayFrom(at, p));
+  return guard && ([guard.start, guard.end, guard.dragEnd].some(p => p && !awayFrom(at, p)) ||
+    guard.contacts?.some(p => !awayFrom(at, p)));
 }
 function guardStroke(press, at) {
-  guardedTap ??= {};
-  guardedPen = guardedTap;
-  guardedPen.dragStart = press.at;
-  guardedPen.dragEnd = at;
+  // Every interrupted contact matters until the player deliberately moves
+  // away. A second blocked tap must not replace an earlier drag endpoint.
+  const guard = guardedTap || guardedPen || {};
+  guardedTap = guardedPen = guard;
+  guard.contacts ??= [];
+  for (const point of [press.at, at]) {
+    if (!guard.contacts.some(p => p.x === point.x && p.y === point.y)) guard.contacts.push(point);
+  }
 }
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
   // A new down supersedes any release that was lost outside the page.
@@ -956,7 +957,7 @@ function beginAssistPress(e) {
   const waiting = assistView?.phase === "waiting";
   const start = waiting && control === $("assistControl");
   const overlap = waiting && hasAssistPress();
-  if (overlap) forgetConsent({keepCancel: true});
+  if (overlap) forgetConsent();
   // Track even a disabled Start. If it becomes enabled before the lift,
   // it still cannot confirm, and its pen stroke still guards the next tap.
   assistPresses.set(e.pointerId, {
@@ -1054,6 +1055,8 @@ function connectWs() {
   socket.onclose = () => {
     if (socket !== ws) return;
     clearLocalInputs();
+    assistPresses.clear();
+    assistClick = null;
     stopLive("Remote disconnected. Live view is off.");
     if (assistView) $("assistStatus").textContent = "Disconnected. Check the remote before continuing.";
     setTimeout(connectWs, 1000);
@@ -1150,6 +1153,8 @@ for (const el of [$("releaseHolds"), $("assistControl"), $("cancelRequest")]) {
     if (!editing || e.pointerType !== "touch" || e.isPrimary || !safetyControl(el)) return;
     if (el === $("releaseHolds")) releaseLocalInputs(true);
     else {
+      // Consumed on contact. Never repeat it if a browser also clicks.
+      assistPresses.delete(e.pointerId);
       forgetConsent();
       stopAssist();
     }
@@ -1187,6 +1192,7 @@ function releaseLocalInputs(force = false) {
 // Even when no key is down, a tap may still be waiting on a connection.
 function leavePage() {
   releaseLocalInputs(true);
+  assistClick = null;
   // A pen might continue its stroke after focus returns, or lift outside
   // the window. Retain its position without blocking a fresh gesture.
   for (const [id, press] of assistPresses) {
@@ -1503,7 +1509,7 @@ for (const handle of [$("movePad"), $("resizePad")]) {
     if (editing || e.button !== 0 || !e.isPrimary || activePointers.size) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
-    if (assistView?.phase === "waiting") forgetConsent({keepCancel: true});
+    if (assistView?.phase === "waiting") forgetConsent();
     const {area, w} = padArea(), r = pad.getBoundingClientRect();
     // The visible pad can be smaller than the saved size. Start from the
     // rendered scale, so dragging inward has no dead zone after a resize.

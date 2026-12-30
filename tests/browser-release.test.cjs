@@ -1014,6 +1014,62 @@ test('a deliberate Cancel survives overlapping contact on Start', async t => {
   await pointer.detach();
 });
 
+test('a blocked pen contact cannot erase an earlier protected endpoint', async t => {
+  for (const target of ['assistControl', 'movePad', 'resizePad']) {
+    const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+    await tap(x);
+    await resize();
+    await sent(page);
+    await event('mousePressed', x);
+    await event('mouseMoved', x + 60);
+    await event('mouseReleased', x + 60);
+    const r = await page.locator('#' + target).boundingBox();
+    const point = target === 'assistControl' ? {x, y} : {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [point]});
+    await tap(x);
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await page.touchscreen.tap(x + 60, y);
+    assert.deepEqual(await sent(page), [], target);
+    await page.touchscreen.tap(x + 120, y);
+    assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1, target);
+    await pointer.detach();
+    await page.close();
+  }
+});
+
+test('Cancel survives Release all and server resets but not replacement or cancellation', async t => {
+  for (const action of ['release', 'reset', 'replace', 'cancel']) {
+    const {page, pointer, x, tap, resize} = await reviewPointer(t, 'pen');
+    await page.evaluate(() => $('holdMode').click());
+    await tap(x);
+    await resize();
+    const center = async selector => {
+      const r = await page.locator(selector).boundingBox();
+      return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    };
+    await sent(page);
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [await center('#cancelRequest')]});
+    if (action === 'release') {
+      const point = await center('#releaseHolds');
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await pointer.send('Input.dispatchMouseEvent', {type, ...point, button: 'left',
+          buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1, pointerType: 'pen'});
+      }
+      assert.deepEqual((await sent(page)).map(m => m.type), ['release_all']);
+    }
+    if (action === 'reset') await page.evaluate(() => sockets[0].reset(inputSeq));
+    if (action === 'replace') await page.evaluate(() => renderAssist({phase: 'waiting', request_id: 'new',
+      version: 3, title: 'Game', message: 'New request'}));
+    await pointer.send('Input.dispatchTouchEvent', {
+      type: action === 'cancel' ? 'touchCancel' : 'touchEnd', touchPoints: []
+    });
+    const expected = ['release', 'reset'].includes(action) ? [['assist_stop', 'next']] : [];
+    assert.deepEqual((await sent(page)).map(m => [m.type, m.request_id]), expected, action);
+    await pointer.detach();
+    await page.close();
+  }
+});
+
 test('pen hover permits a fresh tap without authorizing a parked mouse or finger', async t => {
   const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
   const hover = px => pointer.send('Input.dispatchMouseEvent',
