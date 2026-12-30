@@ -290,7 +290,7 @@
   html.full[data-place~="center"] #assistStatus { overflow: auto; }  /* A long message scrolls. The buttons always show. */
   html.full[data-place~="center"] #assistBox button { flex: none; }
   html.full[data-place="bottom center"] #assistBox { top: auto; bottom: 12px; }
-  html.full:root[data-place~="center"] #tools { z-index: 6; }  /* A request never lands on open Settings. Stop does. */
+  html.full:root #tools { z-index: 6; }  /* A request never lands on open Settings. Stop does. */
   html.full[data-place~="center"] #holdBar { max-width: calc(100vw - 300px); }
   /* In a narrow window, Exit and Release all each get a row. */
   @media (max-width: 520px), (max-aspect-ratio: 4/5) and (min-height: 640px) {
@@ -327,10 +327,10 @@
     font-size: calc(var(--u) * 1.1); font-weight: 650;
   }
   #overlay [data-part="shapes"] button { border-radius: 50%; }
-  #overlay[data-dark] [data-b="CROSS"] { color: #a8caff; }
-  #overlay[data-dark] [data-b="CIRCLE"] { color: #ff9da7; }
-  #overlay[data-dark] [data-b="TRIANGLE"] { color: #7af1cf; }
-  #overlay[data-dark] [data-b="SQUARE"] { color: #ffb4f6; }
+  #overlay:where([data-dark]) [data-b="CROSS"] { color: #a8caff; }
+  #overlay:where([data-dark]) [data-b="CIRCLE"] { color: #ff9da7; }
+  #overlay:where([data-dark]) [data-b="TRIANGLE"] { color: #7af1cf; }
+  #overlay:where([data-dark]) [data-b="SQUARE"] { color: #ffb4f6; }
   #overlay button:hover { background: color-mix(in srgb, var(--pad) 85%, transparent); }
   #overlay :is(button.down, button.lit, button:active, button[aria-pressed="true"]) { color: #10172b; background: #ffdc9b; border-color: #10172b; text-shadow: none; }
   #overlay .pad { width: calc(var(--u) * 9); height: calc(var(--u) * 9); }

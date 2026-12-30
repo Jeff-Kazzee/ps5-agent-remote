@@ -1617,6 +1617,47 @@ test('keyboard moves a held pad across the portrait Assist row in both direction
   assert.equal(await holding(), 'Held: none');
 });
 
+test('a waiting Assist request cannot take a click on the compact menu', async t => {
+  const {page} = await fullPage(t);
+  let version = 1;
+  for (const [width, height] of [[911, 512], [1366, 768], [800, 400]]) {
+    await page.setViewportSize({width, height});
+    for (const place of places) {
+      await page.evaluate(place => changeLook({place}), place);
+      await page.locator('#padMenu').click();
+      const close = page.locator('#quickClose');
+      await close.hover();
+      await sent(page);
+      await requestAssist(page, 'waiting', version++);
+      const target = await close.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id;
+      });
+      assert.equal(target, 'quickClose', place + ' ' + width);
+      await page.mouse.down();
+      await page.mouse.up();
+      assert.deepEqual(await sent(page), []);
+      assert.equal(await close.isVisible(), false);
+      await requestAssist(page, 'idle', version++);
+    }
+  }
+});
+
+test('pressed and held shape labels contrast with the yellow highlight', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => showTools(false));
+  for (const name of ['CROSS', 'CIRCLE', 'TRIANGLE', 'SQUARE']) {
+    const button = page.locator('#overlay [data-b="' + name + '"]');
+    await button.hover();
+    await page.mouse.down();
+    assert.equal(await button.evaluate(el => getComputedStyle(el).color), 'rgb(16, 23, 43)', name);
+    await page.mouse.up();
+    await button.click({button: 'right'});
+    assert.equal(await button.evaluate(el => getComputedStyle(el).color), 'rgb(16, 23, 43)', name);
+    await page.locator('#releaseHolds').click();
+  }
+});
+
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);
   const pad = page.locator('[data-stick="right"]');
