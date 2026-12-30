@@ -878,6 +878,48 @@ test('overlapping pen and finger presses cannot authorize Start or lose a drag e
   }
 });
 
+test('Release all clears gameplay immediately without forgetting a held pen on Start', async t => {
+  for (const when of ['before lift', 'after lift', 'pen retap', 'before moving', 'keep moving', 'reset']) {
+    const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+    await page.evaluate(() => $('holdMode').click());
+    const hover = px => pointer.send('Input.dispatchMouseEvent',
+      {type: 'mouseMoved', x: px, y, pointerType: 'pen', button: 'none', buttons: 0});
+    await tap(x);
+    await resize();
+    await page.locator('[data-hold="Right"]').tap();
+    assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+    await hover(x + 60);
+    await hover(x);
+    await sent(page);
+    await event('mousePressed', x);
+    if (when !== 'before moving') await event('mouseMoved', x + 60);
+    if (when !== 'reset') {
+      await page.locator('#releaseHolds').tap();
+      assert.deepEqual((await sent(page)).map(m => m.type), ['release_all']);
+      assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    }
+    if (when === 'reset' || when === 'after lift') {
+      await page.evaluate(() => sockets[0].reset(inputSeq));
+      assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    }
+    if (when === 'before moving') await event('mouseMoved', x + 60);
+    if (when === 'before lift') await page.touchscreen.tap(x + 60, y);
+    const end = when === 'keep moving' ? x + 120 : x + 60;
+    if (when === 'keep moving') await event('mouseMoved', end);
+    await event('mouseReleased', end);
+    if (when !== 'pen retap') await page.touchscreen.tap(x + 60, y);
+    if (when === 'keep moving') await page.touchscreen.tap(end, y);
+    await tap(x);
+    assert.deepEqual(await sent(page), [], when);
+    await hover(x + 180);
+    await hover(x);
+    await tap(x);
+    assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1, when);
+    await pointer.detach();
+    await page.close();
+  }
+});
+
 test('pen hover permits a fresh tap without authorizing a parked mouse or finger', async t => {
   const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
   const hover = px => pointer.send('Input.dispatchMouseEvent',

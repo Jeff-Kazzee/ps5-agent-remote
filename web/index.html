@@ -792,7 +792,17 @@ const $ = (id) => document.getElementById(id);
 let ws, inputSeq, manualKey, assistView, assistClick, assistShown;
 const assistPresses = new Map();
 function forgetConsent() {
-  assistPresses.clear();
+  // Resetting game input invalidates clicks, but a pen can still be down.
+  // Track it to release or cancellation so a finger cannot confirm its drag.
+  for (const press of assistPresses.values()) {
+    press.blocked = true;
+    if (press.pen && assistView?.phase === "waiting") {
+      // The pen may keep moving after Release all. Protect both locations.
+      const at = press.dragEnd || press.at;
+      guardStroke(press, at);
+      guardedPen.interruptedAt = at;
+    }
+  }
   assistClick = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
 }
@@ -806,7 +816,10 @@ $("reviewAssist").addEventListener("click", () => {
 function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
-  if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
+  if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) {
+    assistPresses.clear();
+    forgetConsent();
+  }
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
   const box = $("assistBox");
@@ -853,11 +866,18 @@ function renderAssist(view) {
 let mouseAt, guardedMouse, guardedPen, guardedTap, scrollInput;
 const screenPoint = e => ({x: e.screenX, y: e.screenY});
 // A drag may happen on Review itself or on a later retry. Guard both ends
-// of Review and the latest drag endpoint. Pen and touch share those
-// locations, but hover and scrolling clear only the corresponding guard.
+// of Review and the latest stroke, including where it was interrupted.
+// Pen and touch share locations but clear their own guards independently.
 const awayFrom = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > 24;
 function nearReview(at, guard) {
-  return guard && [guard.start, guard.end, guard.dragEnd].some(p => p && !awayFrom(at, p));
+  return guard && [guard.start, guard.end, guard.dragStart, guard.interruptedAt, guard.dragEnd]
+    .some(p => p && !awayFrom(at, p));
+}
+function guardStroke(press, at) {
+  guardedTap ??= {};
+  guardedPen = guardedTap;
+  guardedPen.dragStart = press.at;
+  guardedPen.dragEnd = at;
 }
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
   // A hovering pen can move away and return like a mouse. Keep its choice
@@ -924,9 +944,9 @@ $("assistControl").addEventListener("pointerdown", e => {
   if (!canSend(e.currentTarget) || e.button !== 0) return;
   // Overlapping presses cannot confirm Start. Keep tracking each one so
   // a finger cannot replace a held pen before we see where it lands.
-  const overlap = assistView?.phase === "waiting" && assistPresses.size > 0;
-  if (overlap) for (const press of assistPresses.values()) press.overlap = true;
-  assistPresses.set(e.pointerId, {id: e.pointerId, at: screenPoint(e), overlap});
+  const blocked = assistView?.phase === "waiting" && assistPresses.size > 0;
+  if (blocked) for (const press of assistPresses.values()) press.blocked = true;
+  assistPresses.set(e.pointerId, {id: e.pointerId, pen: e.pointerType === "pen", at: screenPoint(e), blocked});
 });
 function finishAssistPress(e) {
   const press = assistPresses.get(e.pointerId);
@@ -936,12 +956,10 @@ function finishAssistPress(e) {
   // Cancellation can report zero coordinates. Keep the last pen position
   // even if the browser never generates a click.
   const at = released ? screenPoint(e) : press.dragEnd;
-  if (assistView?.phase === "waiting" && e.pointerType === "pen" && at && (press.dragEnd || awayFrom(press.at, at))) {
-    guardedTap ??= {start: press.at};
-    guardedPen = guardedTap;
-    guardedPen.dragEnd = at;
+  if (assistView?.phase === "waiting" && press.pen && at && (press.dragEnd || awayFrom(press.at, at))) {
+    guardStroke(press, at);
   }
-  assistClick = released && !press.overlap && $("assistControl").contains(e.target) ? press : null;
+  assistClick = released && !press.blocked && $("assistControl").contains(e.target) ? press : null;
 }
 window.addEventListener("pointerup", finishAssistPress, true);
 window.addEventListener("pointercancel", finishAssistPress, true);
@@ -1140,7 +1158,11 @@ function releaseLocalInputs(force = false) {
   send({ type: "release_all" });
 }
 // Even when no key is down, a tap may still be waiting on a connection.
-const leavePage = () => releaseLocalInputs(true);
+function leavePage() {
+  releaseLocalInputs(true);
+  // A release outside the page may never arrive. Keep only the guarded locations.
+  assistPresses.clear();
+}
 window.addEventListener("blur", leavePage);
 window.addEventListener("pagehide", leavePage);
 document.addEventListener("visibilitychange", () => { if (document.hidden) leavePage(); });
