@@ -872,7 +872,9 @@ const scrolled = () => (isFull() ? 0 : scrollY) + $("assistBox").scrollTop;
 function forgetScroll() { scrollInput = null; }
 for (const type of ["keydown", "pointerdown", "resize", "blur"]) window.addEventListener(type, forgetScroll, true);
 function reviewWheel(e) {
-  if (!guardedMouse?.start || assistPointer || e.buttons || e.ctrlKey || !e.deltaY) {
+  // Shift+wheel can report deltaY while scrolling sideways. It must not
+  // get credit for a vertical keyboard scroll still in progress.
+  if (!guardedMouse?.start || assistPointer || e.buttons || e.ctrlKey || e.shiftKey || !e.deltaY) {
     forgetScroll();
     return;
   }
@@ -907,6 +909,11 @@ $("cancelRequest").addEventListener("click", stopAssist);
 $("assistControl").addEventListener("pointerdown", e => {
   assistPointer = canSend() && e.button === 0 ? {id: e.pointerId, at: screenPoint(e)} : null;
 });
+// A release outside Start produces no click on it. Clear only that press,
+// leaving a normal release on the button for the click handler to verify.
+window.addEventListener("pointerup", e => {
+  if (assistPointer?.id === e.pointerId && !$("assistControl").contains(e.target)) assistPointer = null;
+}, true);
 $("assistControl").addEventListener("pointercancel", forgetConsent);
 $("assistControl").addEventListener("click", e => {
   const press = e.detail ? assistPointer : null;

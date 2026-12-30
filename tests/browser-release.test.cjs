@@ -819,34 +819,53 @@ test('a wheel turn at the edge cannot cancel a real scroll the other way', async
   assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
 });
 
+// Leave the mouse where Review was, with room to scroll Start underneath it.
+async function reviewNearBottom(t, keyboard = false) {
+  const page = await remote(t, {viewport: {width: 390, height: 500}});
+  await page.evaluate(() => {
+    $('live').checked = true;
+    $('screen').src = 'data:,test';
+    showTools(false);
+    renderAssist({phase: 'ended', request_id: 'old', version: 1, title: 'Terraria', message: 'Done'});
+    renderAssist({phase: 'waiting', request_id: 'next', version: 2,
+      title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+    $('assistControl').scrollIntoView({block: 'end'});
+  });
+  const button = page.locator('#assistControl');
+  const r = await button.boundingBox(), x = r.x + 40, y = r.y + 24;
+  if (keyboard) await button.press('Enter');
+  else await page.mouse.click(x, y);
+  assert.equal(await button.textContent(), 'Start Assist');
+  await page.evaluate(() => {
+    const top = scrollY;
+    // Ignore a late scrollend from scrollIntoView during setup.
+    window.doneScrolling = new Promise(resolve => {
+      function settled() {
+        if (scrollY <= top + 24) return;
+        document.removeEventListener('scrollend', settled);
+        resolve(true);
+      }
+      document.addEventListener('scrollend', settled);
+    });
+  });
+  return {page, button, x, y};
+}
+
 test('a held click, unrelated scrolling or an unseen mouse cannot authorize Start', async t => {
-  for (const action of ['held', 'horizontal', 'unseen', 'one pixel']) {
-    const page = await remote(t, {viewport: {width: 390, height: 500}});
-    await page.evaluate(() => {
-      $('live').checked = true;
-      $('screen').src = 'data:,test';
-      showTools(false);
-      renderAssist({phase: 'ended', request_id: 'old', version: 1, title: 'Terraria', message: 'Done'});
-      renderAssist({phase: 'waiting', request_id: 'next', version: 2,
-        title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
-      $('assistControl').scrollIntoView({block: 'end'});
-    });
-    const button = page.locator('#assistControl');
-    const r = await button.boundingBox(), x = r.x + r.width / 2, y = r.y + 24;
-    if (action === 'unseen') await button.press('Enter');
-    else await page.mouse.click(x, y);
-    assert.equal(await button.textContent(), 'Start Assist');
-    const top = await page.evaluate(() => {
-      window.doneScrolling = new Promise(resolve => document.addEventListener('scrollend', () => resolve(true), {once: true}));
-      return scrollY;
-    });
+  for (const action of ['held', 'horizontal', 'unseen', 'one pixel', 'Shift+wheel']) {
+    const {page, button, x, y} = await reviewNearBottom(t, action === 'unseen');
     if (action === 'unseen') await page.mouse.wheel(0, 60);
     else {
       if (action === 'horizontal') await page.mouse.wheel(60, 0);
       await page.keyboard.press('ArrowDown');
+      if (action === 'Shift+wheel') {
+        // Chrome reports a vertical delta while scrolling horizontally. Only the key moves this page.
+        await page.keyboard.down('Shift');
+        await page.mouse.wheel(0, 100);
+        await page.keyboard.up('Shift');
+      }
     }
     await page.waitForFunction(() => doneScrolling, null, {timeout: 3000});
-    assert.ok(await page.evaluate(y => scrollY > y + 24, top));
     assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [x, y]), 'assistControl', action);
     if (action === 'held') await page.mouse.down();
     if (action === 'held' || action === 'one pixel') {
@@ -861,6 +880,24 @@ test('a held click, unrelated scrolling or an unseen mouse cannot authorize Star
     assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
     await page.close();
   }
+});
+
+test('releasing Start over Cancel leaves the next deliberate wheel scroll usable', async t => {
+  const {page, x, y} = await reviewNearBottom(t);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => doneScrolling, null, {timeout: 3000});
+  const hit = y => page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [x, y]);
+  assert.equal(await hit(y), 'assistControl');
+  assert.equal(await hit(y - 40), 'cancelRequest');
+  await page.mouse.down();
+  await page.mouse.move(x, y - 40);
+  await page.mouse.up();
+  assert.deepEqual(await sent(page), [], 'dragging off Start neither starts nor cancels');
+  await page.mouse.wheel(0, 40);
+  await page.waitForFunction(([x, y]) => document.elementFromPoint(x, y) === $('assistControl'), [x, y - 40], {timeout: 3000});
+  await page.mouse.down();
+  await page.mouse.up();
+  assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
 });
 
 test('a deliberate touch can start after keyboard review or a touch scroll', async t => {
