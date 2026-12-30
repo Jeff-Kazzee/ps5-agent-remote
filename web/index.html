@@ -813,7 +813,7 @@ function renderAssist(view) {
   const reviewFirst = box.dataset.review === "first";
   if (box.dataset.review !== "done") {
     window.removeEventListener("wheel", reviewWheel, true);
-    guardedMouse = guardedTap = null;
+    guardedMouse = guardedPen = guardedTap = null;
     forgetScroll();
     startSecond(false);
   }
@@ -848,7 +848,7 @@ function renderAssist(view) {
 // The window can still change and bring Start under the pointer. So a click on Start counts only after the
 // pointer has left the place where it was at the review. Screen positions stay true when the page moves.
 // A tap or pen stroke must never count as moving a parked mouse.
-let mouseAt, guardedMouse, guardedTap, scrollInput;
+let mouseAt, guardedMouse, guardedPen, guardedTap, scrollInput;
 const screenPoint = e => ({x: e.screenX, y: e.screenY});
 // A drag may happen on Review itself or on a later retry. Guard both ends
 // of Review and the latest drag endpoint independently for each input type.
@@ -856,6 +856,10 @@ function nearReview(at, guard) {
   return guard && [guard.start, guard.end, guard.dragEnd].some(p => p && Math.hypot(at.x - p.x, at.y - p.y) <= 24);
 }
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
+  // A hovering pen can move away and return like a mouse. Keep its choice
+  // separate from the parked mouse and from taps at the old location.
+  if (e.pointerType === "pen" && type === "pointermove" && !e.buttons && guardedPen &&
+      !nearReview(screenPoint(e), guardedPen)) guardedPen = null;
   if (e.pointerType !== "mouse") return;
   mouseAt = screenPoint(e);
   if (!guardedMouse) return;
@@ -929,6 +933,7 @@ $("assistControl").addEventListener("click", e => {
   if ($("assistBox").dataset.review === "first") {
     $("assistBox").dataset.review = "done";
     guardedTap = press ? {start: press.at, end: screenPoint(e)} : null;
+    guardedPen = guardedTap && {...guardedTap};
     guardedMouse = press && e.pointerType === "mouse" ? {...guardedTap} : {start: mouseAt};
     startSecond(true);
     $("assistControl").textContent = "Start Assist";
@@ -942,7 +947,7 @@ $("assistControl").addEventListener("click", e => {
   }
   const at = screenPoint(e);
   const mouse = e.pointerType === "mouse";
-  const guard = mouse ? guardedMouse : guardedTap;
+  const guard = mouse ? guardedMouse : e.pointerType === "pen" ? guardedPen : guardedTap;
   if (press && guard && (mouse || nearReview(press.at, guard) || nearReview(at, guard))) {
     if (!nearReview(at, guard)) guard.dragEnd = at;
     $("assistStatus").textContent = "Move away from this spot first, then choose Start Assist. Or press Enter.";
@@ -1396,6 +1401,9 @@ function endEdit(commit) {
   else { look = before; applyLook(); }
 }
 for (const handle of [$("movePad"), $("resizePad")]) {
+  // The grip already uses pointer events. Stop Chrome treating a fast drag
+  // as a fling and swallowing the next tap on the menu.
+  handle.addEventListener("touchstart", e => e.preventDefault(), {passive: false});
   handle.addEventListener("pointerdown", e => {
     if (editing || e.button !== 0 || !e.isPrimary || activePointers.size) return;
     e.preventDefault();

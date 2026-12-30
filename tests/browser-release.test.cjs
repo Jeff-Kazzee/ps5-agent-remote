@@ -750,46 +750,84 @@ test('a touch or pen cannot give consent for a parked mouse', async t => {
   }
 });
 
+async function reviewPointer(t, pointerType) {
+  const page = await remote(t, {hasTouch: true, viewport: {width: 1366, height: 768}});
+  await page.evaluate(() => {
+    $('live').checked = true;
+    $('screen').src = 'data:,test';
+    showTools(false);
+    setFull(true);
+    changeLook({place: 'bottom right', size: 70, position: null});
+    renderAssist({phase: 'ended', request_id: 'old', version: 1, title: 'Terraria', message: 'Done'});
+    renderAssist({phase: 'waiting', request_id: 'next', version: 2,
+      title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+  });
+  const pointer = await page.context().newCDPSession(page);
+  const button = page.locator('#assistControl');
+  const r = await button.boundingBox();
+  const x = Math.floor(r.x + 40), y = Math.floor(r.y + r.height - 6);
+  const event = (type, x) => pointer.send('Input.dispatchMouseEvent', {type, x, y, button: 'left',
+    buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType});
+  const tap = async x => { await event('mousePressed', x); await event('mouseReleased', x); };
+  const resize = async () => {
+    assert.equal(await button.textContent(), 'Start Assist');
+    await page.setViewportSize({width: 1366, height: 738});
+    await page.waitForFunction(([x, y]) => [x, x + 60].every(px => document.elementFromPoint(px, y) === $('assistControl')), [x, y]);
+  };
+  return {page, pointer, x, y, event, tap, resize};
+}
+
 test('a pen or mouse drag during or after Review guards both ends', async t => {
   for (const pointerType of ['pen', 'mouse']) for (const dragReview of [true, false]) {
-    const page = await remote(t, {viewport: {width: 1366, height: 768}});
-    await page.evaluate(() => {
-      $('live').checked = true;
-      $('screen').src = 'data:,test';
-      showTools(false);
-      setFull(true);
-      changeLook({place: 'bottom right', size: 70, position: null});
-      renderAssist({phase: 'ended', request_id: 'old', version: 1, title: 'Terraria', message: 'Done'});
-      renderAssist({phase: 'waiting', request_id: 'next', version: 2,
-        title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
-    });
-    const pointer = await page.context().newCDPSession(page);
-    const button = page.locator('#assistControl');
-    const r = await button.boundingBox();
-    const x = Math.floor(r.x + 40), y = Math.floor(r.y + r.height - 6);
-    const event = (type, x) => pointer.send('Input.dispatchMouseEvent', {type, x, y, button: 'left',
-      buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType});
-    const tap = async x => { await event('mousePressed', x); await event('mouseReleased', x); };
+    const {page, pointer, x, event, tap, resize} = await reviewPointer(t, pointerType);
     const drag = async () => {
       await event('mousePressed', x);
       await event('mouseMoved', x + 60);
       await event('mouseReleased', x + 60);
     };
     if (dragReview) await drag(); else await tap(x);
-    assert.equal(await button.textContent(), 'Start Assist');
-    await page.setViewportSize({width: 1366, height: 738});
-    await page.waitForFunction(([x, y]) => [x, x + 60].every(px => document.elementFromPoint(px, y) === $('assistControl')), [x, y]);
+    await resize();
     if (!dragReview) await drag();
     await tap(x);
     await tap(x + 60);
     await tap(x);
     assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 0);
-    if (pointerType === 'mouse') await page.mouse.move(600, 300);
-    await tap(x + 120);
+    if (pointerType === 'mouse') {
+      await page.mouse.move(600, 300);
+      await tap(x + 120);
+    } else {
+      // A little movement during a fresh tap elsewhere is still intentional.
+      await event('mousePressed', x + 120);
+      await event('mouseMoved', x + 122);
+      await event('mouseReleased', x + 122);
+    }
     assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
     await pointer.detach();
     await page.close();
   }
+});
+
+test('pen hover permits a fresh tap without authorizing a parked mouse or finger', async t => {
+  const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
+  const hover = px => pointer.send('Input.dispatchMouseEvent',
+    {type: 'mouseMoved', x: px, y, pointerType: 'pen', button: 'none', buttons: 0});
+  const starts = async () => (await sent(page)).filter(m => m.type === 'assist_start').length;
+  await page.mouse.move(x, y);
+  await tap(x);
+  await resize();
+  await hover(x + 24);
+  await hover(x);
+  await tap(x);
+  assert.equal(await starts(), 0, 'small pen movements are still guarded');
+  await hover(x + 60);
+  await hover(x);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.touchscreen.tap(x, y);
+  assert.equal(await starts(), 0, 'hover alone, the resting mouse and a finger at the old spot cannot start');
+  await tap(x);
+  assert.equal(await starts(), 1, 'the pen can return to the original spot and tap Start');
+  await pointer.detach();
 });
 
 test('a wheel turn at the edge cannot cancel a real scroll the other way', async t => {
@@ -1094,8 +1132,8 @@ test('Live view updates smoothly, one request at a time, without blinking', asyn
 });
 
 // A stand-in decoder. Tests send samples and choose when it fails.
-async function videoPage(t) {
-  const page = await remote(t);
+async function videoPage(t, options) {
+  const page = await remote(t, options);
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 64; canvas.height = 36;
@@ -1131,6 +1169,36 @@ async function videoPage(t) {
   await page.locator('#video').waitFor({state: 'visible'});
   return page;
 }
+
+test('a quick menu tap works immediately after a touch move or resize', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, deviceScaleFactor: 2,
+    viewport: {width: 390, height: 844}});
+  const touch = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    showTools(false);
+    setFull(true);
+    changeLook({place: 'bottom right', size: 85, position: null});
+  });
+  await sent(page);
+  const menu = page.locator('#padMenu');
+  const pad = page.locator('#overlay');
+  for (const id of ['movePad', 'resizePad']) {
+    const before = await pad.boundingBox();
+    const r = await page.locator('#' + id).boundingBox();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchMove',
+      touchPoints: [id === 'movePad' ? {x: x - 45, y: y - 80} : {x, y: y + 26}]});
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await menu.tap();
+    assert.equal(await menu.getAttribute('aria-expanded'), 'true', id);
+    await page.locator('#quickClose').tap();
+    const after = await pad.boundingBox();
+    assert.ok(id === 'movePad' ? after.y < before.y : after.width < before.width, id);
+    assert.deepEqual(await sent(page), [], 'no gameplay while editing or opening the menu');
+  }
+  await touch.detach();
+});
 
 test('Live view plays the original video and stops asking for photos', async t => {
   const page = await videoPage(t);
