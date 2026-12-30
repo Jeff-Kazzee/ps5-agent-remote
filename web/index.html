@@ -802,8 +802,10 @@ function hasAssistPress() {
 }
 // The request or page changed. Even Stop and Cancel must be pressed
 // again, but losing permission to click does not mean a pointer lifted.
-function invalidateAssistPresses() {
-  for (const press of assistPresses.values()) press.blocked = true;
+function invalidateAssistPresses(requestChanged = false) {
+  for (const press of assistPresses.values()) {
+    if (!requestChanged || press.control !== $("releaseHolds")) press.blocked = true;
+  }
   assistClick = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
 }
@@ -833,7 +835,7 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) {
-    invalidateAssistPresses();
+    invalidateAssistPresses(true);
   }
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
@@ -980,30 +982,42 @@ function beginAssistPress(e) {
     blocked: !canSend(control) || (start && overlap)
   });
 }
-$("assistControl").addEventListener("pointerdown", beginAssistPress);
-$("cancelRequest").addEventListener("pointerdown", beginAssistPress);
+for (const el of [$("assistControl"), $("cancelRequest"), $("releaseHolds")]) {
+  el.addEventListener("pointerdown", beginAssistPress);
+  // With another button already held, a primary down is a pointermove.
+  el.addEventListener("pointermove", e => {
+    if (e.button === 0 && (e.buttons & 1)) beginAssistPress(e);
+  });
+}
 function finishAssistPress(e) {
   const press = assistPresses.get(e.pointerId);
   if (!press) return;
   // The first evidence of overlap after blur can be the lift itself.
   resumeAssistPress(press);
   assistPresses.delete(e.pointerId);
-  const released = e.type === "pointerup";
+  const released = e.type !== "pointercancel" && e.button === 0;
   // Cancellation can report zero coordinates. Keep the last pen position
   // even if the browser never generates a click.
   const at = released ? screenPoint(e) : press.dragEnd;
   if (press.pen && at && (press.blocked || press.dragEnd || awayFrom(press.at, at))) {
     guardStroke(press, at);
   }
-  assistClick = released && !press.blocked && press.control.contains(e.target) ? press : null;
-  // Chrome can omit a mouse or pen click when a touch ends between
-  // down and up. Stop and Cancel can use a verified release instead.
-  // Consume it here so a subsequent native click cannot repeat it.
-  if (assistClick && safetyControl(press.control) && e.pointerType !== "touch") {
-    assistClick = null;
-    if (press.control.contains(document.elementFromPoint(e.clientX, e.clientY))) stopAssist();
-  }
+  assistClick = null;
+  // Touch capture can target the original button after the finger left it.
+  if (!released || press.blocked || !press.control.contains(e.target) ||
+      !press.control.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+  // A touch ending between mouse or pen down and up can suppress click.
+  // Consume a verified safety release once, leaving Start on native click.
+  if (safetyControl(press.control) && e.pointerType !== "touch") {
+    if (press.control === $("releaseHolds")) releaseLocalInputs(true);
+    else stopAssist();
+  } else assistClick = press;
 }
+// Pointerup belongs to the last button released. If another remains
+// down, the primary release is reported as a pointermove instead.
+window.addEventListener("pointermove", e => {
+  if (e.button === 0 && !(e.buttons & 1)) finishAssistPress(e);
+}, true);
 window.addEventListener("pointerup", finishAssistPress, true);
 window.addEventListener("pointercancel", finishAssistPress, true);
 // A late touch click can be retargeted when Start and Cancel swap places.
@@ -1168,16 +1182,18 @@ $("holdMode").addEventListener("change", () => {
   applyLook();
   saveLayout();
 });
-$("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
+$("releaseHolds").addEventListener("click", e => {
+  if (!e.detail || takeAssistPress(e)) releaseLocalInputs(true);
+});
 // A second finger gets pointer events but no native click. During a drag
 // allow only safety actions on contact, never Start or a controller press.
 for (const el of [$("releaseHolds"), $("assistControl"), $("cancelRequest")]) {
   el.addEventListener("pointerdown", e => {
     if (!editing || e.pointerType !== "touch" || e.isPrimary || !safetyControl(el)) return;
+    // Consumed on contact. Never repeat it if a browser also clicks.
+    assistPresses.delete(e.pointerId);
     if (el === $("releaseHolds")) releaseLocalInputs(true);
     else {
-      // Consumed on contact. Never repeat it if a browser also clicks.
-      assistPresses.delete(e.pointerId);
       forgetConsent();
       stopAssist();
     }

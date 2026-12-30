@@ -1123,6 +1123,83 @@ test('lifting a finger first cannot swallow Cancel or Stop from a pen or mouse',
   }
 });
 
+test('the primary mouse release decides safety actions even with a second button down', async t => {
+  const {page, pointer, x, tap, resize} = await reviewPointer(t, 'pen');
+  await page.evaluate(() => $('holdMode').click());
+  await tap(x);
+  await resize();
+  await sent(page);
+  for (const id of ['releaseHolds', 'cancelRequest', 'assistControl']) {
+    if (id === 'assistControl') await page.evaluate(() => renderAssist({
+      phase: 'active', version: 3, request_id: 'next', title: 'Game', message: 'Assist'
+    }));
+    const r = await page.locator('#' + id).boundingBox();
+    const inside = () => page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+    for (const button of ['right', 'middle']) {
+      for (const primaryInside of [true, false]) {
+        await inside();
+        await page.mouse.down();
+        await page.mouse.down({button});
+        if (!primaryInside) await page.mouse.move(20, 20);
+        await page.mouse.up();
+        const expected = id === 'releaseHolds' ? 'release_all' : 'assist_stop';
+        assert.deepEqual((await sent(page)).map(m => m.type), primaryInside ? [expected] : [], id);
+        if (primaryInside) await page.mouse.move(20, 20);
+        else await inside();
+        await page.mouse.up({button});
+        assert.deepEqual(await sent(page), [], 'secondary release cannot confirm ' + id);
+      }
+    }
+  }
+  await pointer.detach();
+});
+
+test('lifting a finger before a pen or mouse cannot leave a held direction stuck', async t => {
+  const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
+  await page.evaluate(() => $('holdMode').click());
+  await tap(x);
+  await resize();
+  for (const pointerType of ['pen', 'mouse']) {
+    await page.locator('[data-hold="Right"]').tap();
+    assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+    const r = await page.locator('#releaseHolds').boundingBox();
+    const press = type => pointer.send('Input.dispatchMouseEvent', {type, x: r.x + r.width / 2,
+      y: r.y + r.height / 2, pointerType, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+    await sent(page);
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+    await press('mousePressed');
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await press('mouseReleased');
+    assert.deepEqual((await sent(page)).map(m => m.type), ['release_all']);
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  }
+  await pointer.detach();
+});
+
+test('touch capture cannot confirm a release outside Start, Cancel or Stop', async t => {
+  const {page, pointer, x, tap, resize} = await reviewPointer(t, 'pen');
+  await tap(x);
+  await resize();
+  await sent(page);
+  for (const action of ['Start', 'Cancel', 'Stop']) {
+    if (action === 'Stop') await page.evaluate(() => renderAssist({
+      phase: 'active', version: 3, request_id: 'next', title: 'Game', message: 'Assist'
+    }));
+    const control = page.locator(action === 'Cancel' ? '#cancelRequest' : '#assistControl');
+    const r = await control.boundingBox();
+    const at = offset => ({x: Math.floor(r.x + r.width) + offset, y: Math.floor(r.y + r.height / 2)});
+    assert.equal(await control.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), at(-3)), true);
+    assert.equal(await control.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), at(4)), false);
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [at(-3)]});
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [at(4)]});
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    assert.deepEqual(await sent(page), [], action);
+    await control.tap();
+    assert.deepEqual((await sent(page)).map(m => m.type), [action === 'Start' ? 'assist_start' : 'assist_stop']);
+  }
+  await pointer.detach();
+});
+
 test('a blocked pen contact cannot erase an earlier protected endpoint', async t => {
   for (const target of ['assistControl', 'movePad', 'resizePad']) {
     const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
