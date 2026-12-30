@@ -371,6 +371,12 @@
     html.full[data-place~="center"] #tools { max-height: var(--settings-row); }
     html.full[data-place~="center"]:has(#tools.open) #overlay { --settings-space: var(--settings-row); }
   }
+  /* A very short screen cannot fit another row. Give Settings the same side
+     space as Assist, with its own scrollbars, instead of shrinking the pad to zero. */
+  @media (max-width: 520px) and (max-height: 400px), (max-width: 1023px) and (max-height: 300px) {
+    html.full[data-place~="center"]:has(#tools.open) #overlay { --settings-space: 0px; }
+    html.full[data-place~="center"] #tools { width: calc(25vw - 12px); padding-inline: 4px; }
+  }
   /* On the page, stack Settings below a small picture instead of covering the controls. */
   @media (min-width: 761px) {
     html.onpicture[data-place~="center"]:not(.full) #overlay { --room-y: (var(--wide) * 9 / 16 - 100px); }

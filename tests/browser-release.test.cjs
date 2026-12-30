@@ -1329,7 +1329,9 @@ test('open Settings leaves centered buttons and sticks clickable while resizing'
   const page = await videoPage(t);
   for (const full of [false, true]) {
     await page.evaluate(on => { setFull(on); showTools(true); scrollTo(0, 0); }, full);
-    for (const [width, height] of [[1024, 600], [911, 512], [1366, 768], [1064, 736], [480, 800]]) {
+    const sizes = [[1024, 600], [911, 512], [1366, 768], [1064, 736], [480, 800]];
+    if (full) sizes.push([480, 272], [520, 320]);
+    for (const [width, height] of sizes) {
       await page.setViewportSize({width, height});
       for (const place of centers) for (const size of [100, 200]) for (const hold of [false, true]) {
         const name = `${place}, ${width}x${height}, size ${size}, full ${full}, hold ${hold}`;
