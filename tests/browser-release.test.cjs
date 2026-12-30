@@ -11,8 +11,8 @@ after(async () => { await browser?.close(); });
 // The page tucks settings and extras away. Most tests use something in there.
 const openAll = page => page.evaluate(() => { showTools(true); $('extras').open = true; });
 
-async function remote(t) {
-  const page = await browser.newPage();
+async function remote(t, options) {
+  const page = await browser.newPage(options);
   t.after(() => page.close());
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -690,6 +690,12 @@ test('after a review, only a real move or scroll lets a click on that spot start
     assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [x, y]), 'assistControl', `${name}: Start is under the mouse`);
     await act(page, x, y);
     await frame();
+    if (name === 'letting go of the button somewhere else on Start') {
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.mouse.click(x + 60, y);
+      assert.equal(await starts(), 0, 'the drag endpoint is not a fresh choice either');
+    }
     await page.mouse.click(x, y);
     await page.mouse.click(x, y);
     assert.equal(await starts(), 0, name);
@@ -697,6 +703,89 @@ test('after a review, only a real move or scroll lets a click on that spot start
     await page.mouse.click(x, y);
     assert.equal(await starts(), 1, `${name}: a real choice works`);
     await page.close();
+  }
+});
+
+test('a touch or pen cannot give consent for a parked mouse', async t => {
+  for (const action of ['tap review', 'tap elsewhere', 'pen elsewhere']) {
+    const page = await remote(t, {hasTouch: true});
+    await page.setViewportSize({width: 1366, height: 768});
+    await page.evaluate(() => {
+      $('live').checked = true;
+      $('screen').src = 'data:,test';
+      showTools(false);
+      setFull(true);
+      changeLook({place: 'bottom right', size: 70, position: null});
+      renderAssist({phase: 'ended', request_id: 'old', version: 1, title: 'Terraria', message: 'Done'});
+    });
+    const button = page.locator('#assistControl');
+    const old = await button.boundingBox();
+    await page.mouse.move(old.x + 85, old.y + old.height / 2);
+    await page.evaluate(() => renderAssist({phase: 'waiting', request_id: 'next', version: 2,
+      title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'}));
+    const review = await button.boundingBox();
+    const x = review.x + 40, y = review.y + review.height - 6;
+    if (action === 'tap review') {
+      await button.tap();
+    } else {
+      await page.mouse.click(x, y);
+      if (action === 'tap elsewhere') await page.touchscreen.tap(650, 250);
+      else {
+        const pen = await page.context().newCDPSession(page);
+        for (const type of ['mousePressed', 'mouseReleased']) {
+          await pen.send('Input.dispatchMouseEvent', {type, x: 650, y: 250, button: 'left', clickCount: 1, pointerType: 'pen'});
+        }
+        await pen.detach();
+      }
+      await page.setViewportSize({width: 1366, height: 738});
+    }
+    assert.equal(await button.textContent(), 'Start Assist');
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.equal(await button.evaluate(b => document.activeElement === b), true, action);
+    assert.equal((await sent(page)).some(m => m.type === 'assist_start'), false, action);
+    await page.mouse.move(600, 300);
+    await button.click();
+    assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
+  }
+});
+
+test('a deliberate touch can start after keyboard review or a touch scroll', async t => {
+  for (const keyboard of [true, false]) {
+    const page = await remote(t, {hasTouch: true});
+    await page.setViewportSize({width: 390, height: 500});
+    await page.evaluate(() => {
+      $('live').checked = true;
+      $('screen').src = 'data:,test';
+      showTools(false);
+      for (const [phase, id, version] of [['ended', 'old', 1], ['waiting', 'next', 2]]) {
+        renderAssist({phase, request_id: id, version, title: 'Terraria', message: 'Review this request.'});
+      }
+      $('assistControl').scrollIntoView({block: 'end'});
+    });
+    const button = page.locator('#assistControl');
+    if (keyboard) await button.press('Enter');
+    else {
+      const r = await button.boundingBox();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.touchscreen.tap(x, y);
+      const touch = await page.context().newCDPSession(page);
+      const before = await page.evaluate(() => scrollY);
+      // The buttons consume gestures. Start on the scrollable strip above Cancel.
+      const top = (await page.locator('#cancelRequest').boundingBox()).y - 45;
+      for (let i = 0; i <= 8; i++) {
+        await touch.send('Input.dispatchTouchEvent', {type: i ? 'touchMove' : 'touchStart',
+          touchPoints: [{x, y: top - 10 * i}]});
+      }
+      await page.waitForFunction(y => scrollY > y + 24, before, {timeout: 3000});
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      await touch.detach();
+      const start = await button.boundingBox();
+      assert.ok(Math.abs(start.y + start.height / 2 - y) <= 24, 'Start is near the original tap');
+    }
+    assert.equal((await sent(page)).some(m => m.type === 'assist_start'), false);
+    await button.tap();
+    assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
   }
 });
 

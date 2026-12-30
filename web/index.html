@@ -789,7 +789,7 @@
 </dialog>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq, manualKey, assistView, assistPointer, assistShown, pointerAt, reviewedAt, scrolledFrom, wheeled;
+let ws, inputSeq, manualKey, assistView, assistPointer, assistShown;
 function forgetConsent() {
   assistPointer = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
@@ -842,24 +842,34 @@ function renderAssist(view) {
 // After a review, Cancel takes the place of the button that was clicked, and Start goes next to it.
 // The window can still change and bring Start under the pointer. So a click on Start counts only after the
 // pointer has left the place where it was at the review. Screen positions stay true when the page moves.
+// A tap or pen stroke must never count as moving a parked mouse.
+let mouseAt, guardedMouse, dragEnd, guardedTap, scrollFrom, scrollInput;
+const screenPoint = e => ({x: e.screenX, y: e.screenY});
+const nearReview = (a, b) => b && Math.hypot(a.x - b.x, a.y - b.y) <= 24;
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
-  pointerAt = {x: e.screenX, y: e.screenY};
-  if (reviewedAt?.unknown) reviewedAt = pointerAt;
-  if (type === "pointermove" && e.buttons) return;  // Moving with a button held is part of a click.
-  if (reviewedAt && Math.hypot(pointerAt.x - reviewedAt.x, pointerAt.y - reviewedAt.y) > 24) reviewedAt = null;
+  if (e.pointerType !== "mouse") return;
+  mouseAt = screenPoint(e);
+  if (!guardedMouse) return;
+  if (guardedMouse.unknown) guardedMouse = mouseAt;
+  if (type !== "pointermove") return;
+  // A retry at either end of a held drag is still part of the same gesture.
+  if (e.buttons) dragEnd = mouseAt;
+  else if (!nearReview(mouseAt, guardedMouse) && !nearReview(mouseAt, dragEnd)) guardedMouse = null;
 }, true);
-// A mouse that left the window can be anywhere when it is next seen.
-document.documentElement.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") pointerAt = null; });
-// Scrolling to Start is a choice too. Zooming is not, and neither is a wheel turn that moves nothing.
+document.documentElement.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") mouseAt = null; });
+
 const scrolled = () => (isFull() ? 0 : scrollY) + $("assistBox").scrollTop;
 function watchScroll() {
-  scrolledFrom = scrolled();
-  wheeled = false;
+  scrollFrom = scrolled();
+  scrollInput = null;
 }
-for (const type of ["wheel", "scroll"]) window.addEventListener(type, e => {
-  if (!reviewedAt) return;
-  if (type === "wheel" && !e.ctrlKey) wheeled = true;
-  if (wheeled && Math.abs(scrolled() - scrolledFrom) > 24) reviewedAt = null;
+for (const type of ["wheel", "touchmove", "scroll"]) window.addEventListener(type, e => {
+  if (!guardedMouse && !guardedTap) return;
+  if (type === "wheel") scrollInput = e.ctrlKey ? null : "mouse";
+  if (type === "touchmove" && e.touches.length === 1) scrollInput = "touch";
+  if (type !== "scroll" || Math.abs(scrolled() - scrollFrom) <= 24) return;
+  if (scrollInput === "mouse") guardedMouse = null;
+  if (scrollInput === "touch") guardedTap = null;
 }, {capture: true, passive: true});
 window.addEventListener("resize", watchScroll);  // A new window size can scroll the page by itself.
 function startSecond(second) {
@@ -888,7 +898,9 @@ $("assistControl").addEventListener("click", e => {
   if (assistView.phase !== "waiting") return;
   if ($("assistBox").dataset.review === "first") {
     $("assistBox").dataset.review = "done";
-    reviewedAt = pointerAt || {unknown: true};
+    guardedMouse = mouseAt || {unknown: true};
+    dragEnd = null;
+    guardedTap = e.detail ? screenPoint(e) : null;
     startSecond(true);
     $("assistControl").textContent = "Start Assist";
     $("assistTitle").focus({preventScroll: true});  // So a second Enter or Space does not start it.
@@ -896,8 +908,9 @@ $("assistControl").addEventListener("click", e => {
     watchScroll();
     return;
   }
-  if (e.detail && reviewedAt && $("assistBox").dataset.review) {
-    $("assistStatus").textContent = "Move away from this spot first, then choose Start Assist.";
+  const guarded = e.pointerType === "mouse" ? guardedMouse : nearReview(screenPoint(e), guardedTap);
+  if (e.detail && guarded && $("assistBox").dataset.review) {
+    $("assistStatus").textContent = "Move away from this spot first, then choose Start Assist. Or press Enter.";
     return;
   }
   if (!canSend() || !$("live").checked || !pictureShown()) {
