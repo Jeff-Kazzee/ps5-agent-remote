@@ -202,6 +202,10 @@
   #assistStatus { margin: 6px 0; }
   #assistBox button { min-height: 48px; white-space: normal; }
   #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
+  /* A request that replaced another has two equal buttons with a gap. The review only swaps them, so little moves. */
+  #assistBox[data-review] button { width: 100%; }
+  #assistBox[data-review] button + button { margin-top: 12px; }
+  #assistBox[data-review="done"] #assistStatus span { visibility: hidden; }
   #assistBox:has(.stop) {
     position: sticky; top: 0; z-index: 8; background: var(--panel);
     display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
@@ -305,6 +309,7 @@
   html.full[data-place~="right"] #assistBox { left: 12px; right: auto; }
   html.full[data-place] #assistStatus { overflow: auto; }  /* A long message scrolls. The buttons always show. */
   html.full[data-place] #assistBox button { flex: none; }
+  html.full[data-place] #assistBox[data-review] { overflow: auto; }  /* In the smallest windows both buttons need a scroll. */
   html.full[data-place~="bottom"] #assistBox { top: auto; bottom: 12px; }
   html.full:root #tools { z-index: 6; }  /* A request never lands on open Settings. Stop does. */
   html.full[data-place] #holdBar { max-width: calc(100vw - 300px); }
@@ -345,6 +350,9 @@
     html.full[data-place] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 352px); }
     html.full:root[data-place] #assistBox { display: block; width: min(480px, 100vw - 24px); max-height: 168px; overflow: auto; }
     html.full[data-place] #assistControl:not(.stop) { width: auto; }
+    html.full[data-place] #assistBox[data-review] button { width: calc(50% - 6px); vertical-align: top; }
+    html.full[data-place] #assistControl:not(.stop) + #cancelRequest { margin-left: 8px; }
+    html.full[data-place] #assistBox[data-review] button + button { margin: 0 0 0 12px; }
     html.full[data-place] #tools { max-height: calc(100vh - 352px); }
     html.full[data-place~="bottom"] #assistBox { top: 164px; bottom: auto; }
     html.full[data-place~="top"] #assistBox { top: auto; bottom: 164px; }
@@ -578,8 +586,7 @@
   <section id="assistBox" aria-label="Assist Mode" hidden>
     <strong id="assistTitle" tabindex="-1"></strong>
     <div id="assistStatus" role="status" aria-atomic="true"></div>
-    <button id="assistControl">Start Assist</button>
-    <button id="cancelRequest">Cancel request</button>
+    <button id="assistControl">Start Assist</button><button id="cancelRequest">Cancel request</button>
   </section>
   <div class="top" id="top">
     <section class="card" id="view">
@@ -782,7 +789,7 @@
 </dialog>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, inputSeq, manualKey, assistView, assistPointer;
+let ws, inputSeq, manualKey, assistView, assistPointer, assistShown, pointerAt, reviewedAt;
 function forgetConsent() {
   assistPointer = null;
   if (pendingSpace === $("assistControl")) pendingSpace = null;
@@ -798,24 +805,52 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
+  // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
+  // meant for the old one can land here, however late. So the first one only reviews it.
+  const box = $("assistBox");
+  if (view.phase !== "waiting") delete box.dataset.review;
+  else if (!box.hidden && view.request_id !== assistShown) box.dataset.review = "first";
+  const reviewFirst = box.dataset.review === "first";
+  if (box.dataset.review !== "done") startSecond(false);
+  assistShown = view.request_id;  // Also remembered while the connection is lost.
   assistView = view;
-  $("assistBox").hidden = view.phase === "idle";
+  box.hidden = view.phase === "idle";
   $("reviewAssist").hidden = view.phase !== "waiting" && view.phase !== "ended";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
   $("assistStatus").textContent = view.message;
+  if (box.dataset.review) {  // After the review this is hidden but keeps its space.
+    const note = document.createElement("span");
+    note.textContent = " New request. Review it first.";
+    $("assistStatus").append(note);
+  }
   $("cancelRequest").hidden = view.phase !== "waiting";
-  $("assistControl").textContent = view.phase === "waiting" ? "Start Assist" :
+  $("assistControl").textContent = reviewFirst ? "Review request" : view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
   // A hidden button drops focus to the page, where Enter means Cross.
   if (focused === $("reviewAssist") && $("reviewAssist").hidden) {
     focusView();
-  } else if (view.phase === "idle" && $("assistBox").contains(focused)) {
+  } else if (view.phase === "idle" && box.contains(focused)) {
     focusView();
   } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
              (view.phase !== "waiting" && focused === $("cancelRequest"))) {
     $("assistControl").focus();
+  } else if (focused === $("cancelRequest")) {
+    focused.focus({preventScroll: true});  // Moving it can drop its focus.
   }
+}
+// After a review, Cancel takes the place of the button that was clicked, and Start goes next to it.
+// The window can still change and bring Start under the pointer. So a click on Start counts only after the
+// pointer has left the place where it was at the review. Screen positions stay true when the page moves.
+for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
+  pointerAt = {x: e.screenX, y: e.screenY};
+  if (reviewedAt && Math.hypot(pointerAt.x - reviewedAt.x, pointerAt.y - reviewedAt.y) > 24) reviewedAt = null;
+}, true);
+window.addEventListener("wheel", () => { reviewedAt = null; }, {capture: true, passive: true});  // Scrolling to Start is a choice too.
+function startSecond(second) {
+  const control = $("assistControl"), cancel = $("cancelRequest");
+  if (second) control.before(cancel);
+  else if (control.nextElementSibling !== cancel) control.after(cancel);
 }
 function stopAssist() {
   if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
@@ -836,6 +871,19 @@ $("assistControl").addEventListener("click", e => {
   }
   if (assistView?.phase === "active") { stopAssist(); return; }
   if (assistView.phase !== "waiting") return;
+  if ($("assistBox").dataset.review === "first") {
+    $("assistBox").dataset.review = "done";
+    reviewedAt = pointerAt;
+    startSecond(true);
+    $("assistControl").textContent = "Start Assist";
+    $("assistTitle").focus({preventScroll: true});  // So a second Enter or Space does not start it.
+    $("assistBox").scrollTop = 0;  // Show the title. Only the box scrolls, never the page.
+    return;
+  }
+  if (e.detail && reviewedAt && $("assistBox").dataset.review) {
+    $("assistStatus").textContent = "Move away from this spot first, then choose Start Assist.";
+    return;
+  }
   if (!canSend() || !$("live").checked || !pictureShown()) {
     $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
     return;

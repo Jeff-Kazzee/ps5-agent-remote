@@ -466,7 +466,269 @@ test('late Space or click on Stop cannot consent to a replacement request', asyn
     assert.deepEqual(commands.map(c => c.type), reason === 'blur' ? ['release_all'] : [], reason);
   }
   await control.click();
+  assert.deepEqual(await sent(page), [], 'it replaced a request, so it is reviewed first');
+  await page.mouse.move(1, 1);
+  await control.click();
   assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
+});
+
+// Every click and key press here comes after the new request, meant for what the button said before.
+test('clicks and keys meant for Dismiss, Stop or another request never start the one that replaced it', async t => {
+  const page = await remote(t);
+  const control = page.locator('#assistControl');
+  await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
+  let version = 1;
+  const show = (phase, id) => page.evaluate(view => sockets.at(-1).onmessage({data: JSON.stringify({type: 'assist', view})}),
+    {phase, request_id: id, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.', version: version++});
+  const assists = async () => (await sent(page)).filter(m => m.type !== 'release_all').map(m => [m.type, m.request_id]);
+  for (const full of [false, true]) {
+    await page.evaluate(full => { showTools(false); setFull(full); }, full);
+    for (const before of [['ended'], ['active', 'ended'], ['ended', 'gone'], []]) for (const way of ['click', 'Enter', 'Space']) {
+      const name = `${full ? 'full screen' : 'page'}, ${before}, ${way}`, old = `old ${name}`, next = `next ${name}`;
+      await show('waiting', old);
+      assert.equal(await control.textContent(), 'Start Assist', `${name}: nothing was replaced`);
+      for (const phase of before.filter(p => p !== 'gone')) await show(phase, old);
+      if (before.includes('gone')) {  // Dismissed, so nothing is replaced and one press starts it.
+        await control.click();
+        assert.equal(await page.locator('#assistBox').isVisible(), false, name);
+        await show('waiting', next);
+        if (way === 'click') await control.click(); else await control.press(way);
+        assert.deepEqual(await assists(), [['assist_start', next]], name);
+      } else {
+        await control.focus();
+        await show('waiting', next);
+        assert.match(await page.locator('#assistStatus').innerText(), /Review it first/, name);
+        if (way === 'click') await control.click();
+        else for (let i = 0; i < 3; i++) await page.keyboard.press(way);
+        assert.deepEqual(await assists(), [], name);
+        assert.equal(await control.textContent(), 'Start Assist', `${name}: reviewed`);
+        assert.doesNotMatch(await page.locator('#assistStatus').innerText(), /Review it first/, name);  // Only what can be seen.
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'assistTitle', name);
+        await show('waiting', next);  // Progress on the same request does not ask again.
+        await page.mouse.move(1, 1);  // Away from the review, or the click does not count.
+        if (way === 'click') await control.click();
+        else { await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press(way); }
+        assert.deepEqual(await assists(), [['assist_start', next]], name);
+      }
+      await show('ended', next);
+      await control.click();  // Dismiss
+      assert.deepEqual(await assists(), [], name);
+    }
+  }
+  // Without a review, the next phases and the next request are as usual.
+  for (const [phase, id, label] of [['waiting', 'a', 'Start Assist'], ['waiting', 'b', 'Review request'], ['active', 'b', 'Stop and take over'], ['ended', 'b', 'Dismiss']]) {
+    await show(phase, id);
+    assert.equal(await control.textContent(), label);
+  }
+  await control.click();
+  await show('waiting', 'c');
+  assert.equal(await control.textContent(), 'Start Assist');
+});
+
+test('after a review, more clicks on the same spot can only cancel, in any window', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
+  let version = 1;
+  for (const [width, height] of [[390, 844], [480, 600], [500, 400], [520, 600], [800, 400], [1024, 600], [1280, 800]]) {
+    await page.setViewportSize({width, height});
+    for (const full of [false, true]) for (const place of full ? places : ['bottom right']) {
+      const name = `${width}x${height}, ${full ? place : 'page'}`;
+      const spot = await page.evaluate(([full, place, version]) => {
+        showTools(false);
+        setFull(full);
+        changeLook({place});
+        const show = (phase, request_id, i) => renderAssist({phase, request_id, version: version + i, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+        show('waiting', 'old', 0); show('ended', 'old', 1); show('waiting', 'next', 2);
+        $('assistControl').scrollIntoView({block: 'nearest'});
+        const r = $('assistControl').getBoundingClientRect();
+        return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+      }, [full, place, version]);
+      version += 3;
+      assert.ok(await page.evaluate(s => {
+        const r = $('cancelRequest').getBoundingClientRect(), box = $('assistBox').getBoundingClientRect();
+        return r.width && r.right <= box.right && r.bottom <= box.bottom && (r.left >= s.right + 8 || r.top >= s.bottom + 8);
+      }, spot), `${name}: Cancel shows before the review too, with a gap`);
+      await sent(page);
+      const x = (spot.left + spot.right) / 2, y = (spot.top + spot.bottom) / 2;
+      const edges = [[spot.right - 3, y], [spot.left + 3, y], [x, spot.top + 3], [x, spot.bottom - 3]];
+      await page.mouse.click(...edges[0]);
+      assert.equal(await page.locator('#assistControl').textContent(), 'Start Assist', `${name}: reviewed`);
+      assert.ok(await page.evaluate(s => {
+        const r = $('assistControl').getBoundingClientRect();
+        return r.width && (r.left >= s.right + 8 || r.top >= s.bottom + 8);
+      }, spot), `${name}: Start is somewhere else, with a gap`);
+      for (const edge of edges) await page.mouse.dblclick(...edge);
+      const types = (await sent(page)).map(m => m.type);
+      // In a very narrow column the box can move a little, so one edge may do nothing.
+      assert.ok(types.length >= 6 && types.every(type => type === 'assist_stop'), `${name}: ${types}`);
+      await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
+    }
+  }
+});
+
+// Real mouse and keys. The pointer rests where Dismiss was, the review comes by click or key, and the page may then change.
+test('after a review, Start needs the pointer to move away first, whatever the page does', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
+  const control = page.locator('#assistControl');
+  const frame = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const show = (...views) => page.evaluate(views => {
+    for (const [phase, request_id] of views) renderAssist({phase, request_id, version: (assistView?.version || 0) + 1, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+  }, views);
+  const starts = async () => (await sent(page)).filter(m => m.type === 'assist_start').length;
+  const changes = {
+    nothing: () => {},
+    'a pixel wider': (w, h) => page.setViewportSize({width: w + 1, height: h}),
+    'a pixel narrower': (w, h) => page.setViewportSize({width: w - 1, height: h}),
+    'a pixel taller': (w, h) => page.setViewportSize({width: w, height: h + 1}),
+    'a pixel shorter': (w, h) => page.setViewportSize({width: w, height: h - 1}),
+    'much shorter': (w, h) => page.setViewportSize({width: w, height: h - 60}),
+    'full screen on or off': () => page.evaluate(() => setFull(!isFull())),
+  };
+  for (const [width, height, place] of [[1024, 650, 'bottom right'], [1126, 650, 'top center'], [891, 600, 'top center'], [735, 400, 'top right'], [390, 844, 'page'], [1280, 800, 'page']])
+    for (const way of ['click', 'Enter']) for (const [change, apply] of Object.entries(changes)) {
+      const name = `${width}x${height}, ${place}, ${way}, ${change}`;
+      await page.mouse.move(1, 1);
+      await page.setViewportSize({width, height});
+      await page.evaluate(place => { showTools(false); setFull(place !== 'page'); changeLook({place: place === 'page' ? 'bottom right' : place, size: 100}); }, place);
+      await show(['idle', null], ['waiting', 'old'], ['ended', 'old']);
+      await control.scrollIntoViewIfNeeded();
+      await frame();
+      const old = await control.boundingBox();
+      await control.focus();
+      await page.mouse.move(old.x + old.width / 2, old.y + old.height / 2);
+      await show(['waiting', 'next']);
+      await starts();
+      const spot = await control.boundingBox();
+      const x = spot.x + spot.width / 2;
+      // By key, the pointer still rests on the old Dismiss. By click, it is on Review.
+      const points = way === 'click' ? [spot.y + 3, spot.y + spot.height / 2, spot.y + spot.height - 3] : [old.y + old.height / 2];
+      if (way === 'click') await page.mouse.click(x, points[1]); else await page.keyboard.press(way);
+      assert.equal(await control.textContent(), 'Start Assist', `${name}: reviewed`);
+      await apply(width, height);
+      await frame();
+      for (const y of [...points, ...points]) await page.mouse.click(x, y);
+      assert.equal(await starts(), 0, name);
+      await page.mouse.move(1, 1);
+      await control.click();
+      assert.equal(await starts(), 1, `${name}: a real choice works`);
+    }
+  // The page says why nothing happened. Keys and clicks without a pointer still count.
+  await page.setViewportSize({width: 1024, height: 650});
+  await page.evaluate(() => { setFull(true); changeLook({place: 'bottom right'}); });
+  await show(['idle', null], ['waiting', 'old'], ['ended', 'old']);
+  await control.hover();
+  await control.focus();
+  await show(['waiting', 'next']);
+  await page.keyboard.press('Enter');
+  const box = await control.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.match(await page.locator('#assistStatus').innerText(), /Move away from this spot first/);
+  assert.equal(await starts(), 0);
+  await control.press('Enter');
+  assert.equal(await starts(), 1);
+  // Scrolling Start under a resting mouse is a choice as well.
+  await page.setViewportSize({width: 390, height: 500});
+  await page.evaluate(() => setFull(false));
+  await show(['idle', null], ['waiting', 'old'], ['ended', 'old'], ['waiting', 'next']);
+  await page.evaluate(() => $('assistControl').scrollIntoView({block: 'end'}));  // So there is room to scroll.
+  await control.click();
+  const from = await page.locator('#cancelRequest').boundingBox(), to = await control.boundingBox();
+  await page.mouse.wheel(0, to.y - from.y);
+  await page.waitForFunction(y => Math.abs($('assistControl').getBoundingClientRect().y - y) < 5, from.y);
+  await sent(page);
+  await page.mouse.click(from.x + from.width / 2, from.y + from.height / 2);
+  assert.equal(await starts(), 1);
+});
+
+test('after a review, moving or resizing the controller keeps Cancel in its box', async t => {
+  const page = await remote(t);
+  let version = 1;
+  for (const [width, height] of [[800, 400], [1024, 600], [1366, 768]]) for (const place of places) for (const look of [{size: 200}, {position: {x: .55, y: .5}}]) {
+    await page.setViewportSize({width, height});
+    assert.ok(await page.evaluate(([place, look, version]) => {
+      showTools(false);
+      setFull(true);
+      changeLook({place, size: 70, position: null});
+      const show = (phase, request_id, i) => renderAssist({phase, request_id, version: version + i, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+      show('waiting', 'old', 0); show('ended', 'old', 1); show('waiting', 'next', 2);
+      $('assistControl').click();
+      if ($('assistControl').textContent !== 'Start Assist' || !$('cancelRequest').nextElementSibling) return false;  // Reviewed, so Start is last.
+      changeLook(look);
+      const box = $('assistBox').getBoundingClientRect();
+      return ['cancelRequest', 'assistControl'].every(id => {
+        const r = $(id).getBoundingClientRect();
+        return r.width && r.left >= box.left && r.right <= box.right;
+      });
+    }, [place, look, version]), `${width}x${height}, ${place}, ${JSON.stringify(look)}`);
+    version += 3;
+    await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
+  }
+});
+
+test('after a review, resizing or full screen keeps Cancel in its box and off the controller', async t => {
+  const page = await remote(t);
+  let version = 1;
+  for (const place of places) for (const [width, height, full] of [[1366, 768, true], [1000, 768, false], [600, 768, false], [390, 844, true]]) {
+    const name = `${place}, ${width}x${height}, ${full ? 'full screen' : 'page'}`;
+    await page.setViewportSize({width: 1366, height: 768});
+    await page.evaluate(([place, version]) => {
+      showTools(false);
+      setFull(false);
+      changeLook({place});
+      const show = (phase, request_id, i) => renderAssist({phase, request_id, version: version + i, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+      show('waiting', 'old', 0); show('ended', 'old', 1); show('waiting', 'next', 2);
+    }, [place, version]);
+    version += 3;
+    assert.equal(await page.locator('#assistControl').textContent(), 'Review request', name);
+    await page.locator('#assistControl').click();
+    assert.equal(await page.locator('#cancelRequest + #assistControl').textContent(), 'Start Assist', name);
+    await page.setViewportSize({width, height});
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));  // The page hears of the new size.
+    if (full) await page.evaluate(() => setFull(true));
+    assert.ok(await page.evaluate(() => {
+      const box = $('assistBox').getBoundingClientRect();
+      return ['cancelRequest', 'assistControl'].every(id => {
+        const r = $(id).getBoundingClientRect();
+        return r.width && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
+      }) && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
+    }), name);
+    if (full) assert.ok(await apart(page, '#overlay', '#assistBox'), name);
+    await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
+  }
+});
+
+test('a request that came while the connection was lost is reviewed first, and the same one is not', async t => {
+  const page = await remote(t);
+  const control = page.locator('#assistControl');
+  const show = id => page.evaluate(id => sockets.at(-1).onmessage({data: JSON.stringify({type: 'assist',
+    view: {phase: 'waiting', request_id: id, title: 'Terraria', message: '', version: 1}})}), id);
+  const reconnect = async () => {
+    const count = await page.evaluate(() => sockets.length);
+    await page.evaluate(() => sockets.at(-1).close());
+    await page.waitForFunction(count => sockets.length > count, count);
+  };
+  await show('one');
+  await reconnect();
+  await show('one');
+  assert.equal(await control.textContent(), 'Start Assist');
+  await reconnect();
+  await show('two');
+  assert.equal(await control.textContent(), 'Review request');
+  await reconnect();
+  await show('two');
+  assert.equal(await control.textContent(), 'Review request', 'a lost connection is not a review');
+  // Focus stays on Cancel, and the page does not jump.
+  await page.evaluate(() => { $('cancelRequest').focus({preventScroll: true}); scrollTo(0, 0); });
+  await reconnect();
+  await show('three');
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.id, scrollY]), ['cancelRequest', 0]);
+  const state = await page.evaluate(() => {  // The message changes when the connection goes. A review then still works.
+    sockets.at(-1).close();
+    $('assistControl').click();
+    return [$('assistControl').textContent, $('assistStatus').innerText];
+  });
+  assert.deepEqual(state, ['Start Assist', 'Disconnected. Check the remote before continuing.']);
 });
 
 test('an active drag cannot leave a phantom fixed direction', async t => {
