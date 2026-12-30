@@ -1658,6 +1658,38 @@ test('pressed and held shape labels contrast with the yellow highlight', async t
   }
 });
 
+test('controls and grips keep their hit targets at every preset when Assist appears', async t => {
+  const {page} = await fullPage(t);
+  for (const [width, height] of [[911, 512], [640, 360], [1366, 768], [800, 400], [390, 844], [480, 800], [375, 450], [520, 320], [480, 272]]) {
+    await page.setViewportSize({width, height});
+    const errors = await page.evaluate(places => {
+      const errors = [];
+      let version = 1 + (assistView?.version || 0);
+      const request = phase => renderAssist({phase, version: version++, title: 'Terraria', message: 'Checking Games', request_id: 'corner'});
+      for (const hold of [false, true]) for (const size of [100, 70, 200]) for (const place of places) {
+        if ($('holdMode').checked !== hold) $('holdMode').click();
+        changeLook({place, size});
+        const before = $('overlay').getBoundingClientRect();
+        for (const phase of ['waiting', 'active']) {
+          request(phase);
+          const r = $('overlay').getBoundingClientRect(), b = $('assistBox').getBoundingClientRect();
+          if (r.x !== before.x || r.y !== before.y || r.width !== before.width || r.height !== before.height) errors.push('moved');
+          if (r.x < b.right && b.x < r.right && r.y < b.bottom && b.y < r.bottom) errors.push('overlap');
+          for (const el of document.querySelectorAll('#overlay button, #overlay .stick, #assistControl, #cancelRequest, #fullExit, #fullTools, #releaseHolds')) {
+            const box = el.getBoundingClientRect();
+            if (!box.width) continue;
+            const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            if (!el.contains(hit)) errors.push([place, hold, size, phase, el.id || el.dataset.b || el.dataset.hold, hit?.id]);
+          }
+        }
+        request('idle');
+      }
+      return errors.slice(0, 6);
+    }, places);
+    assert.deepEqual(errors, [], width + 'x' + height);
+  }
+});
+
 test('a quick stick drag always sends where the mouse stopped', async t => {
   const page = await remote(t);
   const pad = page.locator('[data-stick="right"]');
