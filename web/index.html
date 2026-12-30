@@ -794,8 +794,18 @@ let ws, inputSeq, manualKey, assistView, assistClick, assistShown;
 // sooner, and cannot be restored by closing a menu or finishing an edit.
 const assistPresses = new Map();
 function hasAssistPress() {
-  for (const press of assistPresses.values()) if (!press.suspended) return true;
+  for (const press of assistPresses.values()) {
+    // A stationary finger can keep capture across a tab switch.
+    if (!press.suspended || press.control.hasPointerCapture(press.id)) return true;
+  }
   return false;
+}
+// The request or page changed. Even Stop and Cancel must be pressed
+// again, but losing permission to click does not mean a pointer lifted.
+function invalidateAssistPresses() {
+  for (const press of assistPresses.values()) press.blocked = true;
+  assistClick = null;
+  if (pendingSpace === $("assistControl")) pendingSpace = null;
 }
 function forgetConsent() {
   // Resetting game input invalidates clicks, but a pen can still be down.
@@ -823,9 +833,7 @@ function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) {
-    assistPresses.clear();
-    assistClick = null;
-    forgetConsent();
+    invalidateAssistPresses();
   }
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
@@ -988,6 +996,13 @@ function finishAssistPress(e) {
     guardStroke(press, at);
   }
   assistClick = released && !press.blocked && press.control.contains(e.target) ? press : null;
+  // Chrome can omit a mouse or pen click when a touch ends between
+  // down and up. Stop and Cancel can use a verified release instead.
+  // Consume it here so a subsequent native click cannot repeat it.
+  if (assistClick && safetyControl(press.control) && e.pointerType !== "touch") {
+    assistClick = null;
+    if (press.control.contains(document.elementFromPoint(e.clientX, e.clientY))) stopAssist();
+  }
 }
 window.addEventListener("pointerup", finishAssistPress, true);
 window.addEventListener("pointercancel", finishAssistPress, true);
@@ -1064,8 +1079,7 @@ function connectWs() {
   socket.onclose = () => {
     if (socket !== ws) return;
     clearLocalInputs();
-    assistPresses.clear();
-    assistClick = null;
+    invalidateAssistPresses();
     stopLive("Remote disconnected. Live view is off.");
     if (assistView) $("assistStatus").textContent = "Disconnected. Check the remote before continuing.";
     setTimeout(connectWs, 1000);
@@ -1201,12 +1215,9 @@ function releaseLocalInputs(force = false) {
 // Even when no key is down, a tap may still be waiting on a connection.
 function leavePage() {
   releaseLocalInputs(true);
-  assistClick = null;
+  invalidateAssistPresses();
   // A contact may lift outside the page or resume when focus returns.
-  for (const press of assistPresses.values()) {
-    press.blocked = true;
-    press.suspended = true;
-  }
+  for (const press of assistPresses.values()) press.suspended = true;
 }
 window.addEventListener("blur", leavePage);
 window.addEventListener("pagehide", leavePage);

@@ -986,7 +986,7 @@ test('a pen can finish a drag after blur without authorizing its new endpoint', 
 });
 
 test('a resumed contact after a tab switch cannot confirm an overlapping Assist press', async t => {
-  for (const first of ['touch', 'pen', 'pen lift']) {
+  for (const first of ['stationary', 'touch', 'pen', 'pen lift']) {
     const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
     await tap(x);
     await resize();
@@ -997,7 +997,7 @@ test('a resumed contact after a tab switch cannot confirm an overlapping Assist 
     await pointer.send('Emulation.setFocusEmulationEnabled', {enabled: false});
     await page.bringToFront();
     await page.evaluate(() => window.addEventListener('blur', e => { window.lostFocus = e.isTrusted; }));
-    if (first === 'touch') await touch('touchStart', 60);
+    if (first === 'touch' || first === 'stationary') await touch('touchStart', 60);
     else await event('mousePressed', x);
     const other = await page.context().newPage();
     await other.bringToFront();
@@ -1005,7 +1005,10 @@ test('a resumed contact after a tab switch cannot confirm an overlapping Assist 
     assert.equal(await page.evaluate(() => window.lostFocus), true);
     await other.close();
     await sent(page);
-    if (first === 'touch') {
+    if (first === 'stationary') {
+      await tap(x + 60);
+      await touch('touchEnd');
+    } else if (first === 'touch') {
       await touch('touchMove', 80);
       await hover(x + 110);
       await hover(x);
@@ -1021,6 +1024,37 @@ test('a resumed contact after a tab switch cannot confirm an overlapping Assist 
     assert.deepEqual(await sent(page), [], first);
     await page.locator('#assistControl').press('Enter');
     assert.deepEqual((await sent(page)).map(m => m.type), ['assist_start']);
+    await pointer.detach();
+    await page.close();
+  }
+});
+
+test('a held pen cannot authorize a new request across replacement or completion', async t => {
+  for (const ended of [false, true]) {
+    const {page, pointer, x, event, tap, resize} = await reviewPointer(t, 'pen');
+    await tap(x);
+    await resize();
+    await event('mousePressed', x);
+    await page.evaluate(ended => {
+      if (ended) renderAssist({phase: 'ended', request_id: 'next', version: 3, title: 'Game', message: 'Done'});
+      renderAssist({phase: 'waiting', request_id: 'new', version: 4, title: 'Game', message: 'Replacement'});
+    }, ended);
+    const button = page.locator('#assistControl');
+    await sent(page);
+    await button.tap();
+    const r = await button.boundingBox();
+    const point = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [point]});
+    const pen = type => pointer.send('Input.dispatchMouseEvent', {type, ...point, pointerType: 'pen',
+      button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+    await pen('mouseMoved');
+    await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await pen('mouseReleased');
+    assert.deepEqual(await sent(page), []);
+    assert.equal(await button.textContent(), 'Review request');
+    await button.press('Enter');
+    await button.press('Enter');
+    assert.deepEqual((await sent(page)).map(m => [m.type, m.request_id]), [['assist_start', 'new']]);
     await pointer.detach();
     await page.close();
   }
@@ -1054,6 +1088,39 @@ test('a deliberate Cancel survives overlapping contact on Start', async t => {
   await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop']);
   await pointer.detach();
+});
+
+test('lifting a finger first cannot swallow Cancel or Stop from a pen or mouse', async t => {
+  for (const pointerType of ['pen', 'mouse']) {
+    const {page, pointer, x, y, tap, resize} = await reviewPointer(t, pointerType);
+    await tap(x);
+    await resize();
+    for (const phase of ['waiting', 'active']) {
+      if (phase === 'active') await page.evaluate(() => renderAssist({
+        phase: 'active', version: 3, request_id: 'next', title: 'Game', message: 'Assist'
+      }));
+      const r = await page.locator(phase === 'waiting' ? '#cancelRequest' : '#assistControl').boundingBox();
+      const target = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+      const press = (type, point) => pointer.send('Input.dispatchMouseEvent',
+        {type, ...point, pointerType, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+      await sent(page);
+      await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart',
+        touchPoints: [phase === 'waiting' ? {x, y} : {x: 10, y: 10}]});
+      await press('mousePressed', target);
+      await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      assert.deepEqual(await sent(page), []);
+      await press('mouseReleased', target);
+      assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop'], pointerType + ' ' + phase);
+      await press('mousePressed', target);
+      await press('mouseReleased', {x: 10, y: 10});
+      assert.deepEqual(await sent(page), [], 'releasing outside the button');
+      await press('mousePressed', target);
+      await press('mouseReleased', target);
+      assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop'], 'native click never repeats Stop');
+    }
+    await pointer.detach();
+    await page.close();
+  }
 });
 
 test('a blocked pen contact cannot erase an earlier protected endpoint', async t => {
