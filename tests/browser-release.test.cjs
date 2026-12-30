@@ -1068,6 +1068,43 @@ test('a stationary pen or mouse stays down across blur until release or a fresh 
   }
 });
 
+test('after a release in another tab the first down goes to the actual button without hover', async t => {
+  for (const pointerType of ['pen', 'mouse']) {
+    for (const action of ['outside', 'cancel', 'start']) {
+      const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, pointerType);
+      await tap(x);
+      await resize();
+      await pointer.send('Emulation.setFocusEmulationEnabled', {enabled: false});
+      await page.bringToFront();
+      await pointer.send('Input.dispatchMouseEvent', {type: 'mouseMoved', pointerType,
+        x: x + 90, y, button: 'none', buttons: 0});
+      await event('mousePressed', x);
+      const other = await page.context().newPage();
+      await other.bringToFront();
+      const remote = await page.context().newCDPSession(other);
+      await remote.send('Input.dispatchMouseEvent', {type: 'mouseReleased', pointerType,
+        x, y, button: 'left', buttons: 0, clickCount: 1});
+      await remote.detach();
+      await page.bringToFront();
+      await other.close();
+      await sent(page);
+      const control = page.locator(action === 'cancel' ? '#cancelRequest' : '#assistControl');
+      const r = await control.boundingBox();
+      const at = offset => ({x: Math.floor(r.x + r.width / 2),
+        y: Math.floor(r.y + (action === 'outside' ? r.height + offset : r.height / 2))});
+      const press = (type, point) => pointer.send('Input.dispatchMouseEvent', {type, ...point, pointerType,
+        button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+      await press('mousePressed', at(3));
+      if (action === 'outside') await press('mouseMoved', at(-3));
+      await press('mouseReleased', at(-3));
+      const expected = action === 'outside' ? [] : [action === 'cancel' ? 'assist_stop' : 'assist_start'];
+      assert.deepEqual((await sent(page)).map(m => m.type), expected, pointerType + ' ' + action);
+      await pointer.detach();
+      await page.close();
+    }
+  }
+});
+
 test('a held pen cannot authorize a new request across replacement or completion', async t => {
   for (const ended of [false, true]) {
     const {page, pointer, x, event, tap, resize} = await reviewPointer(t, 'pen');
