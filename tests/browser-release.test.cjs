@@ -549,14 +549,44 @@ test('after a review, more clicks on the same spot can only cancel, in any windo
       assert.equal(await page.locator('#assistControl').textContent(), 'Start Assist', `${name}: reviewed`);
       assert.ok(await page.evaluate(s => {
         const r = $('assistControl').getBoundingClientRect();
-        return r.width && (r.left >= s.right || r.right <= s.left || r.top >= s.bottom - .5 || r.bottom <= s.top + .5);
-      }, spot), `${name}: Start is somewhere else`);
+        return r.width && (r.left >= s.right + 8 || r.top >= s.bottom + 8);
+      }, spot), `${name}: Start is somewhere else, with a gap`);
       for (const edge of edges) await page.mouse.dblclick(...edge);
       const types = (await sent(page)).map(m => m.type);
       // In a very narrow column the box can move a little, so one edge may do nothing.
       assert.ok(types.length >= 6 && types.every(type => type === 'assist_stop'), `${name}: ${types}`);
       await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
     }
+  }
+});
+
+test('after a review, resizing or full screen keeps Cancel in its box and off the controller', async t => {
+  const page = await remote(t);
+  let version = 1;
+  for (const place of places) for (const [width, height, full] of [[1366, 768, true], [1000, 768, false], [600, 768, false], [390, 844, true]]) {
+    const name = `${place}, ${width}x${height}, ${full ? 'full screen' : 'page'}`;
+    await page.setViewportSize({width: 1366, height: 768});
+    await page.evaluate(([place, version]) => {
+      showTools(false);
+      setFull(false);
+      changeLook({place});
+      const show = (phase, request_id, i) => renderAssist({phase, request_id, version: version + i, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+      show('waiting', 'old', 0); show('ended', 'old', 1); show('waiting', 'next', 2);
+    }, [place, version]);
+    version += 3;
+    await page.locator('#assistControl').click();
+    await page.setViewportSize({width, height});
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));  // The page hears of the new size.
+    if (full) await page.evaluate(() => setFull(true));
+    assert.ok(await page.evaluate(() => {
+      const box = $('assistBox').getBoundingClientRect();
+      return ['cancelRequest', 'assistControl'].every(id => {
+        const r = $(id).getBoundingClientRect();
+        return r.width && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
+      }) && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
+    }), name);
+    if (full) assert.ok(await apart(page, '#overlay', '#assistBox'), name);
+    await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
   }
 });
 

@@ -202,6 +202,9 @@
   #assistStatus { margin: 6px 0; }
   #assistBox button { min-height: 48px; white-space: normal; }
   #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
+  /* After a review, Start comes second, with a gap so a shaky click on Cancel cannot reach it. */
+  #cancelRequest + #assistControl { margin-top: 12px; }
+  html.full #assistBox:has(#cancelRequest + #assistControl) { margin-bottom: -12px; }  /* At the bottom, make room below. */
   #assistBox:has(.stop) {
     position: sticky; top: 0; z-index: 8; background: var(--panel);
     display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
@@ -345,6 +348,8 @@
     html.full[data-place] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 352px); }
     html.full:root[data-place] #assistBox { display: block; width: min(480px, 100vw - 24px); max-height: 168px; overflow: auto; }
     html.full[data-place] #assistControl:not(.stop) { width: auto; }
+    html.full[data-place] #cancelRequest + #assistControl { margin: 0 0 0 12px; }
+    html.full #assistBox:has(#cancelRequest + #assistControl) { margin-bottom: 0; }
     html.full[data-place] #tools { max-height: calc(100vh - 352px); }
     html.full[data-place~="bottom"] #assistBox { top: 164px; bottom: auto; }
     html.full[data-place~="top"] #assistBox { top: auto; bottom: 164px; }
@@ -830,13 +835,17 @@ function renderAssist(view) {
 // So more clicks on the same spot, fast or slow, never start Assist.
 function startSecond(second) {
   const control = $("assistControl"), cancel = $("cancelRequest");
-  const {width, height} = control.getBoundingClientRect(), status = $("assistStatus");
-  status.style.minHeight = second ? status.offsetHeight + "px" : "";  // Shorter text must not move the buttons.
-  cancel.style.minWidth = second ? width + "px" : "";
-  cancel.style.minHeight = second ? height + "px" : "";
+  coverSpot(second);
   if (second) control.before(cancel);
   else if (control.nextElementSibling !== cancel) control.after(cancel);
 }
+function coverSpot(on) {
+  const {width, height} = $("assistControl").getBoundingClientRect(), status = $("assistStatus"), cancel = $("cancelRequest");
+  status.style.minHeight = on ? status.offsetHeight + "px" : "";  // Shorter text must not move the buttons.
+  cancel.style.minWidth = on ? width + "px" : "";
+  cancel.style.minHeight = on ? height + "px" : "";
+}
+window.addEventListener("resize", () => coverSpot(false));  // These sizes fit only the window they came from.
 function stopAssist() {
   if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
   send({type: "assist_stop", request_id: assistView.request_id});
@@ -1179,6 +1188,7 @@ function setFull(on) {
   endEdit(false);
   releaseLocalInputs(true);  // However full screen starts or ends, nothing stays held.
   document.documentElement.classList.toggle("full", on);
+  coverSpot(false);
   placeControls();
   showTools(false);
   if (on) return;
