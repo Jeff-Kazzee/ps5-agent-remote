@@ -192,6 +192,13 @@
     #view #shoulders { grid-template-columns: repeat(8,minmax(0,1fr)); }
   }
   #assistBox { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+  /* A waiting request must never insert a row above a pointer target. Keep
+     it after all page controls and link to it from the existing title slot. */
+  html:not(.full) { overflow-y: scroll; }
+  html:not(.full) #assistBox:not(:has(.stop)) { order: 1; }
+  .np { position: relative; }
+  #reviewAssist { position: absolute; inset: 0; padding: 0 6px; min-width: 0;
+    color: #a6caff; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
   #assistStatus { margin: 6px 0; }
   #assistBox button { min-height: 48px; white-space: normal; }
   #assistControl { width: 100%; background: #a6caff; color: #10172b; font-weight: bold; }
@@ -533,6 +540,7 @@
     <div class="np">
       <div class="label">Now on PS5</div>
       <div class="title" id="app">...</div>
+      <button id="reviewAssist" aria-controls="assistBox" hidden>Review Assist ↓</button>
       <div class="sub" id="sub"></div>
     </div>
     <div class="pills">
@@ -558,7 +566,7 @@
   </section>
 
   <section id="assistBox" aria-label="Assist Mode" hidden>
-    <strong id="assistTitle"></strong>
+    <strong id="assistTitle" tabindex="-1"></strong>
     <div id="assistStatus" role="status" aria-atomic="true"></div>
     <button id="assistControl">Start Assist</button>
     <button id="cancelRequest">Cancel request</button>
@@ -626,6 +634,14 @@
           <button id="moreSettings">All settings</button>
           <button id="quickClose" aria-label="Close controller settings">✕</button>
         </div>
+        <div class="layout" role="group" aria-label="Controller layout">
+          <strong>Controller</strong>
+          <div>
+            <button data-layout="standard" aria-pressed="true">On the picture</button>
+            <button data-layout="left" aria-pressed="false">Big, left</button>
+            <button data-layout="right" aria-pressed="false">Big, right</button>
+          </div>
+        </div>
         <div id="padMode" role="group" aria-label="On-screen controller">
           <button data-mode="floating" aria-pressed="true">Floating</button>
           <button data-mode="fixed" aria-pressed="false" title="Fixed controller (legacy)">Fixed</button>
@@ -642,14 +658,6 @@
           <label>Size <input type="range" id="lookSize" min="70" max="200" step="1" aria-label="Controller size"><output id="sizeValue" for="lookSize"></output></label>
           <button id="lookReset">Reset to default</button>
           <label>See-through <input type="range" id="lookClear" min="0" max="100" step="5"></label>
-        </div>
-        <div class="layout" role="group" aria-label="Controller layout">
-          <strong>Controller</strong>
-          <div>
-            <button data-layout="standard" aria-pressed="true">On the picture</button>
-            <button data-layout="left" aria-pressed="false">Big, left</button>
-            <button data-layout="right" aria-pressed="false">Big, right</button>
-          </div>
         </div>
         <label class="toggle"><input id="platformer" type="checkbox"> Platformer mode (like Minecraft): adds Jump forward</label>
         <div role="group" aria-label="Color">
@@ -772,12 +780,17 @@ function forgetConsent() {
 function manualHeaders() {
   return manualKey ? {"X-Manual-Key": manualKey} : {};
 }
+$("reviewAssist").addEventListener("click", () => {
+  $("assistTitle").focus({preventScroll: true});
+  $("assistBox").scrollIntoView({block: "nearest"});
+});
 function renderAssist(view) {
   if (!view || (assistView && view.version <= assistView.version)) return;
   const focused = document.activeElement;
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
+  $("reviewAssist").hidden = view.phase !== "waiting" && view.phase !== "ended";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
   $("assistStatus").textContent = view.message;
   $("cancelRequest").hidden = view.phase !== "waiting";
@@ -785,7 +798,9 @@ function renderAssist(view) {
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
   // A hidden button drops focus to the page, where Enter means Cross.
-  if (view.phase === "idle" && $("assistBox").contains(focused)) {
+  if (focused === $("reviewAssist") && $("reviewAssist").hidden) {
+    focusView();
+  } else if (view.phase === "idle" && $("assistBox").contains(focused)) {
     focusView();
   } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
              (view.phase !== "waiting" && focused === $("cancelRequest"))) {
@@ -805,7 +820,7 @@ $("assistControl").addEventListener("click", e => {
   if (!assistView || (e.detail && e.pointerId !== assistPointer)) return;
   assistPointer = null;
   if (assistView?.phase === "ended") {
-    $("assistBox").hidden = true;
+    $("assistBox").hidden = $("reviewAssist").hidden = true;
     focusView();
     return;
   }

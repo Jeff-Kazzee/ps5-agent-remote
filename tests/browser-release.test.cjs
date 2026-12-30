@@ -1641,6 +1641,42 @@ test('short fullscreen windows keep menu, grips and Release clear together', asy
   assert.equal(await page.locator('#held').textContent(), 'Held: none');
 });
 
+test('a waiting request cannot take a page click on Fixed, a grip or Release all', async t => {
+  const page = await videoPage(t);
+  let version = 1;
+  for (const [width, height, id] of [[1366, 768, '[data-mode="fixed"]'], [800, 450, '#movePad'], [1366, 768, '#releaseHolds']]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(id => {
+      showTools(false);
+      selectMode('floating');
+      $('extras').open = false;
+      changeLook({place: id === '#releaseHolds' ? 'top right' : 'bottom right'});
+      if (id === '#releaseHolds') $('holdMode').click();
+      scrollTo(0, 0);
+    }, id);
+    if (id === '#releaseHolds') {
+      await page.locator('[data-hold="L2"]').click();
+      assert.equal(await page.locator('#held').textContent(), 'Held: L2');
+    }
+    if (id !== '#movePad') await page.locator('#padMenu').click();
+    const target = page.locator(id);
+    await target.hover();
+    const before = await target.boundingBox();
+    await sent(page);
+    await requestAssist(page, 'waiting', version++);
+    assert.deepEqual(await target.boundingBox(), before);
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.deepEqual((await sent(page)).map(m => m.type), id === '#releaseHolds' ? ['release_all'] : []);
+    if (id === '#releaseHolds') assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    if (id.includes('fixed')) assert.equal(await target.getAttribute('aria-pressed'), 'true');
+    await page.locator('#reviewAssist').click();
+    assert.ok(await clearOn(page)('#assistControl') && await clearOn(page)('#cancelRequest'));
+    assert.deepEqual(await sent(page), []);
+    await requestAssist(page, 'idle', version++);
+  }
+});
+
 test('moving and resizing the floating pad never sends game input, including across controls', async t => {
   const page = await remote(t);
   await page.setViewportSize({width: 1366, height: 768});
