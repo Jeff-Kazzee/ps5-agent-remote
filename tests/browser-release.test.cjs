@@ -920,6 +920,100 @@ test('Release all clears gameplay immediately without forgetting a held pen on S
   }
 });
 
+test('a grip edit and a pen press on Start cannot confirm each other, in either order', async t => {
+  for (const id of ['movePad', 'resizePad']) {
+    for (const order of ['pen up first', 'grip up first', 'pen down first', 'release all']) {
+      const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+      if (order === 'release all') await page.evaluate(() => $('holdMode').click());
+      await tap(x);
+      await resize();
+      const hover = px => pointer.send('Input.dispatchMouseEvent',
+        {type: 'mouseMoved', x: px, y, pointerType: 'pen', button: 'none', buttons: 0});
+      if (order !== 'pen up first') {
+        await hover(x + 60);
+        await hover(x);
+      }
+      const r = await page.locator('#' + id).boundingBox();
+      const grip = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+      const touch = type => pointer.send('Input.dispatchTouchEvent',
+        {type, touchPoints: type === 'touchEnd' ? [] : [grip]});
+      await sent(page);
+      const penFirst = order === 'pen down first';
+      if (penFirst) await event('mousePressed', x);
+      await touch('touchStart');
+      grip.y -= 14;
+      await touch('touchMove');
+      assert.equal(await page.evaluate(() => editing?.moved), true);
+      if (!penFirst) {
+        await event('mousePressed', x);
+        await event('mouseMoved', x + 60);
+      }
+      if (order === 'pen up first') await event('mouseReleased', x + 60);
+      await touch('touchEnd');
+      if (order === 'release all') {
+        await page.locator('#releaseHolds').tap();
+        assert.deepEqual((await sent(page)).map(m => m.type), ['release_all']);
+      }
+      if (order !== 'pen up first') await event('mouseReleased', penFirst ? x : x + 60);
+      if (!penFirst) await page.touchscreen.tap(x + 60, y);
+      await tap(x);
+      assert.deepEqual(await sent(page), [], id + ' ' + order);
+      await hover(x + 120);
+      await hover(x);
+      await tap(x);
+      assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
+      await pointer.detach();
+      await page.close();
+    }
+  }
+});
+
+test('a pen can finish a drag after blur without authorizing its new endpoint', async t => {
+  const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+  await tap(x);
+  await resize();
+  await event('mousePressed', x);
+  await event('mouseMoved', x + 45);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await event('mouseMoved', x + 100);
+  await event('mouseReleased', x + 100);
+  await page.touchscreen.tap(x + 100, y);
+  assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 0);
+  await page.locator('#assistControl').press('Enter');
+  assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
+  await pointer.detach();
+});
+
+test('a touch on Start cannot cancel the replacement that moves under it', async t => {
+  const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
+  await tap(x);
+  await resize();
+  await sent(page);
+  await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+  await page.evaluate(() => renderAssist({phase: 'waiting', request_id: 'replacement', version: 3,
+    title: 'Game', message: 'Replacement'}));
+  await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  assert.deepEqual(await sent(page), []);
+  await page.locator('#cancelRequest').tap();
+  assert.deepEqual((await sent(page)).map(m => [m.type, m.request_id]), [['assist_stop', 'replacement']]);
+  await pointer.detach();
+});
+
+test('a deliberate Cancel survives overlapping contact on Start', async t => {
+  const {page, pointer, x, event, tap, resize} = await reviewPointer(t, 'pen');
+  await tap(x);
+  await resize();
+  const r = await page.locator('#cancelRequest').boundingBox();
+  await sent(page);
+  await pointer.send('Input.dispatchTouchEvent', {type: 'touchStart',
+    touchPoints: [{x: r.x + r.width / 2, y: r.y + r.height / 2}]});
+  await event('mousePressed', x);
+  await event('mouseReleased', x);
+  await pointer.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop']);
+  await pointer.detach();
+});
+
 test('pen hover permits a fresh tap without authorizing a parked mouse or finger', async t => {
   const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
   const hover = px => pointer.send('Input.dispatchMouseEvent',
