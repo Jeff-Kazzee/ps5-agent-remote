@@ -811,7 +811,12 @@ function renderAssist(view) {
   if (view.phase !== "waiting") delete box.dataset.review;
   else if (!box.hidden && view.request_id !== assistShown) box.dataset.review = "first";
   const reviewFirst = box.dataset.review === "first";
-  if (box.dataset.review !== "done") startSecond(false);
+  if (box.dataset.review !== "done") {
+    window.removeEventListener("wheel", reviewWheel, true);
+    guardedMouse = guardedTap = tapEnd = null;
+    forgetScroll();
+    startSecond(false);
+  }
   assistShown = view.request_id;  // Also remembered while the connection is lost.
   assistView = view;
   box.hidden = view.phase === "idle";
@@ -843,7 +848,7 @@ function renderAssist(view) {
 // The window can still change and bring Start under the pointer. So a click on Start counts only after the
 // pointer has left the place where it was at the review. Screen positions stay true when the page moves.
 // A tap or pen stroke must never count as moving a parked mouse.
-let mouseAt, guardedMouse, dragEnd, guardedTap, scrollFrom, scrollInput;
+let mouseAt, guardedMouse, dragEnd, guardedTap, tapEnd, guardedPress, scrollInput;
 const screenPoint = e => ({x: e.screenX, y: e.screenY});
 const nearReview = (a, b) => b && Math.hypot(a.x - b.x, a.y - b.y) <= 24;
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
@@ -859,19 +864,29 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
 document.documentElement.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") mouseAt = null; });
 
 const scrolled = () => (isFull() ? 0 : scrollY) + $("assistBox").scrollTop;
-function watchScroll() {
-  scrollFrom = scrolled();
-  scrollInput = null;
+// Count only scrolling caused by this gesture. A key, a resize or a held click
+// can also scroll the page and must not contribute to a later wheel turn.
+function forgetScroll() { scrollInput = null; }
+for (const type of ["keydown", "pointerdown", "resize", "blur"]) window.addEventListener(type, forgetScroll, true);
+function reviewWheel(e) {
+  if (!guardedMouse || guardedMouse.unknown || assistPointer != null || e.buttons || e.ctrlKey || !e.deltaY) {
+    forgetScroll();
+    return;
+  }
+  if (scrollInput?.kind !== "mouse") scrollInput = {kind: "mouse", from: scrolled(), delta: 0};
+  scrollInput.delta += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
 }
-for (const type of ["wheel", "touchmove", "scroll"]) window.addEventListener(type, e => {
-  if (!guardedMouse && !guardedTap) return;
-  if (type === "wheel") scrollInput = e.ctrlKey ? null : "mouse";
-  if (type === "touchmove" && e.touches.length === 1) scrollInput = "touch";
-  if (type !== "scroll" || Math.abs(scrolled() - scrollFrom) <= 24) return;
-  if (scrollInput === "mouse") guardedMouse = null;
-  if (scrollInput === "touch") guardedTap = null;
+window.addEventListener("touchmove", e => {
+  if (e.touches.length !== 1) forgetScroll();
+  else if (guardedTap && scrollInput?.kind !== "touch") scrollInput = {kind: "touch", from: scrolled()};
 }, {capture: true, passive: true});
-window.addEventListener("resize", watchScroll);  // A new window size can scroll the page by itself.
+window.addEventListener("scroll", () => {
+  if (!scrollInput) return;
+  const distance = scrolled() - scrollInput.from;
+  if (Math.abs(distance) <= 24) return;
+  if (scrollInput.kind === "mouse" && Math.sign(distance) * scrollInput.delta > 24) guardedMouse = null;
+  if (scrollInput.kind === "touch") guardedTap = tapEnd = null;
+}, true);
 function startSecond(second) {
   const control = $("assistControl"), cancel = $("cancelRequest");
   if (second) control.before(cancel);
@@ -884,6 +899,12 @@ function stopAssist() {
 $("cancelRequest").addEventListener("click", stopAssist);
 $("assistControl").addEventListener("pointerdown", e => {
   assistPointer = canSend() && e.button === 0 ? e.pointerId : null;
+  guardedPress = false;
+  // A pen can generate a click at the far end of a drag. Remember where it began.
+  if (e.pointerType !== "mouse" && guardedTap && $("assistBox").dataset.review === "done") {
+    const at = screenPoint(e);
+    guardedPress = nearReview(at, guardedTap) || nearReview(at, tapEnd);
+  }
 });
 $("assistControl").addEventListener("pointercancel", forgetConsent);
 $("assistControl").addEventListener("click", e => {
@@ -899,16 +920,21 @@ $("assistControl").addEventListener("click", e => {
   if ($("assistBox").dataset.review === "first") {
     $("assistBox").dataset.review = "done";
     guardedMouse = mouseAt || {unknown: true};
-    dragEnd = null;
+    dragEnd = tapEnd = null;
     guardedTap = e.detail ? screenPoint(e) : null;
     startSecond(true);
     $("assistControl").textContent = "Start Assist";
     $("assistTitle").focus({preventScroll: true});  // So a second Enter or Space does not start it.
     $("assistBox").scrollTop = 0;  // Show the title. Only the box scrolls, never the page.
-    watchScroll();
+    forgetScroll();
+    // Only listen while reviewing. With a passive listener Chrome can scroll before
+    // we read the starting position, losing the first wheel turn.
+    window.addEventListener("wheel", reviewWheel, {capture: true, passive: false});
     return;
   }
-  const guarded = e.pointerType === "mouse" ? guardedMouse : nearReview(screenPoint(e), guardedTap);
+  const at = screenPoint(e);
+  if (e.detail && guardedPress && !nearReview(at, guardedTap)) tapEnd = at;
+  const guarded = e.pointerType === "mouse" ? guardedMouse : guardedPress || nearReview(at, guardedTap) || nearReview(at, tapEnd);
   if (e.detail && guarded && $("assistBox").dataset.review) {
     $("assistStatus").textContent = "Move away from this spot first, then choose Start Assist. Or press Enter.";
     return;
