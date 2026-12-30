@@ -12,8 +12,9 @@ after(async () => { await browser?.close(); });
 const openAll = page => page.evaluate(() => { showTools(true); $('extras').open = true; });
 
 async function remote(t, options) {
-  const page = await browser.newPage(options);
-  t.after(() => page.close());
+  const context = await browser.newContext(options);
+  t.after(() => context.close());
+  const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   t.after(() => assert.deepEqual(errors, []));
@@ -982,6 +983,47 @@ test('a pen can finish a drag after blur without authorizing its new endpoint', 
   await page.locator('#assistControl').press('Enter');
   assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 1);
   await pointer.detach();
+});
+
+test('a resumed contact after a tab switch cannot confirm an overlapping Assist press', async t => {
+  for (const first of ['touch', 'pen', 'pen lift']) {
+    const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+    await tap(x);
+    await resize();
+    const touch = (type, offset) => pointer.send('Input.dispatchTouchEvent',
+      {type, touchPoints: offset == null ? [] : [{x: x + offset, y}]});
+    const hover = px => pointer.send('Input.dispatchMouseEvent',
+      {type: 'mouseMoved', x: px, y, pointerType: 'pen', button: 'none', buttons: 0});
+    await pointer.send('Emulation.setFocusEmulationEnabled', {enabled: false});
+    await page.bringToFront();
+    await page.evaluate(() => window.addEventListener('blur', e => { window.lostFocus = e.isTrusted; }));
+    if (first === 'touch') await touch('touchStart', 60);
+    else await event('mousePressed', x);
+    const other = await page.context().newPage();
+    await other.bringToFront();
+    await page.bringToFront();
+    assert.equal(await page.evaluate(() => window.lostFocus), true);
+    await other.close();
+    await sent(page);
+    if (first === 'touch') {
+      await touch('touchMove', 80);
+      await hover(x + 110);
+      await hover(x);
+      await tap(x);
+      await touch('touchEnd');
+    } else {
+      await touch('touchStart', 80);
+      if (first === 'pen') await event('mouseMoved', x + 80);
+      else await event('mouseReleased', x + 80);
+      await touch('touchEnd');
+      if (first === 'pen') await event('mouseReleased', x + 80);
+    }
+    assert.deepEqual(await sent(page), [], first);
+    await page.locator('#assistControl').press('Enter');
+    assert.deepEqual((await sent(page)).map(m => m.type), ['assist_start']);
+    await pointer.detach();
+    await page.close();
+  }
 });
 
 test('a touch on Start cannot cancel the replacement that moves under it', async t => {

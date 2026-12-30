@@ -887,17 +887,24 @@ function guardStroke(press, at) {
     if (!guard.contacts.some(p => p.x === point.x && p.y === point.y)) guard.contacts.push(point);
   }
 }
+// A held contact can outlive a tab switch. Only count it again once
+// the browser confirms it is still down, never restore its click.
+function resumeAssistPress(press) {
+  if (!press?.suspended) return;
+  if (assistView?.phase === "waiting" && hasAssistPress()) forgetConsent();
+  press.suspended = false;
+}
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
   // A new down supersedes any release that was lost outside the page.
   if (type === "pointerdown") assistPresses.delete(e.pointerId);
+  const press = assistPresses.get(e.pointerId);
+  if (e.buttons) resumeAssistPress(press);
+  else if (press?.suspended) assistPresses.delete(e.pointerId);
   // A hovering pen can move away and return like a mouse. Keep its choice
   // separate from the parked mouse and from taps at the old location.
   if (e.pointerType === "pen" && type === "pointermove") {
     const at = screenPoint(e);
-    const press = assistPresses.get(e.pointerId);
-    if (press?.suspended && !e.buttons) assistPresses.delete(e.pointerId);
     if (press && e.buttons) {
-      press.suspended = false;
       if (press.dragEnd || awayFrom(press.at, at)) press.dragEnd = at;
     } else if (!e.buttons && guardedPen && !nearReview(at, guardedPen)) guardedPen = null;
   }
@@ -970,6 +977,8 @@ $("cancelRequest").addEventListener("pointerdown", beginAssistPress);
 function finishAssistPress(e) {
   const press = assistPresses.get(e.pointerId);
   if (!press) return;
+  // The first evidence of overlap after blur can be the lift itself.
+  resumeAssistPress(press);
   assistPresses.delete(e.pointerId);
   const released = e.type === "pointerup";
   // Cancellation can report zero coordinates. Keep the last pen position
@@ -1193,11 +1202,10 @@ function releaseLocalInputs(force = false) {
 function leavePage() {
   releaseLocalInputs(true);
   assistClick = null;
-  // A pen might continue its stroke after focus returns, or lift outside
-  // the window. Retain its position without blocking a fresh gesture.
-  for (const [id, press] of assistPresses) {
-    if (press.pen) press.suspended = true;
-    else assistPresses.delete(id);
+  // A contact may lift outside the page or resume when focus returns.
+  for (const press of assistPresses.values()) {
+    press.blocked = true;
+    press.suspended = true;
   }
 }
 window.addEventListener("blur", leavePage);
