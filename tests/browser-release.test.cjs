@@ -1505,6 +1505,142 @@ for (const place of centers) {
   });
 }
 
+test('a clean profile starts floating and keeps both layouts through switches and reloads', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => showTools(false));
+  const mode = name => page.locator('[data-mode="' + name + '"]');
+  const layout = () => page.evaluate(() => [padMode, $('lookPlace').value, $('lookSize').value, look.position]);
+  assert.equal(await page.evaluate(() => localStorage.getItem('ps5-remote-layout')), null);
+  assert.deepEqual(await layout(), ['floating', 'bottom right', '100', undefined]);
+  await sent(page);
+  await page.locator('#padMenu').click();
+  assert.ok(await page.locator('#padTip').isVisible());
+  await page.locator('#dismissTip').press('Enter');
+  await page.locator('#lookSize').press('Home');
+  await page.locator('#quickClose').click();
+  await page.locator('#movePad').press('ArrowLeft');
+  const custom = await layout();
+  assert.equal(custom[1], 'custom');
+  assert.equal(custom[2], '70');
+  await page.locator('#padMenu').click();
+  await mode('fixed').press('Space');
+  assert.ok(await page.locator('#movePad').isHidden() && await page.locator('#resizePad').isHidden());
+  await page.locator('#lookPlace').selectOption('top left');
+  await page.locator('#lookSize').press('ArrowRight');
+  assert.deepEqual(await layout(), ['fixed', 'top left', '101', undefined]);
+  assert.deepEqual(await sent(page), []);
+  await page.reload();
+  await page.locator('#padMenu').click();
+  assert.deepEqual(await layout(), ['fixed', 'top left', '101', undefined]);
+  await mode('floating').click();
+  assert.deepEqual(await layout(), custom);
+  assert.ok(await page.locator('#padTip').isHidden());
+  await page.locator('#lookReset').click();
+  assert.deepEqual(await layout(), ['floating', 'bottom right', '100', undefined]);
+  await mode('fixed').click();
+  assert.deepEqual(await layout(), ['fixed', 'top left', '101', undefined]);
+  assert.deepEqual(await sent(page), []);
+});
+
+test('upgrades preserve old presets, favorites, side controls and preview positions without writing on load', async t => {
+  const page = await remote(t);
+  const prefs = {side: 'left', favorites: ['L1', 'R2', '', ''], holdMode: true, platformer: true,
+    look: {place: 'top right', size: '125', color: '#ffffff', clear: '25', off: ['middle']}};
+  const load = async prefs => {
+    await page.evaluate(p => localStorage.setItem('ps5-remote-layout', JSON.stringify(p)), prefs);
+    await page.reload();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage['ps5-remote-layout'])), prefs);
+  };
+  await load(prefs);
+  assert.ok(await page.locator('#compact').isVisible());
+  assert.deepEqual(await page.locator('#pins button').allTextContents(), ['L1', 'R2']);
+  await openAll(page);
+  await page.locator('[data-layout="standard"]').click();
+  assert.deepEqual(await page.evaluate(() => [padMode, look, $('platformer').checked, $('holdMode').checked]),
+    ['fixed', prefs.look, true, true]);
+  await page.locator('[data-mode="floating"]').click();
+  await page.locator('[data-mode="fixed"]').click();
+  assert.deepEqual(await page.evaluate(() => look), prefs.look);
+  prefs.side = 'standard';
+  prefs.look.position = {x: .32, y: .63};
+  await load(prefs);
+  assert.deepEqual(await page.evaluate(() => [padMode, look]), ['floating', prefs.look]);
+  await page.setViewportSize({width: 390, height: 844});
+  const screen = await page.locator('#screenbox').boundingBox();
+  assert.ok((await page.locator('#overlay').boundingBox()).y >= screen.y + screen.height);
+  await page.setViewportSize({width: 1366, height: 768});
+  assert.ok(await page.locator('#movePad').isVisible());
+  assert.deepEqual(await page.evaluate(() => look), prefs.look);
+});
+
+test('fullscreen game keys resume after closing the menu or using a grip with the mouse', async t => {
+  const {page, holding} = await fullPage(t);
+  await page.setViewportSize({width: 800, height: 800});
+  await page.evaluate(() => changeLook({size: 200, place: 'bottom right'}));
+  await sent(page);
+  const before = await page.locator('#overlay').boundingBox();
+  await page.locator('#movePad').press('ArrowLeft');
+  assert.ok(Math.abs((await page.locator('#overlay').boundingBox()).x - before.x + 12) < 2);
+  await page.locator('#padMenu').click();
+  await page.locator('#quickClose').click();
+  for (const id of ['#movePad', '#resizePad']) {
+    await page.locator(id).hover();
+    await page.mouse.down();
+    await page.mouse.move(465, 390);
+    await page.mouse.up();
+    assert.deepEqual(await sent(page), []);
+    await page.keyboard.press('q');
+    assert.deepEqual((await sent(page)).map(m => [m.button, m.action]), [['L1','press'], ['L1','release']]);
+  }
+  await page.locator('#overlay [data-b="L2"]').click({button: 'right'});
+  assert.equal(await holding(), 'Held: L2');
+  await sent(page);
+  await page.locator('#padMenu').click();
+  await page.locator('[data-mode="fixed"]').click();
+  assert.equal(await holding(), 'Held: none');
+  assert.deepEqual((await sent(page)).map(m => m.type), ['release_all']);
+  await page.locator('#quickClose').click();
+  assert.ok(await inside(page, '#overlay'));
+});
+
+test('a failed save is visible outside Settings and in the quick menu', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('blocked'); }; });
+  await page.locator('#movePad').press('ArrowLeft');
+  const warning = page.locator('#layoutMessage');
+  assert.ok(await warning.isVisible());
+  await page.locator('#padMenu').click();
+  await page.locator('#lookSize').press('Home');
+  assert.ok(await warning.isVisible());
+  assert.match(await warning.innerText(), /session only/);
+});
+
+test('short fullscreen windows keep menu, grips and Release clear together', async t => {
+  const {page} = await fullPage(t);
+  await page.locator('#overlay [data-b="L2"]').click({button: 'right'});
+  const clear = clearOn(page);
+  for (const [width, height] of [[640,280], [600,240], [540,304], [568,320], [375,450]]) {
+    await page.setViewportSize({width, height});
+    for (const x of [0, .5, 1]) for (const menu of ['closed', 'quick', 'full']) {
+      await page.evaluate(({x, menu}) => {
+        changeLook({position: {x, y: .5}, size: 100});
+        showTools(menu !== 'closed', menu === 'quick');
+      }, {x, menu});
+      for (const id of ['#fullBar', '#holdBar', ...(menu === 'closed' ? [] : ['#tools'])]) {
+        assert.ok(await apart(page, '#overlay', id), [width, height, x, menu, id].join(' '));
+      }
+      assert.ok(await clear('#releaseHolds') && await clear('#fullExit'));
+    }
+    await page.evaluate(() => { showTools(false); $('holdMode').click(); });
+    await page.evaluate(() => { changeLook({place: 'bottom center'}); showTools(true, true); });
+    assert.ok(await apart(page, '#overlay', '#tools'), width + ' center');
+    if (await page.locator('#holdMode').isChecked()) await page.evaluate(() => $('holdMode').click());
+    await page.evaluate(() => { showTools(false); toggleHold('L2'); showHolds(); });
+  }
+  await page.locator('#releaseHolds').click();
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+});
+
 test('moving and resizing the floating pad never sends game input, including across controls', async t => {
   const page = await remote(t);
   await page.setViewportSize({width: 1366, height: 768});

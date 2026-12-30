@@ -59,7 +59,13 @@ choice is remembered.
 A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
 
-Drag the dotted grip at the top of the controller to move it. Drag the
+New profiles start with **Floating** at the bottom right. Open the sliders
+icon to switch to **Fixed** for the original controller with no drag handles.
+Each mode remembers its own position, size, colors and visible buttons.
+Switching modes releases held inputs. Your one-handed layout, favorites
+and Click to hold setting stay with you.
+
+Drag the dotted grip at the top of the floating controller to move it. Drag the
 striped corner to resize it. Neither grip presses a game button. You can
 also Tab to either grip and use the arrow keys. Hold Shift for a one-pixel
 move. Esc cancels a drag.
@@ -67,11 +73,14 @@ move. Esc cancels a drag.
 Open the sliders icon for **Size**, **Click to hold** and **Place**. Choose
 one of the four corners, **Top center** or **Bottom center** to return to a
 preset. **All settings** includes colors, transparency and which buttons
-show. **Reset to default** restores the original size, place and appearance.
+show. **Reset to default** restores the size, place and appearance of the
+current mode only. Choose **Got it** to dismiss the first-use tip.
 
 This browser remembers the size and relative position. A smaller window
 can temporarily limit the size or move the controller clear of controls.
-If the picture is too small for a preset, the controller sits below it.
+On narrow pages the controller sits below the picture. Widen the window
+or enter full screen to move it again. Your saved position returns.
+If a control is too small, enlarge the window before playing.
 
 ## Full screen
 
