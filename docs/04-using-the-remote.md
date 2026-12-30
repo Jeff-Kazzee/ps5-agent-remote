@@ -137,9 +137,9 @@ Turn on **Live view** and ask a connected assistant that can read images
 to open Terraria with Assist Mode. On the page, choose **Review Assist**
 above the picture to see the request. In full screen the request appears
 beside the controller. Check the requested title and choose **Start Assist**. If a new request replaces one
-that is still on the screen, choose **Review request** first. The same button becomes **Stop and
-take over**. Click it, activate it with Enter or Space, or press a manual
-controller button to take control. Keep this tab visible. Losing focus
+that is still on the screen, choose **Review request** first. **Cancel request** then takes that spot, with
+**Start Assist** next to it. While Assist runs, the same button becomes **Stop and take over**. Click it,
+activate it with Enter or Space, or press a manual controller button to take control. Keep this tab visible. Losing focus
 cancels assistance. Use a second device or a client that can keep working
 while the remote has focus.
 

@@ -471,42 +471,91 @@ test('late Space or click on Stop cannot consent to a replacement request', asyn
   assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
 });
 
-// The whole click or key press comes after the new request, meant for what the button said before.
-test('a click or key meant for Dismiss, Stop or another request never starts the one that replaced it', async t => {
+// Every click and key press here comes after the new request, meant for what the button said before.
+test('clicks and keys meant for Dismiss, Stop or another request never start the one that replaced it', async t => {
   const page = await remote(t);
   const control = page.locator('#assistControl');
   await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
   let version = 1;
   const show = (phase, id) => page.evaluate(view => sockets.at(-1).onmessage({data: JSON.stringify({type: 'assist', view})}),
     {phase, request_id: id, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.', version: version++});
-  const start = async id => assert.deepEqual((await sent(page)).filter(m => m.type !== 'release_all').map(m => [m.type, m.request_id]), [['assist_start', id]]);
+  const assists = async () => (await sent(page)).filter(m => m.type !== 'release_all').map(m => [m.type, m.request_id]);
   for (const full of [false, true]) {
     await page.evaluate(full => { showTools(false); setFull(full); }, full);
-    await sent(page);  // Entering full screen lets go of everything.
-    for (const before of ['ended', 'active', 'waiting']) for (const way of ['click', 'double click', 'Enter', 'Space']) {
+    for (const before of [['ended'], ['active', 'ended'], ['ended', 'gone'], []]) for (const way of ['click', 'Enter', 'Space']) {
       const name = `${full ? 'full screen' : 'page'}, ${before}, ${way}`, old = `old ${name}`, next = `next ${name}`;
       await show('waiting', old);
       assert.equal(await control.textContent(), 'Start Assist', `${name}: nothing was replaced`);
-      if (before !== 'waiting') await show(before, old);
-      await control.focus();
-      await control.hover();
-      if (before !== 'ended') await show('ended', old);
-      await show('waiting', next);
-      if (way === 'click') await control.click();
-      else if (way === 'double click') await control.dblclick();
-      else { await page.keyboard.press(way); await page.keyboard.press(way); }
-      assert.deepEqual(await sent(page), [], name);
-      assert.equal(await control.textContent(), 'Start Assist', `${name}: reviewed`);
-      if (way !== 'double click') assert.equal(await page.evaluate(() => document.activeElement.id), 'assistTitle', name);
-      // Progress on the same request does not ask again. Tab goes to Start.
-      await show('waiting', next);
-      if (way.includes('click')) await control.click();
-      else { await page.keyboard.press('Tab'); await page.keyboard.press(way); }
-      await start(next);
+      for (const phase of before.filter(p => p !== 'gone')) await show(phase, old);
+      if (before.includes('gone')) {  // Dismissed, so nothing is replaced and one press starts it.
+        await control.click();
+        assert.equal(await page.locator('#assistBox').isVisible(), false, name);
+        await show('waiting', next);
+        if (way === 'click') await control.click(); else await control.press(way);
+        assert.deepEqual(await assists(), [['assist_start', next]], name);
+      } else {
+        await control.focus();
+        await show('waiting', next);
+        assert.match(await page.locator('#assistStatus').textContent(), /Review it first/, name);
+        if (way === 'click') await control.click();
+        else for (let i = 0; i < 3; i++) await page.keyboard.press(way);
+        assert.deepEqual(await assists(), [], name);
+        assert.equal(await control.textContent(), 'Start Assist', `${name}: reviewed`);
+        assert.doesNotMatch(await page.locator('#assistStatus').textContent(), /Review it first/, name);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'assistTitle', name);
+        await show('waiting', next);  // Progress on the same request does not ask again.
+        if (way === 'click') await control.click();
+        else { await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press(way); }
+        assert.deepEqual(await assists(), [['assist_start', next]], name);
+      }
       await show('ended', next);
       await control.click();  // Dismiss
-      assert.equal(await page.locator('#assistBox').isVisible(), false, name);
-      assert.deepEqual(await sent(page), [], name);
+      assert.deepEqual(await assists(), [], name);
+    }
+  }
+  // Without a review, the next phases and the next request are as usual.
+  for (const [phase, id, label] of [['waiting', 'a', 'Start Assist'], ['waiting', 'b', 'Review request'], ['active', 'b', 'Stop and take over'], ['ended', 'b', 'Dismiss']]) {
+    await show(phase, id);
+    assert.equal(await control.textContent(), label);
+  }
+  await control.click();
+  await show('waiting', 'c');
+  assert.equal(await control.textContent(), 'Start Assist');
+});
+
+test('after a review, more clicks on the same spot can only cancel, in any window', async t => {
+  const page = await remote(t);
+  await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
+  let version = 1;
+  for (const [width, height] of [[390, 844], [480, 600], [500, 400], [520, 600], [800, 400], [1024, 600], [1280, 800]]) {
+    await page.setViewportSize({width, height});
+    for (const full of [false, true]) for (const place of full ? places : ['bottom right']) {
+      const name = `${width}x${height}, ${full ? place : 'page'}`;
+      const spot = await page.evaluate(([full, place, version]) => {
+        showTools(false);
+        setFull(full);
+        changeLook({place});
+        const show = (phase, request_id, i) => renderAssist({phase, request_id, version: version + i, title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'});
+        show('waiting', 'old', 0); show('ended', 'old', 1); show('waiting', 'next', 2);
+        $('assistControl').scrollIntoView({block: 'nearest'});
+        const r = $('assistControl').getBoundingClientRect();
+        return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+      }, [full, place, version]);
+      version += 3;
+      await sent(page);
+      const x = (spot.left + spot.right) / 2, y = (spot.top + spot.bottom) / 2;
+      const edges = [[spot.right - 3, y], [spot.left + 3, y], [x, spot.top + 3], [x, spot.bottom - 3]];
+      await page.mouse.click(...edges[0]);
+      assert.equal(await page.locator('#assistControl').textContent(), 'Start Assist', `${name}: reviewed`);
+      assert.ok(await page.evaluate(s => {
+        const r = $('assistControl').getBoundingClientRect();
+        return r.width && (r.left >= s.right || r.right <= s.left || r.top >= s.bottom - .5 || r.bottom <= s.top + .5);
+      }, spot), `${name}: Start is somewhere else`);
+      for (const edge of edges) await page.mouse.dblclick(...edge);
+      const types = (await sent(page)).map(m => m.type);
+      // In a very narrow column the box can move a little, so one edge may do nothing.
+      assert.ok(types.length >= 6 && types.every(type => type === 'assist_stop'), `${name}: ${types}`);
+      await page.evaluate(version => renderAssist({phase: 'idle', request_id: null, version, title: '', message: ''}), version++);
     }
   }
 });

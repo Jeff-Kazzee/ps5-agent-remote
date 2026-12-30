@@ -800,14 +800,16 @@ function renderAssist(view) {
   if (view.request_id !== assistView?.request_id || view.phase !== assistView?.phase) forgetConsent();
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
+  const replaced = view.request_id !== assistShown;
   if (view.phase !== "waiting") reviewFirst = false;
-  else if (!$("assistBox").hidden && view.request_id !== assistShown) reviewFirst = true;
+  else if (!$("assistBox").hidden && replaced) reviewFirst = true;
+  if (view.phase !== "waiting" || replaced) startSecond(false);
   assistShown = view.request_id;  // Also remembered while the connection is lost.
   assistView = view;
   $("assistBox").hidden = view.phase === "idle";
   $("reviewAssist").hidden = view.phase !== "waiting" && view.phase !== "ended";
   $("assistTitle").textContent = "Assist Mode · " + view.title;
-  $("assistStatus").textContent = view.message;
+  $("assistStatus").textContent = (reviewFirst ? "New request. Review it first. " : "") + view.message;
   $("cancelRequest").hidden = view.phase !== "waiting";
   $("assistControl").textContent = reviewFirst ? "Review request" : view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
@@ -820,7 +822,20 @@ function renderAssist(view) {
   } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
              (view.phase !== "waiting" && focused === $("cancelRequest"))) {
     $("assistControl").focus();
+  } else if (focused === $("cancelRequest")) {
+    focused.focus();  // Moving it can drop its focus.
   }
+}
+// After a review, Cancel takes the place of the button that was clicked, and Start goes next to it.
+// So more clicks on the same spot, fast or slow, never start Assist.
+function startSecond(second) {
+  const control = $("assistControl"), cancel = $("cancelRequest");
+  const {width, height} = control.getBoundingClientRect(), status = $("assistStatus");
+  status.style.minHeight = second ? status.offsetHeight + "px" : "";  // Shorter text must not move the buttons.
+  cancel.style.minWidth = second ? width + "px" : "";
+  cancel.style.minHeight = second ? height + "px" : "";
+  if (second) control.before(cancel);
+  else if (control.nextElementSibling !== cancel) control.after(cancel);
 }
 function stopAssist() {
   if (ws.readyState !== 1 || !assistView || !["waiting", "active"].includes(assistView.phase)) return;
@@ -843,11 +858,12 @@ $("assistControl").addEventListener("click", e => {
   if (assistView.phase !== "waiting") return;
   if (reviewFirst) {
     reviewFirst = false;
+    startSecond(true);
     $("assistControl").textContent = "Start Assist";
-    $("assistTitle").focus({preventScroll: true});  // A second Enter or Space must not start it either.
+    $("assistStatus").textContent = assistView.message;
+    $("assistTitle").focus({preventScroll: true});  // So a second Enter or Space does not start it.
     return;
   }
-  if (e.detail > 1) return;  // Nor the second half of a double-click.
   if (!canSend() || !$("live").checked || !pictureShown()) {
     $("assistStatus").textContent = "Enable Live view and check the Games row before starting.";
     return;
