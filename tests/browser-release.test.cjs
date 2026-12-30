@@ -1677,6 +1677,55 @@ test('a waiting request cannot take a page click on Fixed, a grip or Release all
   }
 });
 
+test('the first nudge keeps scale with Settings open and a drag uses its final coordinates', async t => {
+  const {page} = await fullPage(t);
+  const box = () => page.locator('#overlay').boundingBox();
+  for (const [width, height] of [[1024, 600], [911, 512]]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(() => { changeLook({size: 200, place: 'bottom right'}); showTools(true); });
+    const before = await box();
+    await page.locator('#movePad').press('ArrowLeft');
+    const after = await box();
+    assert.equal(after.width, before.width);
+    assert.ok(Math.abs(after.x - before.x + 12) < 2, width);
+  }
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.evaluate(() => { showTools(false); changeLook({size: 100, place: 'bottom left'}); });
+  await sent(page);
+  const start = await box();
+  const move = page.locator('#movePad');
+  await move.hover();
+  await page.mouse.down();
+  await move.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    for (const [type, dx] of [['pointermove', 10], ['pointerup', 30]]) {
+      el.dispatchEvent(new PointerEvent(type, {pointerId: 1, clientX: r.x + r.width / 2 + dx, clientY: r.y + r.height / 2}));
+    }
+  });
+  await page.mouse.up();
+  assert.ok(Math.abs((await box()).x - start.x - 30) < 2);
+  assert.deepEqual(await sent(page), []);
+});
+
+test('Escape during a drag also cancels a pending keyboard hold', async t => {
+  const {page, holding} = await fullPage(t);
+  await page.evaluate(() => $('holdMode').click());
+  const hold = page.locator('[data-hold="L2"]');
+  for (const before of [true, false]) {
+    await hold.focus();
+    await sent(page);
+    if (before) await page.keyboard.down('Space');
+    await page.locator('#movePad').hover();
+    await page.mouse.down();
+    if (!before) await page.keyboard.down('Space');
+    await page.keyboard.press('Escape');
+    await page.keyboard.up('Space');
+    await page.mouse.up();
+    assert.equal(await holding(), 'Held: none');
+    assert.ok((await sent(page)).every(m => m.type === 'release_all'));
+  }
+});
+
 test('moving and resizing the floating pad never sends game input, including across controls', async t => {
   const page = await remote(t);
   await page.setViewportSize({width: 1366, height: 768});

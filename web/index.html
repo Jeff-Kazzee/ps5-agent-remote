@@ -436,7 +436,7 @@
   #look .placement button { font-size: 14px; }
   /* Keep an open menu clear of the pad in a corner, too. */
   html.full:not([data-place~="center"]) #tools { width: min(400px, 45vw); }
-  html.full:not([data-place~="center"]):has(#tools.open) #overlay { --room-x: max(55vw, 100vw - 412px); }
+  html.full.fixedPad:not([data-place~="center"]):has(#tools.open) #overlay { --room-x: max(55vw, 100vw - 412px); }
   /* The handle menu shows only the controls needed while playing. */
   #look #quickBar, #tools.quick #look > :not(.placement, #quickBar, #holdToggle, #padMode, #padTip),
   #tools.quick .placement label:has(#lookClear), html.full #tools.quick #viewBar { display: none; }
@@ -484,21 +484,23 @@
   /* Leave room on both sides for 320px of Settings plus a 12px margin.
      A unit is 12px at size 100, and the controller is at most 26 units wide. */
   html.onpicture[data-place~="center"] { --half-pad: calc(13 * var(--unit)); }
+  /* Floating presets and Custom share scaling constraints while Settings
+     is open. A first move changes the placement but never the scale. */
   @media (min-width: 1024px) {
     html.full[data-place~="center"] #tools { width: clamp(320px, 50vw - var(--half-pad) - 24px, 560px); }
-    html.full[data-place~="center"]:has(#tools.open) #overlay { --room-x: (100vw - 2 * 332px); }
+    html.full:is([data-place~="center"], :not(.fixedPad)):has(#tools.open) #overlay { --room-x: (100vw - 2 * 332px); }
   }
   /* In narrow full screen, give the scrollable panel a row opposite the controller.
      --room-y already excludes Exit, Release all and any reserved Assist row. */
   @media (width < 1024px) {
-    html.full[data-place~="center"] { --settings-row: clamp(100px, 24vh, 200px); }
+    html.full:is([data-place~="center"], :not(.fixedPad)) { --settings-row: clamp(100px, 24vh, 200px); }
     html.full[data-place~="center"] #tools { max-height: var(--settings-row); }
-    html.full[data-place~="center"]:has(#tools.open) #overlay { --settings-space: var(--settings-row); }
+    html.full:is([data-place~="center"], :not(.fixedPad)):has(#tools.open) #overlay { --settings-space: var(--settings-row); }
   }
   /* A very short screen cannot fit another row. Give Settings the same side
      space as Assist, with its own scrollbars, instead of shrinking the pad to zero. */
   @media (max-width: 600px) and (max-height: 400px), (max-width: 1023px) and (max-height: 300px) {
-    html.full[data-place~="center"]:has(#tools.open) #overlay { --settings-space: 0px; }
+    html.full:is([data-place~="center"], :not(.fixedPad)):has(#tools.open) #overlay { --settings-space: 0px; }
     html.full[data-place~="center"] #tools { width: calc(25vw - 12px); padding-inline: 4px; }
   }
   /* On the page, stack Settings below a small picture instead of covering the controls. */
@@ -508,7 +510,7 @@
   /* A 1024px picture needs 40px of horizontal and 160px of vertical page space. */
   @media (min-width: 1064px) and (min-height: 736px) {
     html.onpicture[data-place~="center"]:not(.full) .open #look { width: clamp(320px, 50% - var(--half-pad) - 24px, 440px); }
-    html.onpicture[data-place~="center"]:not(.full):has(#tools.open) #overlay { --room-x: (var(--wide) - 2 * 332px); }
+    html.onpicture:is([data-place~="center"], :not(.fixedPad)):not(.full):has(#tools.open) #overlay { --room-x: (var(--wide) - 2 * 332px); }
   }
   @media (width < 1064px), (height < 736px) {
     html.onpicture:not(.full) .open #look { position: static; width: auto; max-height: none; margin-top: 8px; }
@@ -1017,7 +1019,7 @@ const controllerSpace = (e) => e.key === " " && e.target.matches(
 document.addEventListener("keydown", (e) => {
   if (editing && e.key === "Escape") {
     endEdit(false);
-    if (!(movement || heldButtons.size || activePointers.size || pressedKeys.size)) return;
+    if (!(movement || heldButtons.size || activePointers.size || pressedKeys.size || pendingHold || pendingSpace)) return;
   }
   if ($("feedback").open) return;  // Its keys are its own. Esc closes it.
   // Also when a click on a control is only half done.
@@ -1032,6 +1034,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape" && !e.isComposing && !e.repeat) showTools(false);
+  if (editing && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    return;
+  }
   if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
@@ -1286,7 +1292,11 @@ for (const handle of [$("movePad"), $("resizePad")]) {
       direction: pad.classList.contains("fromRight") ? -1 : 1};
   });
   handle.addEventListener("pointermove", adjustPad);
-  handle.addEventListener("pointerup", e => { if (editing?.id === e.pointerId) endEdit(true); });
+  handle.addEventListener("pointerup", e => {
+    if (editing?.id !== e.pointerId || editing.handle !== handle) return;
+    adjustPad(e);
+    endEdit(true);
+  });
   for (const type of ["pointercancel", "lostpointercapture"]) {
     handle.addEventListener(type, e => { if (editing?.id === e.pointerId) endEdit(false); });
   }
