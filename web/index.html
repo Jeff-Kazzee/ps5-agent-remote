@@ -846,7 +846,7 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
   pointerAt = {x: e.screenX, y: e.screenY};
   if (reviewedAt && Math.hypot(pointerAt.x - reviewedAt.x, pointerAt.y - reviewedAt.y) > 24) reviewedAt = null;
 }, true);
-window.addEventListener("wheel", () => { reviewedAt = null; }, {capture: true, passive: true});  // Scrolling to Start is a choice too.
+window.addEventListener("wheel", e => { if (!e.ctrlKey) reviewedAt = null; }, {capture: true, passive: true});  // Scrolling to Start is a choice too. Zooming is not.
 function startSecond(second) {
   const control = $("assistControl"), cancel = $("cancelRequest");
   if (second) control.before(cancel);
