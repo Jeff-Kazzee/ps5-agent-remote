@@ -853,14 +853,19 @@ const screenPoint = e => ({x: e.screenX, y: e.screenY});
 // A drag may happen on Review itself or on a later retry. Guard both ends
 // of Review and the latest drag endpoint. Pen and touch share those
 // locations, but hover and scrolling clear only the corresponding guard.
+const awayFrom = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > 24;
 function nearReview(at, guard) {
-  return guard && [guard.start, guard.end, guard.dragEnd].some(p => p && Math.hypot(at.x - p.x, at.y - p.y) <= 24);
+  return guard && [guard.start, guard.end, guard.dragEnd].some(p => p && !awayFrom(at, p));
 }
 for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
   // A hovering pen can move away and return like a mouse. Keep its choice
   // separate from the parked mouse and from taps at the old location.
-  if (e.pointerType === "pen" && type === "pointermove" && !e.buttons && guardedPen &&
-      !nearReview(screenPoint(e), guardedPen)) guardedPen = null;
+  if (e.pointerType === "pen" && type === "pointermove") {
+    const at = screenPoint(e);
+    if (assistPointer?.id === e.pointerId) {
+      if (awayFrom(assistPointer.at, at)) assistPointer.dragged = true;
+    } else if (!e.buttons && guardedPen && !nearReview(at, guardedPen)) guardedPen = null;
+  }
   if (e.pointerType !== "mouse") return;
   mouseAt = screenPoint(e);
   if (!guardedMouse) return;
@@ -912,7 +917,7 @@ function stopAssist() {
 }
 $("cancelRequest").addEventListener("click", stopAssist);
 $("assistControl").addEventListener("pointerdown", e => {
-  assistPointer = canSend() && e.button === 0 ? {id: e.pointerId, at: screenPoint(e)} : null;
+  assistPointer = canSend(e.currentTarget) && e.button === 0 ? {id: e.pointerId, at: screenPoint(e)} : null;
 });
 // A release outside Start produces no click on it. Clear only that press,
 // leaving a normal release on the button for the click handler to verify.
@@ -948,6 +953,13 @@ $("assistControl").addEventListener("click", e => {
   }
   const at = screenPoint(e);
   const mouse = e.pointerType === "mouse";
+  // Hover permits a fresh tap, never a stroke. Include a drag that returned
+  // to its starting point, and protect its endpoint from a follow-up tap.
+  if (press && e.pointerType === "pen" && (press.dragged || awayFrom(press.at, at))) {
+    guardedTap ??= {start: press.at};
+    guardedPen = guardedTap;
+    guardedPen.dragEnd = at;
+  }
   const guard = mouse ? guardedMouse : e.pointerType === "pen" ? guardedPen : guardedTap;
   if (press && guard && (mouse || nearReview(press.at, guard) || nearReview(at, guard))) {
     if (!nearReview(at, guard)) guard.dragEnd = at;
@@ -993,7 +1005,9 @@ connectWs();
 // A second pointer must not start gameplay during a layout edit.
 // Releases and Stop remain available through their own handlers.
 let editing = null;
-const canSend = () => ws.readyState === 1 && !document.hidden && !editing;
+const safetyControl = el => el === $("releaseHolds") || el === $("cancelRequest") ||
+  (el === $("assistControl") && assistView?.phase === "active");
+const canSend = target => ws.readyState === 1 && !document.hidden && (!editing || safetyControl(target));
 // With Live view on, nothing that can stay pressed starts until the player can see the game.
 const canHold = () => canSend() && (pictureShown() || !$("live").checked);
 let sentSinceReset = false;
@@ -1071,6 +1085,18 @@ $("holdMode").addEventListener("change", () => {
   saveLayout();
 });
 $("releaseHolds").addEventListener("click", () => releaseLocalInputs(true));
+// A second finger gets pointer events but no native click. During a drag
+// allow only safety actions on contact, never Start or a controller press.
+for (const el of [$("releaseHolds"), $("assistControl"), $("cancelRequest")]) {
+  el.addEventListener("pointerdown", e => {
+    if (!editing || e.pointerType !== "touch" || e.isPrimary || !safetyControl(el)) return;
+    if (el === $("releaseHolds")) releaseLocalInputs(true);
+    else {
+      forgetConsent();
+      stopAssist();
+    }
+  });
+}
 
 // Invalidate old pointer moves and keyups as well as clearing the display.
 const activePointers = new Map();
@@ -1163,11 +1189,11 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape" && !e.isComposing && !e.repeat) showTools(false);
-  if (editing && (e.key === "Enter" || e.key === " ")) {
+  if (editing && !safetyControl(e.target) && (e.key === "Enter" || e.key === " ")) {
     e.preventDefault();
     return;
   }
-  if (controllerSpace(e) && !e.repeat) pendingSpace = canSend() ? e.target : null;
+  if (controllerSpace(e) && !e.repeat) pendingSpace = canSend(e.target) ? e.target : null;
   if (e.repeat && e.key === "Enter" && e.target.matches("button")) {
     e.preventDefault();
     return;
@@ -1190,7 +1216,7 @@ function releaseKey(code) {
   btn(b, "release");
 }
 document.addEventListener("keyup", (e) => {
-  if (controllerSpace(e) && (pendingSpace !== e.target || !canSend())) e.preventDefault();
+  if (controllerSpace(e) && (pendingSpace !== e.target || !canSend(e.target))) e.preventDefault();
   if (e.key === " ") pendingSpace = null;
   releaseKey(e.code || e.key);
 });

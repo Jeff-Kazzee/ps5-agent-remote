@@ -819,6 +819,26 @@ test('a finger cannot start Assist at the end of a blocked pen drag', async t =>
   await pointer.detach();
 });
 
+test('after pen hover a drag on Start is still not a tap, even if it returns', async t => {
+  for (const back of [false, true]) {
+    const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+    await tap(x);
+    await resize();
+    for (const px of [x + 60, x]) {
+      await pointer.send('Input.dispatchMouseEvent',
+        {type: 'mouseMoved', x: px, y, pointerType: 'pen', button: 'none', buttons: 0});
+    }
+    await event('mousePressed', x);
+    await event('mouseMoved', x + 60);
+    if (back) await event('mouseMoved', x);
+    await event('mouseReleased', back ? x : x + 60);
+    await page.touchscreen.tap(back ? x : x + 60, y);
+    assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 0);
+    await pointer.detach();
+    await page.close();
+  }
+});
+
 test('pen hover permits a fresh tap without authorizing a parked mouse or finger', async t => {
   const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
   const hover = px => pointer.send('Input.dispatchMouseEvent',
@@ -1203,6 +1223,45 @@ test('a second finger cannot press Cross during a move or resize', async t => {
     assert.deepEqual(await sent(page), [], id);
     await cross.tap();
     assert.deepEqual((await sent(page)).map(m => m.action), ['press', 'release']);
+  }
+  await touch.detach();
+});
+
+test('Stop and Release all stay usable during edits, but Start stays blocked', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, deviceScaleFactor: 2,
+    viewport: {width: 390, height: 844}});
+  await page.evaluate(() => { showTools(false); setFull(true); $('holdMode').click(); });
+  const touch = await page.context().newCDPSession(page);
+  const send = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', {type, touchPoints});
+  const point = async (selector, id) => {
+    const r = await page.locator(selector).boundingBox();
+    return {id, x: r.x + r.width / 2, y: r.y + r.height / 2};
+  };
+  for (const [version, phase] of ['idle', 'waiting', 'active'].entries()) {
+    if (version) await page.evaluate(({phase, version}) => {
+      renderAssist({phase, version, request_id: 'a', title: 'Game', message: 'Assist'});
+    }, {phase, version});
+    const selector = version ? '#assistControl' : '#releaseHolds';
+    const expected = version === 0 ? ['release_all'] : version === 1 ? [] : ['assist_stop'];
+    for (const id of ['#movePad', '#resizePad']) {
+      const grip = await point(id, 1);
+      await send('touchStart', grip);
+      await sent(page);
+      const target = await point(selector, 2);
+      await page.mouse.click(target.x, target.y);
+      assert.deepEqual((await sent(page)).map(m => m.type), expected, 'mouse ' + phase);
+      await page.locator(selector).focus();
+      for (const key of ['Enter', 'Space']) {
+        await page.keyboard.press(key);
+        assert.deepEqual((await sent(page)).map(m => m.type), expected, key + ' ' + phase);
+      }
+      await send('touchStart', grip, target);
+      await send('touchEnd', target);
+      assert.equal(await page.evaluate(() => !!editing), true);
+      assert.deepEqual((await sent(page)).map(m => m.type), expected, 'second finger ' + phase);
+      await send('touchEnd');
+      assert.deepEqual(await sent(page), []);
+    }
   }
   await touch.detach();
 });
