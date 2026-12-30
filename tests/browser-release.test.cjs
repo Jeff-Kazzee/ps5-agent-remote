@@ -807,6 +807,18 @@ test('a pen or mouse drag during or after Review guards both ends', async t => {
   }
 });
 
+test('a finger cannot start Assist at the end of a blocked pen drag', async t => {
+  const {page, pointer, x, y, event, tap, resize} = await reviewPointer(t, 'pen');
+  await tap(x);
+  await resize();
+  await event('mousePressed', x);
+  await event('mouseMoved', x + 60);
+  await event('mouseReleased', x + 60);
+  await page.touchscreen.tap(x + 60, y);
+  assert.equal((await sent(page)).filter(m => m.type === 'assist_start').length, 0);
+  await pointer.detach();
+});
+
 test('pen hover permits a fresh tap without authorizing a parked mouse or finger', async t => {
   const {page, pointer, x, y, tap, resize} = await reviewPointer(t, 'pen');
   const hover = px => pointer.send('Input.dispatchMouseEvent',
@@ -1169,6 +1181,31 @@ async function videoPage(t, options) {
   await page.locator('#video').waitFor({state: 'visible'});
   return page;
 }
+
+test('a second finger cannot press Cross during a move or resize', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, deviceScaleFactor: 2,
+    viewport: {width: 390, height: 844}});
+  await page.evaluate(() => { showTools(false); setFull(true); });
+  await sent(page);
+  const touch = await page.context().newCDPSession(page);
+  const send = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', {type, touchPoints});
+  const cross = page.locator('#overlay [data-b="CROSS"]');
+  for (const id of ['movePad', 'resizePad']) {
+    const r = await page.locator('#' + id).boundingBox();
+    const grip = {id: 1, x: r.x + r.width / 2, y: r.y + r.height / 2};
+    await send('touchStart', grip);
+    grip.y -= 16;
+    await send('touchMove', grip);
+    assert.equal(await page.evaluate(() => editing?.moved), true);
+    const b = await cross.boundingBox();
+    await send('touchStart', grip, {id: 2, x: b.x + b.width / 2, y: b.y + b.height / 2});
+    await send('touchEnd');
+    assert.deepEqual(await sent(page), [], id);
+    await cross.tap();
+    assert.deepEqual((await sent(page)).map(m => m.action), ['press', 'release']);
+  }
+  await touch.detach();
+});
 
 test('a quick menu tap works immediately after a touch move or resize', async t => {
   const page = await videoPage(t, {hasTouch: true, isMobile: true, deviceScaleFactor: 2,
