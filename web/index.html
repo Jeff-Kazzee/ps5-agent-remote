@@ -437,6 +437,14 @@
   /* Keep an open menu clear of the pad in a corner, too. */
   html.full:not([data-place~="center"]) #tools { width: min(400px, 45vw); }
   html.full.fixedPad:not([data-place~="center"]):has(#tools.open) #overlay { --room-x: max(55vw, 100vw - 412px); }
+  /* A nudge away from a left preset keeps Settings on the right. */
+  html.full:has(#overlay.custom:not(.fromRight)) #tools { left: auto; right: 12px; }
+  html:not(.full):has(#overlay.custom:not(.fromRight)) #look { left: auto; right: 12px; }
+  @media (min-width: 1064px) and (min-height: 736px) {
+    html.onpicture:not(.full):has(#overlay.custom:not(.fromRight)):has(#tools.open) #holdBar {
+      left: auto; right: 464px;
+    }
+  }
   /* The handle menu shows only the controls needed while playing. */
   #look #quickBar, #tools.quick #look > :not(.placement, #quickBar, #holdToggle, #padMode, #padTip),
   #tools.quick .placement label:has(#lookClear), html.full #tools.quick #viewBar { display: none; }
@@ -494,7 +502,7 @@
      --room-y already excludes Exit, Release all and any reserved Assist row. */
   @media (width < 1024px) {
     html.full:is([data-place~="center"], :not(.fixedPad)) { --settings-row: clamp(100px, 24vh, 200px); }
-    html.full[data-place~="center"] #tools { max-height: var(--settings-row); }
+    html.full:is([data-place~="center"], :not(.fixedPad)) #tools { max-height: var(--settings-row); }
     html.full:is([data-place~="center"], :not(.fixedPad)):has(#tools.open) #overlay { --settings-space: var(--settings-row); }
   }
   /* A very short screen cannot fit another row. Give Settings the same side

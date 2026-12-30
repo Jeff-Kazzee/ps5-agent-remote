@@ -1726,6 +1726,24 @@ test('Escape during a drag also cancels a pending keyboard hold', async t => {
   }
 });
 
+test('portrait Settings stays clear at each corner and the first left-side nudge keeps Settings on the right', async t => {
+  const {page} = await fullPage(t);
+  for (const [width, height] of [[360,740], [390,844], [480,800]]) {
+    await page.setViewportSize({width, height});
+    for (const place of places) for (const quick of [false, true]) {
+      await page.evaluate(({place, quick}) => { changeLook({place, size: 200}); showTools(true, quick); }, {place, quick});
+      assert.ok(await apart(page, '#overlay', '#tools'), [width, height, place, quick].join(' '));
+    }
+  }
+  await page.setViewportSize({width: 1366, height: 768});
+  for (const place of ['top left', 'bottom left']) {
+    await page.evaluate(place => { changeLook({place, size: 100}); showTools(true); }, place);
+    await page.locator('#movePad').press('ArrowRight');
+    assert.ok(Math.abs((await page.locator('#overlay').boundingBox()).x - 24) < 2, place);
+    assert.ok(await apart(page, '#overlay', '#tools'));
+  }
+});
+
 test('moving and resizing the floating pad never sends game input, including across controls', async t => {
   const page = await remote(t);
   await page.setViewportSize({width: 1366, height: 768});
