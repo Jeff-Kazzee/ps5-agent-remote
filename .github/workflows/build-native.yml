@@ -1,4 +1,4 @@
-name: build-native
+name: ci
 
 # Builds native/ps5bridge.dll from source and runs the unit tests on every pull
 # request and on pushes to prod.
