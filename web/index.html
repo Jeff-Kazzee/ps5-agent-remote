@@ -398,14 +398,15 @@
       & #held { max-height: 70px; }
       & #releaseHolds { max-width: 55%; padding: 2px; }
       & #assistBox {
-        left: 12px; right: auto; width: calc(50vw - 16px); max-height: 140px;
+        --assist-width: calc(50vw - 16px);
+        left: 12px; right: auto; width: var(--assist-width); max-height: 148px;
         display: grid; grid-template-columns: 1fr 1fr; gap: 3px; overflow: auto;
       }
       & #assistTitle, & #assistStatus {
         grid-column: 1 / -1; font-size: 13px; line-height: 15px; margin: 0; overflow: auto;
       }
       & #assistTitle { max-height: 30px; }
-      & #assistStatus { max-height: 51px; }
+      & #assistStatus { max-height: 60px; }
       & #assistBox button { min-height: 44px; padding: 2px; margin: 0; }
       & #assistBox:has(#cancelRequest[hidden]) #assistControl { grid-column: 1 / -1; }
       &[data-place~="bottom"] #assistBox { top: 12px; bottom: auto; }
@@ -500,7 +501,7 @@
     background: #ffdc9b; color: #10172b; line-height: 1; padding: .1em; box-shadow: 0 0 0 1px #10172b;
   }
   #overlay #holdPanel button[aria-pressed="true"] { background: #ffdc9b; }
-  html.full:has(#overlay.custom) #assistBox { width: min(480px, var(--free-side)); }
+  html.full:has(#overlay.custom) #assistBox { width: var(--assist-width, min(480px, var(--free-side))); }
   html.full.requestLeft:has(#overlay.custom) #assistBox { left: 12px; right: auto; }
   @media (max-aspect-ratio: 4/5) and (min-height: 640px) {
     html.full:has(#overlay.custom) #assistBox { width: min(480px, 100vw - 24px); }
@@ -1531,6 +1532,20 @@ function knobAt(x, y) { return `translate(${x * 86}%, ${y * 86}%)`; }
 function focusView() {
   $(isFull() && !$("tools").classList.contains("open") ? "fullTools" : "live").focus();
 }
+// Closing Settings can leave Release all above the viewport. Never scroll the
+// controller under a finger: stick movement is relative to its current center.
+let restoreBar = false;
+function revealHoldBar() {
+  if (!restoreBar || activePointers.size || editing) return;
+  restoreBar = false;
+  const bar = $("holdBar").getBoundingClientRect();
+  if (bar.height && (bar.top < 0 || bar.bottom > innerHeight)) {
+    $("stage").scrollIntoView({block: "nearest"});
+  }
+}
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  window.addEventListener(type, revealHoldBar);
+}
 function showTools(open, quick = false) {
   const closing = !open && $("tools").classList.contains("open");
   const returning = closing && $("tools").classList.contains("quick");
@@ -1543,14 +1558,8 @@ function showTools(open, quick = false) {
   else if (isFull()) focusView();
   else if (!isFull() && !open && focused) $("pageTools").focus();
   fitPad();
-  // Focusing a menu below the picture can scroll part of Release all offscreen.
-  // Return the picture to view only when the safety bar would remain clipped.
-  if (closing && onPicture() && !isFull()) {
-    const bar = $("holdBar").getBoundingClientRect();
-    if (bar.height && (bar.top < 0 || bar.bottom > innerHeight)) {
-      $("stage").scrollIntoView({block: "nearest"});
-    }
-  }
+  restoreBar = closing && onPicture() && !isFull();
+  revealHoldBar();
 }
 // The sticks and holds exist once, and move to wherever they are in use.
 function placeControls() {
