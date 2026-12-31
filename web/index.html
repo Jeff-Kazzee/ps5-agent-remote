@@ -385,7 +385,7 @@
      the game targets. Reserve a row instead. Opening Settings still uses the
      side column so that three panels never compete for vertical space. */
   @media (max-aspect-ratio: 4/5) and (min-height: 476px) and (max-height: 639px) and (max-width: 400px) {
-    html.full:root[data-place]:not(:has(#tools.open)) {
+    html.full:root[data-place]:not(.sideAssist):not(:has(#tools.open)) {
       --pad-reserve: 250px;
       & :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - var(--pad-reserve) - 12px); }
       & #held { max-height: 48px; }
@@ -1567,6 +1567,11 @@ function padArea() {
 }
 function fitPad() {
   if (!onPicture() || pad.hidden) return;
+  // In short portrait, Hold adds rows. Use the side column if it leaves
+  // a larger button unit than the Assist row, even before a request arrives.
+  const rowUnit = (innerHeight - 250 - 12) / 35.5;
+  const sideUnit = (innerWidth - 144 - 24) / 26;
+  document.documentElement.classList.toggle("sideAssist", $("holdMode").checked && sideUnit > rowUnit);
   const {area, w, h, dx, dy} = padArea();
   const pos = look.position;
   pad.classList.toggle("fromRight", pos ? pos.x > .5 : document.documentElement.dataset.place.includes("right"));

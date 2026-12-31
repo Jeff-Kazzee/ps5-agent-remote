@@ -3362,6 +3362,35 @@ test('small portrait keeps a usable controller at normal size in both modes', as
   }
 });
 
+test('short portrait keeps the larger controller layout when Click to hold adds rows', async t => {
+  const {page} = await fullPage(t);
+  await page.setViewportSize({width: 400, height: 500});
+  let version = 0;
+  for (const mode of ['floating', 'fixed']) {
+    await page.evaluate(mode => { selectMode(mode); changeLook({place: 'bottom right', size: 100}); }, mode);
+    for (const hold of [false, true, false]) {
+      await page.evaluate(hold => { if ($('holdMode').checked !== hold) $('holdMode').click(); }, hold);
+      for (const phase of ['idle', 'waiting']) {
+        await requestAssist(page, phase, ++version);
+        if (phase === 'waiting') {
+          assert.ok(await apart(page, '#overlay', '#assistBox'));
+          assert.ok(await clearOn(page)('#assistControl') && await clearOn(page)('#cancelRequest'));
+        }
+        const targets = ['#overlay [data-b="CROSS"]', '#overlay [data-b="L1"]', '#padMenu'];
+        if (hold) targets.push('[data-hold="Up"]');
+        for (const selector of targets) {
+          const r = await page.locator(selector).boundingBox();
+          assert.ok(Math.min(r.width, r.height) >= 24, [mode, hold, phase, selector, r.height].join(' '));
+          assert.ok(await page.locator(selector).evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }), selector);
+        }
+      }
+    }
+  }
+});
+
 test('progress, timeout and a replacement keep the old Stop area safe', async t => {
   const page = await videoPage(t, {viewport: {width: 1280, height: 720}});
   let version = 0;
