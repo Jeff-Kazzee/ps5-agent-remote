@@ -160,7 +160,8 @@ route has synthetic test coverage only. It requires an installed Terraria
 tile in the Games row immediately to the right of focus.
 
 1. Call `ps5_assist(title="Terraria")` and retain the returned session.
-   Tell the player to check the picture and choose **Start Assist**.
+   Tell the player to check the picture and choose **Start Assist**. If the
+   last request is still on the page, **Review request** comes first.
 2. Call with just that session after Start. If waiting, wait for the player.
    Each active response contains a new picture and a single-use frame ID.
 3. Read the picture. Report the session, frame, exact observed_title and

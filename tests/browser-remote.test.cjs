@@ -212,6 +212,21 @@ test('both presets at actual 200% Chrome page zoom', async t => {
   assert.ok(Math.abs(metrics[0] / metrics[1] - 2) < .1);
   assert.equal(metrics[2], 2);
   assert.equal(metrics[3], 1);
+  await page.evaluate(() => {
+    showTools(false);
+    setFull(true);
+    changeLook({position: {x: .3, y: .7}, size: 70});
+  });
+  await page.locator('#movePad').press('ArrowRight');
+  await page.locator('#resizePad').press('ArrowUp');
+  for (const control of await page.locator('#overlay button:visible').all()) {
+    assert.ok(await control.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }));
+  }
+  await page.evaluate(() => { setFull(false); showTools(true); $('lookReset').click(); });
+  await commands(page);
   await checkPresets(page, t);
 });
 
@@ -303,7 +318,8 @@ test('a Standard stick centers once on layout change, blur or lost capture', asy
     assert.deepEqual(await commands(page), reason === 'capture' ? [{type: 'release_all'}] : []);
     await layout(page, 'Left').focus();
     const pad = page.locator('[data-stick="left"]');
-    await pad.hover({position: {x: 100, y: 60}});
+    const bounds = await pad.boundingBox();
+    await pad.hover({position: {x: bounds.width * .83, y: bounds.height / 2}});
     await page.mouse.down();
     const [first] = await commands(page);
     assert.ok(first.type === 'stick' && first.x > .5);
@@ -311,7 +327,7 @@ test('a Standard stick centers once on layout change, blur or lost capture', asy
     if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     if (reason === 'capture') {
       const box = await pad.boundingBox();
-      await page.mouse.move(box.x + 101, box.y + 60);
+      await page.mouse.move(box.x + box.width * .85, box.y + box.height / 2);
       await page.waitForTimeout(100);  // The page sends a quick second move up to 40 ms late.
       assert.ok(await pad.evaluate(el => el.hasPointerCapture(1)));
       for (const move of await commands(page)) assert.ok(move.type === 'stick' && move.x > .5);
