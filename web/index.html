@@ -388,20 +388,23 @@
      side column so that three panels never compete for vertical space. */
   @media (max-aspect-ratio: 4/5) and (min-height: 476px) and (max-height: 639px) and (max-width: 400px) {
     /* With Hold, the larger pad can leave just 60px beside a center preset.
-       Share the existing 160px end of the screen with Assist instead. Reserve
+       Share the opposite end of the screen with Assist instead. Reserve
        it before a request arrives so no button moves under a finger. */
     html.full.sideAssist:root[data-place~="center"] {
-      --pad-reserve: 160px;
+      --pad-reserve: 174px;
+      & #tools { max-height: calc(var(--settings-row) - 14px); }
+      &[data-place~="bottom"] #tools { top: var(--pad-reserve); }
+      &[data-place~="top"] #tools { bottom: var(--pad-reserve); }
       & #fullBar, & #holdBar { left: auto; right: 12px; width: calc(50vw - 16px); }
       & #fullBar button { flex: 1; min-height: 44px; padding: 2px; font-size: 13px; }
       &[data-place~="bottom"] #fullBar { top: 8px; }
       &[data-place~="top"] #fullBar { bottom: 8px; }
       &[data-place~="bottom"] #holdBar { top: 56px; }
       &[data-place~="top"] #holdBar { bottom: 56px; }
-      /* Reserve four lines even when the list is empty so Release all never moves. */
+      /* Reserve five lines even when the list is empty so Release all never moves. */
       & #holdBar { flex-direction: column; gap: 0; padding: 1px 4px; }
       & #held {
-        height: 56px; font-size: 13px; font-weight: 500; line-height: 14px;
+        height: 70px; max-height: none; font-size: 13px; font-weight: 500; line-height: 14px;
         text-align: center; align-content: safe center;
       }
       & #releaseHolds { width: 100%; min-height: 44px; padding: 2px; }
@@ -416,7 +419,7 @@
         grid-column: 1 / -1; font-size: 13px; line-height: 15px; margin: 0; overflow: auto;
       }
       & #assistTitle { max-height: 30px; }
-      & #assistBox button:focus-visible { outline-offset: 0; }
+      & :is(#fullBar, #assistBox) button:focus-visible { outline-offset: 0; }
       & #assistBox button { min-height: 44px; padding: 2px; margin: 0; }
       & #assistBox:has(#cancelRequest[hidden]) #assistControl { grid-column: 1 / -1; }
       &[data-place~="bottom"] #assistBox { top: 12px; bottom: auto; }
