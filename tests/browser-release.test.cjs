@@ -3444,3 +3444,56 @@ test('a parked mouse cannot send Home when Dismiss or a reconnect uncovers it', 
     assert.deepEqual(await sent(page), [], reason);
   }
 });
+
+test('a repeat on a dismissed request cannot start the next one on a small screen', async t => {
+  const page = await videoPage(t, {hasTouch: true, viewport: {width: 320, height: 480}});
+  await page.evaluate(() => { showTools(false); setFull(true); });
+  let version = 0;
+  for (const type of ['mouse', 'touch']) {
+    await requestAssist(page, 'active', ++version);
+    await requestAssist(page, 'ended', ++version);
+    const r = await page.locator('#assistControl').boundingBox();
+    const x = r.x + r.width / 4, y = r.y + r.height / 2;
+    const tap = () => type === 'mouse' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y);
+    await tap();
+    assert.ok(await page.locator('#assistBox').isHidden());
+    await page.evaluate(version => renderAssist({phase: 'waiting', request_id: 'B', version,
+      title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'}), ++version);
+    await sent(page);
+    await tap();
+    assert.deepEqual(await sent(page), [], type);
+    if (type === 'mouse') await page.mouse.move(1, 1);
+    else await page.touchscreen.tap(1, 1);
+    await tap();
+    const commands = await sent(page);
+    assert.deepEqual(commands.filter(c => c.type !== 'release_all').map(c => [c.type, c.request_id]),
+      [['assist_start', 'B']], type);
+  }
+});
+
+test('reconnect cannot turn a held finger or hovering pen over Stop into Home', async t => {
+  const page = await videoPage(t, {hasTouch: true, viewport: {width: 1280, height: 720}});
+  await page.evaluate(() => {
+    showTools(false); $('extras').open = false; showLayout('right'); $('holdMode').click(); scrollTo(0, 0);
+  });
+  const cdp = await page.context().newCDPSession(page);
+  const x = 943, y = 671;
+  const pen = type => cdp.send('Input.dispatchMouseEvent', {type, x, y, pointerType: 'pen',
+    button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1});
+  for (const type of ['touch', 'pen']) {
+    await page.evaluate(() => renderAssist({phase: 'active', request_id: 'A', version: 1, title: 'Terraria'}));
+    const count = await page.evaluate(() => { sockets.at(-1).close(); return sockets.length; });
+    await page.waitForFunction(n => sockets.length > n, count);
+    assert.equal(await page.evaluate(([x,y]) => document.elementFromPoint(x,y).id, [x,y]), 'assistControl');
+    await sent(page);
+    if (type === 'touch') await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x,y}]});
+    else await pen('mouseMoved');
+    await page.evaluate(() => sockets.at(-1).onmessage({data: JSON.stringify({
+      type: 'assist', view: {phase: 'idle', version: 0, request_id: null, title: '', message: ''}})}));
+    assert.equal(await page.evaluate(([x,y]) => document.elementFromPoint(x,y).dataset.act, [x,y]), 'home');
+    if (type === 'touch') await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    else { await pen('mousePressed'); await pen('mouseReleased'); }
+    assert.deepEqual(await sent(page), [], type);
+  }
+  await cdp.detach();
+});

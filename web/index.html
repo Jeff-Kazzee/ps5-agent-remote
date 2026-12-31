@@ -989,7 +989,10 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
   if (e.buttons) guardedMouse.dragEnd = mouseAt;
   else if (!nearReview(mouseAt, guardedMouse)) guardedMouse = null;
 }, true);
-document.documentElement.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") mouseAt = null; });
+document.documentElement.addEventListener("pointerleave", e => {
+  hovering.delete(e.pointerType);
+  if (e.pointerType === "mouse") mouseAt = null;
+});
 
 const scrolled = () => (isFull() ? 0 : scrollY) + $("assistBox").scrollTop;
 // Count only scrolling caused by this gesture. A key, a resize or a held click
@@ -1045,7 +1048,7 @@ function beginAssistPress(e) {
   // it still cannot confirm, and its pen stroke still guards the next tap.
   assistPresses.set(e.pointerId, {
     id: e.pointerId, type: e.pointerType, control, at: screenPoint(e), pen: start && e.pointerType === "pen",
-    blocked: !canSend(control) || (start && overlap)
+    blocked: !canSend(control) || (start && (overlap || repeatDismissal(e)))
   });
 }
 for (const el of [$("assistControl"), $("cancelRequest"), $("releaseHolds")]) {
@@ -1340,34 +1343,50 @@ document.querySelectorAll("[data-b]").forEach(bindButton);
 const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
   t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
-// Dismiss can uncover a game action. Do not route a repeat at the same
-// spot to that action. Moving away and returning is a fresh choice.
-const dismissedAt = new Map();
+// Dismiss or a reconnect can uncover a game action or a new Start.
+// Track each input separately so a touch never clears a parked mouse.
+const hovering = new Map(), dismissedAt = new Map();
 function guardDismissal(click) {
-  if (mouseAt && $("assistBox").matches(":hover")) dismissedAt.set("mouse", mouseAt);
+  const box = $("assistBox");
+  for (const [type, point] of hovering) {
+    if (box.contains(document.elementFromPoint(point.x, point.y))) dismissedAt.set(type, point.at);
+  }
+  for (const press of assistPresses.values()) {
+    if (box.contains(press.control)) dismissedAt.set(press.type, press.at);
+  }
   if (click) dismissedAt.set(click.pointerType, screenPoint(click));
 }
-const gameTarget = '[data-b], [data-stick], #jump, [data-hold], #typebtn, [data-act]:not([data-act="disconnect"])';
-const blockedPress = new Map();
-window.addEventListener("pointermove", e => {
+function repeatDismissal(e) {
   const at = dismissedAt.get(e.pointerType);
-  if (at && !e.buttons && awayFrom(at, screenPoint(e))) dismissedAt.delete(e.pointerType);
+  return at && !awayFrom(at, screenPoint(e));
+}
+const gameTarget = '[data-b], [data-stick], #jump, [data-hold], #typebtn, [data-act]';
+const gamePress = new Map();
+for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
+  if (e.pointerType === "mouse" || e.pointerType === "pen") {
+    hovering.set(e.pointerType, {x: e.clientX, y: e.clientY, at: screenPoint(e)});
+  }
+  const repeat = repeatDismissal(e);
+  if (!repeat && (!e.buttons || type === "pointerdown")) dismissedAt.delete(e.pointerType);
+  if (type !== "pointerdown") return;
+  if (e.isPrimary) gamePress.delete(e.pointerType);
+  const target = e.target.closest?.(gameTarget);
+  if (!target) return;
+  if (repeat || (editing && target.dataset.act !== "disconnect")) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (e.isPrimary) gamePress.set(e.pointerType, {id: e.pointerId, target});
 }, true);
-window.addEventListener("pointerdown", e => {
-  const at = dismissedAt.get(e.pointerType);
-  const repeat = at && !awayFrom(at, screenPoint(e));
-  // A mouse can hover away. A finger gets a fresh choice after one tap.
-  if (!repeat || e.pointerType !== "mouse") dismissedAt.delete(e.pointerType);
-  if (e.isPrimary) blockedPress.delete(e.pointerType);
-  if ((!editing && !repeat) || !e.target.closest?.(gameTarget)) return;
-  // A mouse press can begin during a touch edit and end after the grip
-  // is released. Only the primary pointer of each type generates a click.
-  if (e.isPrimary) blockedPress.set(e.pointerType, e.pointerId);
-  e.preventDefault();
-  e.stopPropagation();
-}, true);
+// Chrome can retarget the click after a touch release. Accept only a
+// matching press, even if a layout edit ended or Assist disappeared.
 window.addEventListener("click", e => {
-  if (e.detail && e.pointerType && blockedPress.get(e.pointerType) === e.pointerId && e.target.closest?.(gameTarget)) {
+  if (!e.detail || !e.pointerType) return;
+  const target = e.target.closest?.(gameTarget);
+  const press = gamePress.get(e.pointerType);
+  gamePress.delete(e.pointerType);
+  if (target && (press?.id !== e.pointerId || press.target !== target)) {
     e.preventDefault();
     e.stopPropagation();
   }
