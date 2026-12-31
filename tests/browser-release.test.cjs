@@ -3270,15 +3270,21 @@ test('a mouse cannot send Home or text during a touch layout edit', async t => {
     await touch('touchMove', {...point, x: point.x - 60});
     await page.locator('#standardHome').click();
     assert.ok(await page.evaluate(() => editing?.moved));
+    await page.locator('#standardHome').hover();
+    await page.mouse.down();
     await touch('touchEnd');
+    await page.mouse.up();
     assert.deepEqual(await sent(page), []);
   }
   await page.evaluate(() => { showTools(true); $('typetext').value = 'Offline'; });
   const grip = await page.locator('#movePad').boundingBox();
   await touch('touchStart', {x: grip.x + grip.width / 2, y: grip.y + grip.height / 2});
   await page.locator('#typebtn').click();
-  assert.equal(await page.locator('#typetext').inputValue(), 'Offline');
+  await page.locator('#typebtn').hover();
+  await page.mouse.down();
   await touch('touchEnd');
+  await page.mouse.up();
+  assert.equal(await page.locator('#typetext').inputValue(), 'Offline');
   assert.deepEqual(await sent(page), []);
   await page.evaluate(() => showTools(false));
   await page.locator('#standardHome').click();
@@ -3349,10 +3355,8 @@ test('progress, timeout and a replacement keep the old Stop area safe', async t 
     assert.ok(await atStop(), 'original Stop target ' + width);
     await page.mouse.move(x, y);
     await sent(page);
-    if (width !== 320 || scroll) {
-      await show('active', 'Moving right once.');
-      assert.ok(await atStop(), 'progress ' + width);
-    }
+    await show('active', 'Moving right once.');
+    assert.ok(await atStop(), 'progress ' + width);
     if (side) {
       await page.mouse.down();
       await page.mouse.up();
@@ -3363,7 +3367,80 @@ test('progress, timeout and a replacement keep the old Stop area safe', async t 
     await show('waiting', 'Turn on Live view at Games, then choose Start Assist.', 'B');
     await page.mouse.down();
     await page.mouse.up();
-    assert.deepEqual((await sent(page)).filter(c => c.type !== 'assist_stop'), [], 'replacement ' + width);
+    const commands = await sent(page);
+    for (const c of commands) assert.deepEqual([c.type, c.request_id], ['assist_stop', 'B'], 'replacement ' + width);
     await show('idle', '');
+  }
+});
+
+test('a replacement timeout and a repeated Dismiss cannot click through to Home', async t => {
+  const page = await videoPage(t, {viewport: {width: 1280, height: 720}});
+  let version = 0;
+  const show = (phase, request_id, message) => page.evaluate(view => renderAssist(view),
+    {phase, request_id, message, version: ++version, title: 'Terraria'});
+  for (const action of ['timeout', 'idle', 'dismiss', 'keyboard dismiss', 'dismiss then replace']) {
+    await show('idle', '', '');
+    await page.evaluate(side => {
+      showTools(false);
+      $('extras').open = false;
+      if (side) { showLayout('right'); if (!$('holdMode').checked) $('holdMode').click(); }
+      scrollTo(0, 0);
+    }, action !== 'timeout');
+    await show('active', 'A', 'Checking Games. Find Terraria one tile to the right.');
+    await show('ended', 'A', 'Assist timed out.');
+    const replacement = () => show('waiting', 'B', 'Turn on Live view at Games, then choose Start Assist.');
+    if (action === 'timeout') await replacement();
+    const r = await page.locator('#assistControl').boundingBox();
+    const x = action === 'timeout' ? r.x + r.width / 2 : 943;
+    const y = action === 'timeout' ? r.y + r.height / 2 : 671;
+    await page.mouse.move(x, y);
+    assert.equal(await page.evaluate(({x,y}) => document.elementFromPoint(x,y).id, {x,y}), 'assistControl');
+    await sent(page);
+    if (action === 'timeout') {
+      const panel = page.locator('#assistBox');
+      const before = await panel.boundingBox();
+      await show('ended', 'B', 'Assist timed out.');
+      assert.deepEqual(await panel.boundingBox(), before);
+    } else if (action === 'idle') {
+      await show('idle', '', '');
+    } else if (action === 'keyboard dismiss') {
+      await page.locator('#assistControl').press('Enter');
+      assert.ok(await page.locator('#assistBox').isHidden());
+    } else {
+      await page.mouse.down();
+      await page.mouse.up();
+      assert.ok(await page.locator('#assistBox').isHidden());
+      if (action === 'dismiss then replace') await replacement();
+    }
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.deepEqual(await sent(page), [], action);
+    if (action === 'dismiss' || action === 'idle') {
+      await page.mouse.move(1, 1);
+      await page.mouse.click(x, y);
+      assert.deepEqual(await sent(page), ['/api/action/home'], 'a deliberate return still works');
+    }
+  }
+});
+
+test('a parked mouse cannot send Home when Dismiss or a reconnect uncovers it', async t => {
+  const page = await videoPage(t, {viewport: {width: 320, height: 568}});
+  await page.evaluate(() => { showTools(false); $('extras').open = false; scrollTo(0, 0); });
+  let version = 0;
+  for (const reason of ['idle', 'dismiss']) {
+    await page.mouse.move(1, 1);
+    await requestAssist(page, 'active', ++version);
+    const r = await page.locator('#assistControl').boundingBox();
+    const x = r.x + r.width * .6, y = r.y + r.height * .15;
+    await page.mouse.move(x, y);
+    await sent(page);
+    if (reason === 'idle') await requestAssist(page, 'idle', ++version);
+    else {
+      await requestAssist(page, 'ended', ++version);
+      await page.mouse.click(x, y);
+    }
+    assert.ok(await page.locator('#assistBox').isHidden());
+    await page.mouse.click(x, y);
+    assert.deepEqual(await sent(page), [], reason);
   }
 });

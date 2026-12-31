@@ -201,18 +201,27 @@
   html:not(.full) #assistBox.takeover {
     --bar-height: 84px;
     position: sticky; bottom: 0; z-index: 8; background: var(--panel);
-    min-height: var(--bar-height);
-  }
-  @media (max-width: 600px) {
-    html:not(.full) #assistBox.takeover { --bar-height: 124px; }
-  }
-  html:not(.full) #assistBox.takeover:not([data-review]) {
     height: var(--bar-height);
     margin-top: calc(10px + var(--request-gap, 0px));
     display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
     grid-template-rows: auto minmax(0, 1fr);
   }
-  html:not(.full) #assistBox.takeover #assistStatus { grid-column: 1; overflow: auto; }
+  html:not(.full) #assistBox.takeover[data-review] {
+    grid-template-columns: minmax(0, 1fr) 24% 24%;
+  }
+  html:not(.full) #assistBox.takeover[data-review] button { grid-row: 1 / 3; margin: 0; }
+  html:not(.full) #assistBox.takeover #assistTitle { grid-column: 1; grid-row: 1; }
+  html:not(.full) #assistBox.takeover #assistStatus { grid-column: 1; grid-row: 2; overflow: auto; margin: 2px 0; }
+  html:not(.full) #assistBox.takeover[data-review="done"] #assistStatus span { display: none; }
+  @media (max-width: 760px) {
+    html:not(.full) #assistBox.takeover { --bar-height: 124px; }
+    html:not(.full) #assistBox.takeover[data-review] {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto minmax(0, 1fr) 48px;
+    }
+    html:not(.full) #assistBox.takeover[data-review] :is(#assistTitle, #assistStatus) { grid-column: 1 / -1; }
+    html:not(.full) #assistBox.takeover[data-review] button { grid-row: 3; padding: 2px; }
+  }
   html:not(.full) #assistBox.takeover:not([data-review]) #assistControl { grid-column: 2; grid-row: 1 / 3; }
   html:not(.full):has(#assistBox.takeover:not([hidden])) { scroll-padding-bottom: 152px; }
   .np { position: relative; }
@@ -876,7 +885,10 @@ function renderAssist(view) {
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
   const box = $("assistBox");
-  const starting = view.phase === "active" && assistView?.phase === "waiting" && !isFull();
+  // A reconnect can clear the panel without a Dismiss click.
+  if (view.phase === "idle") guardDismissal();
+  const starting = view.phase === "active" && assistView?.phase === "waiting" &&
+    !box.classList.contains("takeover") && !isFull();
   const requestHeight = starting ? box.offsetHeight : 0;
   if (view.phase === "active") box.classList.add("takeover");
   else if (view.phase === "idle" || box.hidden) box.classList.remove("takeover");
@@ -1088,6 +1100,7 @@ $("assistControl").addEventListener("click", e => {
   const press = e.detail ? takeAssistPress(e) : null;
   if (!assistView || (e.detail && !press)) return;
   if (assistView?.phase === "ended") {
+    guardDismissal(press && e);
     $("assistBox").hidden = $("reviewAssist").hidden = true;
     focusView();
     return;
@@ -1327,6 +1340,39 @@ document.querySelectorAll("[data-b]").forEach(bindButton);
 const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
   t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
+// Dismiss can uncover a game action. Do not route a repeat at the same
+// spot to that action. Moving away and returning is a fresh choice.
+const dismissedAt = new Map();
+function guardDismissal(click) {
+  if (mouseAt && $("assistBox").matches(":hover")) dismissedAt.set("mouse", mouseAt);
+  if (click) dismissedAt.set(click.pointerType, screenPoint(click));
+}
+const gameTarget = '[data-b], [data-stick], #jump, [data-hold], #typebtn, [data-act]:not([data-act="disconnect"])';
+const blockedPress = new Map();
+window.addEventListener("pointermove", e => {
+  const at = dismissedAt.get(e.pointerType);
+  if (at && !e.buttons && awayFrom(at, screenPoint(e))) dismissedAt.delete(e.pointerType);
+}, true);
+window.addEventListener("pointerdown", e => {
+  const at = dismissedAt.get(e.pointerType);
+  const repeat = at && !awayFrom(at, screenPoint(e));
+  // A mouse can hover away. A finger gets a fresh choice after one tap.
+  if (!repeat || e.pointerType !== "mouse") dismissedAt.delete(e.pointerType);
+  if (e.isPrimary) blockedPress.delete(e.pointerType);
+  if ((!editing && !repeat) || !e.target.closest?.(gameTarget)) return;
+  // A mouse press can begin during a touch edit and end after the grip
+  // is released. Only the primary pointer of each type generates a click.
+  if (e.isPrimary) blockedPress.set(e.pointerType, e.pointerId);
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+window.addEventListener("click", e => {
+  if (e.detail && e.pointerType && blockedPress.get(e.pointerType) === e.pointerId && e.target.closest?.(gameTarget)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
