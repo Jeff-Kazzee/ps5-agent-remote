@@ -29,6 +29,8 @@
 
   button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
            border-radius: 12px; cursor: pointer; user-select: none; touch-action: none; transition: transform .05s, background .1s; }
+  /* Change the text and highlight together, even if the next frame is late. */
+  #releaseHolds, #holdPanel button, #overlay button { transition-property: transform; }
   button:hover { background: #222a3c; }
   button.down, button:active { transform: scale(.94); background: #2a3550; }
   .shoulders { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -385,6 +387,44 @@
      the game targets. Reserve a row instead. Opening Settings still uses the
      side column so that three panels never compete for vertical space. */
   @media (max-aspect-ratio: 4/5) and (min-height: 476px) and (max-height: 639px) and (max-width: 400px) {
+    /* With Hold, the larger pad can leave just 60px beside a center preset.
+       Share the opposite end of the screen with Assist instead. Reserve
+       it before a request arrives so no button moves under a finger. */
+    html.full.sideAssist:root[data-place~="center"] {
+      --pad-reserve: 174px;
+      & #tools { max-height: calc(var(--settings-row) - 14px); }
+      &[data-place~="bottom"] #tools { top: var(--pad-reserve); }
+      &[data-place~="top"] #tools { bottom: var(--pad-reserve); }
+      & #fullBar, & #holdBar { left: auto; right: 12px; width: calc(50vw - 16px); }
+      & #fullBar button { flex: 1; min-height: 44px; padding: 0; font-size: 13px; line-height: 14px; }
+      &[data-place~="bottom"] #fullBar { top: 8px; }
+      &[data-place~="top"] #fullBar { bottom: 8px; }
+      &[data-place~="bottom"] #holdBar { top: 56px; }
+      &[data-place~="top"] #holdBar { bottom: 56px; }
+      /* Reserve five lines even when the list is empty so Release all never moves. */
+      & #holdBar { flex-direction: column; gap: 0; padding: 1px 4px; }
+      & #held {
+        height: 70px; max-height: none; font-size: 13px; font-weight: 500; line-height: 14px;
+        text-align: center; align-content: safe center;
+      }
+      & #releaseHolds { width: 100%; min-height: 44px; padding: 2px; }
+      & #assistBox {
+        --assist-width: calc(50vw - 16px);
+        left: 12px; right: auto; width: var(--assist-width); height: 148px;
+        /* A shorter progress message must not move Stop during a press. */
+        display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr) 44px;
+        gap: 3px; overflow: auto;
+      }
+      & #assistTitle, & #assistStatus {
+        grid-column: 1 / -1; font-size: 13px; line-height: 15px; margin: 0; overflow: auto;
+      }
+      & #assistTitle { max-height: 30px; }
+      & :is(#fullBar, #assistBox) button:focus-visible { outline-offset: 0; }
+      & #assistBox button { min-height: 44px; padding: 2px; margin: 0; }
+      & #assistBox:has(#cancelRequest[hidden]) #assistControl { grid-column: 1 / -1; }
+      &[data-place~="bottom"] #assistBox { top: 12px; bottom: auto; }
+      &[data-place~="top"] #assistBox { bottom: 12px; top: auto; }
+    }
     html.full:root[data-place]:not(.sideAssist):not(:has(#tools.open)) {
       --pad-reserve: 250px;
       & :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - var(--pad-reserve) - 12px); }
@@ -474,7 +514,7 @@
     background: #ffdc9b; color: #10172b; line-height: 1; padding: .1em; box-shadow: 0 0 0 1px #10172b;
   }
   #overlay #holdPanel button[aria-pressed="true"] { background: #ffdc9b; }
-  html.full:has(#overlay.custom) #assistBox { width: min(480px, var(--free-side)); }
+  html.full:has(#overlay.custom) #assistBox { width: var(--assist-width, min(480px, var(--free-side))); }
   html.full.requestLeft:has(#overlay.custom) #assistBox { left: 12px; right: auto; }
   @media (max-aspect-ratio: 4/5) and (min-height: 640px) {
     html.full:has(#overlay.custom) #assistBox { width: min(480px, 100vw - 24px); }
@@ -1505,8 +1545,23 @@ function knobAt(x, y) { return `translate(${x * 86}%, ${y * 86}%)`; }
 function focusView() {
   $(isFull() && !$("tools").classList.contains("open") ? "fullTools" : "live").focus();
 }
+// Closing Settings can leave Release all above the viewport. Never scroll the
+// controller under a finger: stick movement is relative to its current center.
+let restoreBar = false;
+function revealHoldBar() {
+  if (!restoreBar || activePointers.size || editing) return;
+  restoreBar = false;
+  const bar = $("holdBar").getBoundingClientRect();
+  if (bar.height && (bar.top < 0 || bar.bottom > innerHeight)) {
+    $("stage").scrollIntoView({block: "nearest"});
+  }
+}
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  window.addEventListener(type, revealHoldBar);
+}
 function showTools(open, quick = false) {
-  const returning = $("tools").classList.contains("quick") && !open;
+  const closing = !open && $("tools").classList.contains("open");
+  const returning = closing && $("tools").classList.contains("quick");
   $("tools").classList.toggle("quick", quick && open);
   const focused = $("look").contains(document.activeElement);
   $("tools").classList.toggle("open", open);
@@ -1516,6 +1571,8 @@ function showTools(open, quick = false) {
   else if (isFull()) focusView();
   else if (!isFull() && !open && focused) $("pageTools").focus();
   fitPad();
+  restoreBar = closing && onPicture() && !isFull();
+  revealHoldBar();
 }
 // The sticks and holds exist once, and move to wherever they are in use.
 function placeControls() {

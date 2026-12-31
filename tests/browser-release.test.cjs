@@ -112,12 +112,12 @@ test('disconnect releases before the HTTP request', async t => {
   assert.deepEqual(await sent(page), [button('L1', 'press', 1), release(2), '/api/action/disconnect']);
 });
 
-async function requestAssist(page, phase = 'active', version = 1) {
-  await page.evaluate(({phase,version}) => {
+async function requestAssist(page, phase = 'active', version = 1, message = 'Checking Games') {
+  await page.evaluate(({phase,version,message}) => {
     sockets[0].onmessage({data: JSON.stringify({type:'assist', view:{
-      phase, version, title:'Terraria', message:'Checking Games', request_id:'visible-id',
+      phase, version, title:'Terraria', message, request_id:'visible-id',
     }})});
-  }, {phase,version});
+  }, {phase,version,message});
 }
 
 test('actual Stop by click, Enter and Space sends only cancellation and never Cross', async t => {
@@ -3621,4 +3621,210 @@ test('Disconnect works with the right mouse button still down on a held input', 
   assert.ok(commands.some(c => c.type === 'release_all'));
   assert.equal(await page.locator('#held').textContent(), 'Held: none');
   assert.equal(await page.locator('#live').isChecked(), false);
+});
+
+test('short portrait centers keep Assist readable with Hold and preserve game targets', async t => {
+  const {page} = await fullPage(t);
+  const clear = clearOn(page);
+  let version = 0;
+  await page.evaluate(() => $('holdMode').click());
+  for (const [width, height] of [[360, 476], [400, 500]]) {
+    await page.setViewportSize({width, height});
+    for (const mode of ['floating', 'fixed']) for (const place of centers) {
+      await page.evaluate(({mode, place}) => {
+        selectMode(mode);
+        changeLook({place, size: 100});
+      }, {mode, place});
+      const before = await page.locator('#overlay').boundingBox();
+      assert.ok(await placed(page, place, {x: 0, y: 0, width, height}));
+      for (const phase of ['waiting', 'active']) {
+        await requestAssist(page, phase, ++version, 'Turn on Live view at Games, then choose Start Assist.');
+        const box = await page.locator('#assistBox').boundingBox();
+        assert.ok(box.width >= 144, [width, height, mode, place, box.width].join(' '));
+        assert.ok(await inside(page, '#assistBox') && await apart(page, '#overlay', '#assistBox'));
+        assert.deepEqual(await page.locator('#overlay').boundingBox(), before);
+        const cross = await page.locator('#overlay [data-b="CROSS"]').boundingBox();
+        assert.ok(cross.width >= (width === 400 ? 26 : 22));
+        assert.ok(await page.evaluate(({x, y, width, height}) =>
+          document.elementFromPoint(x + width / 2, y + height / 2)?.closest('#overlay [data-b="CROSS"]') != null, cross));
+        for (const id of ['#assistControl', '#fullTools', '#fullExit']) assert.ok(await clear(id), id);
+        if (phase === 'waiting') {
+          assert.ok(await clear('#cancelRequest') && await clear('#releaseHolds'));
+          assert.ok(await apart(page, '#assistBox', '#holdBar'));
+          assert.ok(await page.locator('#assistStatus').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+        }
+      }
+      await requestAssist(page, 'idle', ++version);
+    }
+  }
+});
+
+test('closing the controller menu brings the whole Release all bar back on a scrolled tablet', async t => {
+  const page = await remote(t, {hasTouch: true, isMobile: true, viewport: {width: 800, height: 800}});
+  await page.evaluate(() => {
+    showTools(false);
+    changeLook({place: 'bottom right'});
+  });
+  await page.locator('#padMenu').tap();
+  await page.locator('#holdMode').check();
+  await page.evaluate(() => {
+    const top = $('releaseHolds').getBoundingClientRect().top;
+    scrollBy(0, top + 24);
+  });
+  assert.ok(await page.locator('#releaseHolds').evaluate(el => el.getBoundingClientRect().top < 0));
+  await page.locator('#quickClose').tap();
+  assert.deepEqual(await sent(page), []);
+  assert.ok(await inside(page, '#holdBar'));
+  assert.ok(await clearOn(page)('#releaseHolds'));
+  await page.locator('[data-hold="Right"]').tap();
+  assert.equal(await page.locator('#held').textContent(), 'Held: Move Right');
+  await page.locator('#releaseHolds').tap();
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  await isNeutral(page);
+});
+
+test('hold feedback changes contrast immediately and clears before sending even during video fallback', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, viewport: {width: 412, height: 864}});
+  await page.evaluate(() => {
+    showTools(false);
+    setFull(true);
+    $('holdMode').click();
+    const right = document.querySelector('[data-hold="Right"]');
+    const cross = document.querySelector('#overlay [data-b="CROSS"]');
+    const colors = el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor];
+    window.feedbackColors = [];
+    right.addEventListener('click', () => feedbackColors.push(colors(right), colors($('releaseHolds'))));
+    cross.addEventListener('pointerdown', () => feedbackColors.push(colors(cross)));
+    window.neutral = () => [$('held').textContent, right.ariaPressed, document.querySelector('[data-stick="left"] .knob').style.transform];
+    window.releases = [];
+    const send = ws.send.bind(ws);
+    ws.send = data => {
+      if (JSON.parse(data).type === 'release_all') releases.push(neutral());
+      send(data);
+    };
+    commands.length = 0;
+  });
+  await page.locator('[data-hold="Right"]').tap();
+  await page.locator('#overlay [data-b="CROSS"]').tap();
+  const box = await page.locator('#releaseHolds').boundingBox();
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: box.x + box.width / 2, y: box.y + box.height / 2}]});
+  await page.evaluate(() => { clearInterval(feeding); decoder.error(new Error('interrupted')); });
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await page.locator('#screen').waitFor({state: 'visible'});
+  const empty = ['Held: none', 'false', ''];
+  assert.deepEqual(await page.evaluate(() => releases), [empty, empty]);
+  assert.deepEqual(await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve(neutral())))), empty);
+  assert.deepEqual((await sent(page)).map(m => m.type), ['stick', 'button', 'button', 'release_all', 'release_all']);
+  const ink = 'rgb(16, 23, 43)', gold = 'rgb(255, 220, 155)';
+  assert.deepEqual(await page.evaluate(() => feedbackColors), [[ink, gold], [ink, 'rgb(242, 184, 75)'], [ink, gold]]);
+});
+
+test('custom positions keep both replacement Assist buttons clear in short portrait', async t => {
+  const {page} = await fullPage(t);
+  await page.setViewportSize({width: 400, height: 500});
+  await page.evaluate(() => {
+    $('holdMode').click();
+    changeLook({place: 'bottom center'});
+  });
+  await page.locator('#movePad').press('ArrowUp');
+  await page.evaluate(() => {
+    renderAssist({phase: 'ended', request_id: 'old', version: 1, title: 'Terraria', message: 'Done'});
+    renderAssist({phase: 'waiting', request_id: 'next', version: 2, title: 'Terraria',
+      message: 'Turn on Live view at Games, then choose Start Assist.'});
+  });
+  for (const [width, height] of [[400, 500], [360, 476]]) {
+    await page.setViewportSize({width, height});
+    for (const open of [false, true]) {
+      await page.evaluate(open => {
+        if (open) placePad(0, .9);
+        showTools(open, true);
+      }, open);
+      assert.ok(await apart(page, '#assistBox', '#holdBar'));
+      assert.ok(await apart(page, '#assistBox', '#overlay'));
+      assert.ok(await page.locator('#assistBox').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+      for (const id of ['#cancelRequest', '#assistControl']) {
+        assert.ok(await clearOn(page)(id), id);
+        const box = await page.locator(id).boundingBox();
+        assert.ok(box.width >= 44 && box.height >= 44);
+      }
+    }
+  }
+});
+
+test('closing Settings waits for the held stick before scrolling Release all into view', async t => {
+  const page = await remote(t, {hasTouch: true, isMobile: true, viewport: {width: 800, height: 800}});
+  await page.evaluate(() => {
+    showTools(false);
+    changeLook({place: 'bottom right'});
+  });
+  await page.locator('#padMenu').tap();
+  await page.locator('#holdMode').check();
+  await page.evaluate(() => scrollBy(0, $('releaseHolds').getBoundingClientRect().top + 24));
+  const stick = await page.locator('#overlay [data-stick="right"]').boundingBox();
+  const at = {x: stick.x + stick.width / 2, y: stick.y + stick.height / 2};
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [at]});
+  await page.evaluate(() => $('quickClose').click());
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{...at, x: at.x + 1}]});
+  await page.waitForFunction(() => commands.some(m => m.phase === 'move'));
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  const events = await sent(page);
+  assert.deepEqual(events.map(m => m.phase), ['start', 'move', 'end']);
+  assert.ok(Math.abs(events[1].y) < .05 && Math.abs(events[1].x) < .1, JSON.stringify(events));
+  assert.ok(await inside(page, '#holdBar'));
+  await isNeutral(page);
+});
+
+test('short portrait Stop stays under the finger while Assist progress changes', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true});
+  const touch = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    showTools(false);
+    setFull(true);
+    $('holdMode').click();
+  });
+  let version = 0;
+  for (const [width, height] of [[360, 476], [400, 500]]) {
+    await page.setViewportSize({width, height});
+    for (const place of centers) {
+      await page.evaluate(place => changeLook({place}), place);
+      await requestAssist(page, 'active', ++version, 'Checking Games. Find Terraria one tile to the right.');
+      const stop = page.locator('#assistControl');
+      const before = await stop.boundingBox();
+      await sent(page);
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [
+        {x: before.x + before.width / 2, y: before.y + before.height * .8},
+      ]});
+      await requestAssist(page, 'active', ++version, 'Moving right once.');
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop']);
+      assert.deepEqual(await stop.boundingBox(), before);
+    }
+  }
+});
+
+test('short portrait Release all stays still as the list of holds grows', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => $('holdMode').click());
+  for (const [width, height] of [[325, 476], [340, 476], [360, 476], [400, 500]]) {
+    await page.setViewportSize({width, height});
+    for (const place of centers) {
+      await page.evaluate(place => changeLook({place}), place);
+      assert.ok(await apart(page, '#fullBar', '#holdBar'));
+      const release = page.locator('#releaseHolds');
+      const before = await release.boundingBox();
+      await page.evaluate(() => {
+        for (const name of ['Up', 'CROSS', 'CIRCLE', 'SQUARE', 'L1', 'TRIANGLE', 'L2', 'R1', 'R2']) {
+          document.querySelector(`[data-hold="${name}"]`).click();
+        }
+      });
+      assert.equal(await page.locator('#held').textContent(), 'Held: Move Up, CROSS, CIRCLE, SQUARE, L1, TRIANGLE, L2, R1, R2');
+      assert.ok(await page.locator('#held').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+      assert.deepEqual(await release.boundingBox(), before);
+      assert.ok(await clearOn(page)('#releaseHolds'));
+      await release.click();
+      await isNeutral(page);
+    }
+  }
 });
