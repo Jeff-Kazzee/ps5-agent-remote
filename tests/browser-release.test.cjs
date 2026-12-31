@@ -3807,10 +3807,11 @@ test('short portrait Stop stays under the finger while Assist progress changes',
 test('short portrait Release all stays still as the list of holds grows', async t => {
   const {page} = await fullPage(t);
   await page.evaluate(() => $('holdMode').click());
-  for (const [width, height] of [[360, 476], [400, 500]]) {
+  for (const [width, height] of [[325, 476], [340, 476], [360, 476], [400, 500]]) {
     await page.setViewportSize({width, height});
     for (const place of centers) {
       await page.evaluate(place => changeLook({place}), place);
+      assert.ok(await apart(page, '#fullBar', '#holdBar'));
       const release = page.locator('#releaseHolds');
       const before = await release.boundingBox();
       await page.evaluate(() => {
