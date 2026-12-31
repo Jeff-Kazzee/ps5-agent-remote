@@ -29,6 +29,8 @@
 
   button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
            border-radius: 12px; cursor: pointer; user-select: none; touch-action: none; transition: transform .05s, background .1s; }
+  /* Change the text and highlight together, even if the next frame is late. */
+  #releaseHolds, #holdPanel button, #overlay button { transition-property: transform; }
   button:hover { background: #222a3c; }
   button.down, button:active { transform: scale(.94); background: #2a3550; }
   .shoulders { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -385,6 +387,30 @@
      the game targets. Reserve a row instead. Opening Settings still uses the
      side column so that three panels never compete for vertical space. */
   @media (max-aspect-ratio: 4/5) and (min-height: 476px) and (max-height: 639px) and (max-width: 400px) {
+    /* With Hold, the larger pad can leave just 60px beside a center preset.
+       Share the existing 160px end of the screen with Assist instead. Reserve
+       it before a request arrives so no button moves under a finger. */
+    html.full.sideAssist:root[data-place~="center"] {
+      --pad-reserve: 160px;
+      & #fullBar, & #holdBar { left: auto; right: 12px; width: calc(50vw - 16px); }
+      & #fullBar button { flex: 1; padding: 2px; font-size: 13px; }
+      & #holdBar { gap: 4px; padding: 4px; }
+      & #held { max-height: 70px; }
+      & #releaseHolds { max-width: 55%; padding: 2px; }
+      & #assistBox {
+        left: 12px; right: auto; width: calc(50vw - 16px); max-height: 140px;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 3px; overflow: auto;
+      }
+      & #assistTitle, & #assistStatus {
+        grid-column: 1 / -1; font-size: 13px; line-height: 15px; margin: 0; overflow: auto;
+      }
+      & #assistTitle { max-height: 30px; }
+      & #assistStatus { max-height: 51px; }
+      & #assistBox button { min-height: 44px; padding: 2px; margin: 0; }
+      & #assistBox:has(#cancelRequest[hidden]) #assistControl { grid-column: 1 / -1; }
+      &[data-place~="bottom"] #assistBox { top: 12px; bottom: auto; }
+      &[data-place~="top"] #assistBox { bottom: 12px; top: auto; }
+    }
     html.full:root[data-place]:not(.sideAssist):not(:has(#tools.open)) {
       --pad-reserve: 250px;
       & :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - var(--pad-reserve) - 12px); }
@@ -1506,7 +1532,8 @@ function focusView() {
   $(isFull() && !$("tools").classList.contains("open") ? "fullTools" : "live").focus();
 }
 function showTools(open, quick = false) {
-  const returning = $("tools").classList.contains("quick") && !open;
+  const closing = !open && $("tools").classList.contains("open");
+  const returning = closing && $("tools").classList.contains("quick");
   $("tools").classList.toggle("quick", quick && open);
   const focused = $("look").contains(document.activeElement);
   $("tools").classList.toggle("open", open);
@@ -1516,6 +1543,14 @@ function showTools(open, quick = false) {
   else if (isFull()) focusView();
   else if (!isFull() && !open && focused) $("pageTools").focus();
   fitPad();
+  // Focusing a menu below the picture can scroll part of Release all offscreen.
+  // Return the picture to view only when the safety bar would remain clipped.
+  if (closing && onPicture() && !isFull()) {
+    const bar = $("holdBar").getBoundingClientRect();
+    if (bar.height && (bar.top < 0 || bar.bottom > innerHeight)) {
+      $("stage").scrollIntoView({block: "nearest"});
+    }
+  }
 }
 // The sticks and holds exist once, and move to wherever they are in use.
 function placeControls() {
