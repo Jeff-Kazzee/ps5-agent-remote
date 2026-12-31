@@ -1042,13 +1042,15 @@ function beginAssistPress(e) {
   if (!control.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
   const waiting = assistView?.phase === "waiting";
   const start = waiting && control === $("assistControl");
+  // Review can always show the details. Only Start can give consent.
+  const confirming = start && $("assistBox").dataset.review !== "first";
   const overlap = waiting && hasAssistPress();
   if (overlap) forgetConsent();
   // Track even a disabled Start. If it becomes enabled before the lift,
   // it still cannot confirm, and its pen stroke still guards the next tap.
   assistPresses.set(e.pointerId, {
     id: e.pointerId, type: e.pointerType, control, at: screenPoint(e), pen: start && e.pointerType === "pen",
-    blocked: !canSend(control) || (start && (overlap || repeatDismissal(e)))
+    blocked: !canSend(control) || (start && overlap) || (confirming && repeatDismissal(e))
   });
 }
 for (const el of [$("assistControl"), $("cancelRequest"), $("releaseHolds")]) {
@@ -1075,9 +1077,9 @@ function finishAssistPress(e) {
   // Touch capture can target the original button after the finger left it.
   if (!released || press.blocked || !press.control.contains(e.target) ||
       !press.control.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
-  // Secondary fingers get no click. A touch can also suppress a mouse or pen
-  // click. Consume a verified safety release once, leaving Start on native click.
-  if (safetyControl(press.control) && (e.pointerType !== "touch" || !e.isPrimary)) {
+  // A second finger can suppress either click. Consume each verified
+  // safety release once, leaving Start on the native click path.
+  if (safetyControl(press.control)) {
     if (press.control === $("releaseHolds")) releaseLocalInputs(true);
     else stopAssist();
   } else assistClick = press;
@@ -1663,6 +1665,9 @@ for (const handle of [$("movePad"), $("resizePad")]) {
     if (editing || e.button !== 0 || !e.isPrimary || activePointers.size) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
+    // An edit can start and finish between a mouse down and its click.
+    gamePress.clear();
+    if (!safetyControl(pendingSpace)) pendingSpace = null;
     if (assistView?.phase === "waiting") forgetConsent();
     const {area, w} = padArea(), r = pad.getBoundingClientRect();
     // The visible pad can be smaller than the saved size. Start from the

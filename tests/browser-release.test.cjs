@@ -3276,6 +3276,26 @@ test('a mouse cannot send Home or text during a touch layout edit', async t => {
     await page.mouse.up();
     assert.deepEqual(await sent(page), []);
   }
+  const editDuringPress = async (selector, keyboard = false) => {
+    const r = await page.locator('#movePad').boundingBox();
+    const pt = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    if (keyboard) {
+      await page.locator(selector).focus();
+      await page.keyboard.down('Space');
+    } else {
+      await page.locator(selector).hover();
+      await page.mouse.down();
+    }
+    await touch('touchStart', pt);
+    await touch('touchMove', {...pt, x: pt.x - 60});
+    assert.ok(await page.evaluate(() => editing?.moved));
+    await touch('touchEnd');
+    if (keyboard) await page.keyboard.up('Space');
+    else await page.mouse.up();
+    assert.deepEqual(await sent(page), [], selector);
+  };
+  await editDuringPress('#standardHome');
+  await editDuringPress('#standardHome', true);
   await page.evaluate(() => { showTools(true); $('typetext').value = 'Offline'; });
   const grip = await page.locator('#movePad').boundingBox();
   await touch('touchStart', {x: grip.x + grip.width / 2, y: grip.y + grip.height / 2});
@@ -3286,6 +3306,8 @@ test('a mouse cannot send Home or text during a touch layout edit', async t => {
   await page.mouse.up();
   assert.equal(await page.locator('#typetext').inputValue(), 'Offline');
   assert.deepEqual(await sent(page), []);
+  await editDuringPress('#typebtn');
+  assert.equal(await page.locator('#typetext').inputValue(), 'Offline');
   await page.evaluate(() => showTools(false));
   await page.locator('#standardHome').click();
   assert.deepEqual(await sent(page), ['/api/action/home']);
@@ -3298,19 +3320,25 @@ test('a second touch can release, cancel or stop while the first stays on video'
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
   const first = {x: 680, y: 366, id: 1};
-  await page.locator('[data-hold="Up"]').press('Enter');
-  for (const [i, selector] of ['#releaseHolds', '#cancelRequest', '#assistControl'].entries()) {
-    if (i) await requestAssist(page, i === 1 ? 'waiting' : 'active', i);
-    const r = await page.locator(selector).boundingBox();
-    const second = {x: r.x + r.width / 2, y: r.y + r.height / 2, id: 2};
-    await sent(page);
-    await touch('touchStart', first);
-    await touch('touchStart', first, second);
-    await touch('touchEnd', second);
-    assert.deepEqual((await sent(page)).map(c => c.type), [i ? 'assist_stop' : 'release_all']);
-    assert.equal(await page.locator('#held').textContent(), 'Held: none');
-    await touch('touchEnd');
-    assert.deepEqual(await sent(page), []);
+  let version = 0;
+  for (const order of ['video first', 'control first', 'video lifts first']) {
+    await requestAssist(page, 'idle', ++version);
+    await page.locator('[data-hold="Up"]').press('Enter');
+    for (const [i, selector] of ['#releaseHolds', '#cancelRequest', '#assistControl'].entries()) {
+      if (i) await requestAssist(page, i === 1 ? 'waiting' : 'active', ++version);
+      const r = await page.locator(selector).boundingBox();
+      const control = {x: r.x + r.width / 2, y: r.y + r.height / 2, id: 2};
+      const points = order === 'video first' ? [first, control] : [control, first];
+      await sent(page);
+      await touch('touchStart', points[0]);
+      await touch('touchStart', ...points);
+      if (order === 'video lifts first') await touch('touchEnd', first);
+      await touch('touchEnd', control);
+      assert.deepEqual((await sent(page)).map(c => c.type), [i ? 'assist_stop' : 'release_all'], order + selector);
+      assert.equal(await page.locator('#held').textContent(), 'Held: none');
+      if (order !== 'video lifts first') await touch('touchEnd');
+      assert.deepEqual(await sent(page), []);
+    }
   }
   await cdp.detach();
 });
