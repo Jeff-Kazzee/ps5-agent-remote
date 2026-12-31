@@ -3554,3 +3554,54 @@ test('reconnect cannot turn a held finger or hovering pen over Stop into Home', 
   }
   await cdp.detach();
 });
+
+test('a deliberate Disconnect survives a touch edit on either grip', async t => {
+  for (const selector of ['#movePad', '#resizePad']) {
+    const page = await videoPage(t, {hasTouch: true, viewport: {width: 1366, height: 900}});
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+    await page.evaluate(() => { showTools(false); $('extras').open = false; });
+    await page.locator('#overlay [data-b="R1"]').click({button: 'right'});
+    assert.equal(await page.locator('#held').textContent(), 'Held: R1');
+    await page.evaluate(() => { showTools(true); $('extras').open = true; });
+    const disconnect = page.locator('[data-act="disconnect"]');
+    await disconnect.hover();
+    const r = await page.locator(selector).boundingBox();
+    const pt = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    await sent(page);
+    await page.mouse.down();
+    await touch('touchStart', pt);
+    await touch('touchMove', {...pt, x: pt.x - 60});
+    assert.ok(await page.evaluate(() => editing?.moved), selector);
+    await touch('touchEnd');
+    await page.mouse.up();
+    const commands = await sent(page);
+    assert.equal(commands.filter(c => c === '/api/action/disconnect').length, 1, selector);
+    assert.ok(commands.some(c => c.type === 'release_all'));
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    assert.equal(await page.locator('#live').isChecked(), false);
+    await cdp.detach();
+    await page.close();
+  }
+});
+
+test('a touch release cannot open Settings behind a disappearing Release all', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, viewport: {width: 500, height: 400}});
+  await page.evaluate(() => {
+    showTools(false); setFull(true); changeLook({place: 'top right'});
+    toggleHold('L2'); showHolds();
+    window.strayClicks = [];
+    document.addEventListener('click', e => {
+      if (!$('releaseHolds').contains(e.target)) strayClicks.push(e.target.id);
+    }, true);
+  });
+  const r = await page.locator('#releaseHolds').boundingBox();
+  await sent(page);
+  await page.touchscreen.tap(r.x + r.width * .9, r.y + r.height * .8);
+  assert.deepEqual((await sent(page)).map(c => c.type), ['release_all']);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  assert.deepEqual(await page.evaluate(() => strayClicks), []);
+  assert.ok(await page.locator('#tools').isHidden());
+  await page.locator('#fullTools').tap();
+  assert.ok(await page.locator('#tools').isVisible());
+});

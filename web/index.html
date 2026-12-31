@@ -1060,6 +1060,7 @@ for (const el of [$("assistControl"), $("cancelRequest"), $("releaseHolds")]) {
     if (e.button === 0 && (e.buttons & 1)) beginAssistPress(e);
   });
 }
+let releasedTouch;
 function finishAssistPress(e) {
   const press = assistPresses.get(e.pointerId);
   if (!press) return;
@@ -1080,6 +1081,7 @@ function finishAssistPress(e) {
   // A second finger can suppress either click. Consume each verified
   // safety release once, leaving Start on the native click path.
   if (safetyControl(press.control)) {
+    if (e.pointerType === "touch" && e.isPrimary) releasedTouch = e.pointerId;
     if (press.control === $("releaseHolds")) releaseLocalInputs(true);
     else stopAssist();
   } else assistClick = press;
@@ -1371,6 +1373,7 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
   const repeat = repeatDismissal(e);
   if (!repeat && (!e.buttons || type === "pointerdown")) dismissedAt.delete(e.pointerType);
   if (type !== "pointerdown") return;
+  if (e.pointerType === "touch" && e.isPrimary) releasedTouch = null;
   if (e.isPrimary) gamePress.delete(e.pointerType);
   const target = e.target.closest?.(gameTarget);
   if (!target) return;
@@ -1385,6 +1388,14 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
 // matching press, even if a layout edit ended or Assist disappeared.
 window.addEventListener("click", e => {
   if (!e.detail || !e.pointerType) return;
+  // Release all can disappear on pointerup and expose Settings to the
+  // browser's follow-up click. That finger has already acted.
+  if (e.pointerType === "touch" && releasedTouch === e.pointerId) {
+    releasedTouch = null;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   const target = e.target.closest?.(gameTarget);
   const press = gamePress.get(e.pointerType);
   gamePress.delete(e.pointerType);
@@ -1671,7 +1682,10 @@ for (const handle of [$("movePad"), $("resizePad")]) {
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
     // An edit can start and finish between a mouse down and its click.
-    gamePress.clear();
+    // Preserve Disconnect, which releases held inputs even during an edit.
+    for (const [type, press] of gamePress) {
+      if (press.target.dataset.act !== "disconnect") gamePress.delete(type);
+    }
     if (!safetyControl(pendingSpace)) pendingSpace = null;
     if (assistView?.phase === "waiting") forgetConsent();
     const {area, w} = padArea(), r = pad.getBoundingClientRect();
