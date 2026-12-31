@@ -3775,3 +3775,55 @@ test('closing Settings waits for the held stick before scrolling Release all int
   assert.ok(await inside(page, '#holdBar'));
   await isNeutral(page);
 });
+
+test('short portrait Stop stays under the finger while Assist progress changes', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true});
+  const touch = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    showTools(false);
+    setFull(true);
+    $('holdMode').click();
+  });
+  let version = 0;
+  for (const [width, height] of [[360, 476], [400, 500]]) {
+    await page.setViewportSize({width, height});
+    for (const place of centers) {
+      await page.evaluate(place => changeLook({place}), place);
+      await requestAssist(page, 'active', ++version, 'Checking Games. Find Terraria one tile to the right.');
+      const stop = page.locator('#assistControl');
+      const before = await stop.boundingBox();
+      await sent(page);
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [
+        {x: before.x + before.width / 2, y: before.y + before.height * .8},
+      ]});
+      await requestAssist(page, 'active', ++version, 'Moving right once.');
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      assert.deepEqual((await sent(page)).map(m => m.type), ['assist_stop']);
+      assert.deepEqual(await stop.boundingBox(), before);
+    }
+  }
+});
+
+test('short portrait Release all stays still as the list of holds grows', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => $('holdMode').click());
+  for (const [width, height] of [[360, 476], [400, 500]]) {
+    await page.setViewportSize({width, height});
+    for (const place of centers) {
+      await page.evaluate(place => changeLook({place}), place);
+      const release = page.locator('#releaseHolds');
+      const before = await release.boundingBox();
+      await page.evaluate(() => {
+        for (const name of ['Right', 'L1', 'R1', 'L2', 'R2', 'CROSS', 'CIRCLE']) {
+          document.querySelector(`[data-hold="${name}"]`).click();
+        }
+      });
+      assert.equal(await page.locator('#held').textContent(), 'Held: Move Right, L1, R1, L2, R2, CROSS, CIRCLE');
+      assert.ok(await page.locator('#held').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+      assert.deepEqual(await release.boundingBox(), before);
+      assert.ok(await clearOn(page)('#releaseHolds'));
+      await release.click();
+      await isNeutral(page);
+    }
+  }
+});

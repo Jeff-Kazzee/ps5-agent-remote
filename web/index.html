@@ -394,19 +394,21 @@
       --pad-reserve: 160px;
       & #fullBar, & #holdBar { left: auto; right: 12px; width: calc(50vw - 16px); }
       & #fullBar button { flex: 1; padding: 2px; font-size: 13px; }
-      & #holdBar { gap: 4px; padding: 4px; }
-      & #held { max-height: 70px; }
-      & #releaseHolds { max-width: 55%; padding: 2px; }
+      & #holdBar { flex-direction: column; gap: 0; padding: 2px 4px; }
+      & #held { height: 42px; font-size: 13px; line-height: 14px; text-align: center; align-content: safe center; }
+      & #releaseHolds { width: 100%; min-height: 44px; padding: 2px; }
       & #assistBox {
         --assist-width: calc(50vw - 16px);
-        left: 12px; right: auto; width: var(--assist-width); max-height: 148px;
-        display: grid; grid-template-columns: 1fr 1fr; gap: 3px; overflow: auto;
+        left: 12px; right: auto; width: var(--assist-width); height: 148px;
+        /* A shorter progress message must not move Stop during a press. */
+        display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr) 44px;
+        gap: 3px; overflow: auto;
       }
       & #assistTitle, & #assistStatus {
         grid-column: 1 / -1; font-size: 13px; line-height: 15px; margin: 0; overflow: auto;
       }
       & #assistTitle { max-height: 30px; }
-      & #assistStatus { max-height: 60px; }
+      & #assistBox button:focus-visible { outline-offset: 0; }
       & #assistBox button { min-height: 44px; padding: 2px; margin: 0; }
       & #assistBox:has(#cancelRequest[hidden]) #assistControl { grid-column: 1 / -1; }
       &[data-place~="bottom"] #assistBox { top: 12px; bottom: auto; }
