@@ -60,7 +60,8 @@ A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
 
 New profiles start with **Floating** at the bottom right. Open the sliders
-icon to switch to **Fixed** for the original controller with no drag handles.
+icon to switch to **Fixed**. It keeps the original placement controls and
+hides the drag handles. Both modes use the new background and menu.
 Each mode remembers its own position, size, colors and visible buttons.
 Switching modes releases held inputs. Your one-handed layout, favorites
 and Click to hold setting stay with you.
@@ -80,7 +81,12 @@ This browser remembers the size and relative position. A smaller window
 can temporarily limit the size or move the controller clear of controls.
 On narrow pages the controller sits below the picture. Widen the window
 or enter full screen to move it again. Your saved position returns.
+On a small phone, close Settings or turn the phone sideways for more room.
 If a control is too small, enlarge the window before playing.
+
+If you return to an older version, avoid changing settings there. Saving in
+the older version can discard the other mode's layout and change which mode
+opens when you upgrade again.
 
 ## Full screen
 
@@ -139,6 +145,11 @@ above the picture to see the request. In full screen the request appears
 beside the controller. Check the requested title and choose **Start Assist**. If a new request replaces one
 that is still on the screen, choose **Review request** first. **Cancel request** then takes that spot, with
 **Start Assist** next to it. Move the pointer there first: a click where you just reviewed never starts it.
+After you choose **Dismiss**, a repeat click or tap at the same spot is
+ignored if it would start another request or press a game button.
+Move the pointer away and back, or tap a clear part of the picture first.
+This also protects a pointer resting on **Stop** when a reconnect hides it.
+
 While Assist runs, the same button becomes **Stop and take over**. Click it,
 activate it with Enter or Space, or press a manual controller button to take control. Keep this tab visible. Losing focus
 cancels assistance. Use a second device or a client that can keep working

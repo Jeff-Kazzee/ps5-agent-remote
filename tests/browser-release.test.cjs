@@ -530,7 +530,7 @@ test('after a review, more clicks on the same spot can only cancel, in any windo
   const page = await remote(t);
   await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
   let version = 1;
-  for (const [width, height] of [[390, 844], [480, 600], [500, 400], [520, 600], [800, 400], [1024, 600], [1280, 800]]) {
+  for (const [width, height] of [[320, 480], [360, 600], [390, 844], [480, 600], [500, 400], [520, 600], [800, 400], [1024, 600], [1280, 800]]) {
     await page.setViewportSize({width, height});
     for (const full of [false, true]) for (const place of full ? places : ['bottom right']) {
       const name = `${width}x${height}, ${full ? place : 'page'}`;
@@ -3205,4 +3205,420 @@ test('feedback opens over full screen, lets go of everything and keeps keys from
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#feedback').evaluate(el => el.open), false);
   assert.deepEqual(await full(), [true, true], 'Esc closes only the form');
+});
+
+// Reuse a screen point, not a locator. A late click goes to whatever replaced the old button.
+test('Assist transitions never put a game action under Start or Stop', async t => {
+  const page = await videoPage(t, {viewport: {width: 1366, height: 768}});
+  await page.evaluate(() => { showTools(false); $('extras').open = false; });
+  let version = 0;
+  const show = (phase, message) => page.evaluate(view => renderAssist(view),
+    {phase, message, title: 'Terraria', request_id: 'test', version: ++version});
+  for (const mode of ['floating', 'fixed']) {
+    await page.evaluate(mode => { selectMode(mode); changeLook({place: 'bottom right'}); }, mode);
+    await show('waiting', 'Turn on Live view at Games, then choose Start Assist.');
+    await page.locator('#reviewAssist').click();
+    const start = await page.locator('#assistControl').boundingBox();
+    const x = Math.round(start.x + start.width * .214), y = Math.round(start.y + 12);
+    await sent(page);
+    await page.mouse.click(x, y);
+    assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
+    await show('active', 'Checking Games. Find Terraria one tile to the right.');
+    await page.mouse.down({clickCount: 2});
+    await page.mouse.up({clickCount: 2});
+    assert.deepEqual(await sent(page), [], mode);
+    await show('idle', '');
+    await page.evaluate(() => changeLook({place: 'top right'}));
+    for (const scroll of [0, 250]) {
+      await show('active', 'Checking Games. Find Terraria one tile to the right.');
+      await page.evaluate(y => scrollTo(0, y), scroll);
+      const stop = await page.locator('#assistControl').boundingBox();
+      const px = stop.x + stop.width * .55, py = stop.y + stop.height / 2;
+      await page.mouse.move(px, py);
+      await sent(page);
+      await show('ended', 'Assist timed out.');
+      await page.mouse.down();
+      await page.mouse.up();
+      assert.deepEqual(await sent(page), [], mode + ' at ' + scroll);
+      await show('idle', '');
+    }
+  }
+});
+
+test('hiding a focused Move grip keeps arrows out of gameplay', async t => {
+  const page = await videoPage(t, {viewport: {width: 761, height: 800}});
+  await page.evaluate(() => showTools(false));
+  await sent(page);
+  await page.locator('#movePad').press('ArrowLeft');
+  await page.setViewportSize({width: 760, height: 800});
+  await page.locator('#movePad').waitFor({state: 'hidden'});
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await sent(page), []);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'padMenu');
+});
+
+test('a mouse cannot send Home or text during a touch layout edit', async t => {
+  const page = await videoPage(t, {hasTouch: true, viewport: {width: 1366, height: 800}});
+  await page.evaluate(() => { showTools(false); $('extras').open = false; });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+  await sent(page);
+  for (const grip of ['#movePad', '#resizePad']) {
+    const r = await page.locator(grip).boundingBox();
+    const point = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    await touch('touchStart', point);
+    await touch('touchMove', {...point, x: point.x - 60});
+    await page.locator('#standardHome').click();
+    assert.ok(await page.evaluate(() => editing?.moved));
+    await page.locator('#standardHome').hover();
+    await page.mouse.down();
+    await touch('touchEnd');
+    await page.mouse.up();
+    assert.deepEqual(await sent(page), []);
+  }
+  const editDuringPress = async (selector, keyboard = false) => {
+    const r = await page.locator('#movePad').boundingBox();
+    const pt = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    if (keyboard) {
+      await page.locator(selector).focus();
+      await page.keyboard.down('Space');
+    } else {
+      await page.locator(selector).hover();
+      await page.mouse.down();
+    }
+    await touch('touchStart', pt);
+    await touch('touchMove', {...pt, x: pt.x - 60});
+    assert.ok(await page.evaluate(() => editing?.moved));
+    await touch('touchEnd');
+    if (keyboard) await page.keyboard.up('Space');
+    else await page.mouse.up();
+    assert.deepEqual(await sent(page), [], selector);
+  };
+  await editDuringPress('#standardHome');
+  await editDuringPress('#standardHome', true);
+  await page.evaluate(() => { showTools(true); $('typetext').value = 'Offline'; });
+  const grip = await page.locator('#movePad').boundingBox();
+  await touch('touchStart', {x: grip.x + grip.width / 2, y: grip.y + grip.height / 2});
+  await page.locator('#typebtn').click();
+  await page.locator('#typebtn').hover();
+  await page.mouse.down();
+  await touch('touchEnd');
+  await page.mouse.up();
+  assert.equal(await page.locator('#typetext').inputValue(), 'Offline');
+  assert.deepEqual(await sent(page), []);
+  await editDuringPress('#typebtn');
+  assert.equal(await page.locator('#typetext').inputValue(), 'Offline');
+  await page.evaluate(() => showTools(false));
+  await page.locator('#standardHome').click();
+  assert.deepEqual(await sent(page), ['/api/action/home']);
+  await cdp.detach();
+});
+
+test('a second touch can release, cancel or stop while the first stays on video', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, viewport: {width: 1366, height: 768}});
+  await page.evaluate(() => { showTools(false); setFull(true); $('holdMode').click(); });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+  const first = {x: 680, y: 366, id: 1};
+  let version = 0;
+  for (const order of ['video first', 'control first', 'video lifts first']) {
+    await requestAssist(page, 'idle', ++version);
+    await page.locator('[data-hold="Up"]').press('Enter');
+    for (const [i, selector] of ['#releaseHolds', '#cancelRequest', '#assistControl'].entries()) {
+      if (i) await requestAssist(page, i === 1 ? 'waiting' : 'active', ++version);
+      const r = await page.locator(selector).boundingBox();
+      const control = {x: r.x + r.width / 2, y: r.y + r.height / 2, id: 2};
+      const points = order === 'video first' ? [first, control] : [control, first];
+      await sent(page);
+      await touch('touchStart', points[0]);
+      await touch('touchStart', ...points);
+      if (order === 'video lifts first') await touch('touchEnd', first);
+      await touch('touchEnd', control);
+      assert.deepEqual((await sent(page)).map(c => c.type), [i ? 'assist_stop' : 'release_all'], order + selector);
+      assert.equal(await page.locator('#held').textContent(), 'Held: none');
+      if (order !== 'video lifts first') await touch('touchEnd');
+      assert.deepEqual(await sent(page), []);
+    }
+  }
+  await cdp.detach();
+});
+
+test('small portrait keeps a usable controller at normal size in both modes', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => renderAssist({phase: 'waiting', version: 1, request_id: 'a',
+    title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'}));
+  for (const [width, height] of [[320, 480], [320, 568], [360, 600], [375, 639]]) {
+    await page.setViewportSize({width, height});
+    for (const mode of ['floating', 'fixed']) {
+      await page.evaluate(mode => { selectMode(mode); changeLook({place: 'bottom right', size: 100}); }, mode);
+      assert.ok(await page.locator('#assistStatus').evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'Assist message');
+      assert.ok(await apart(page, '#overlay', '#assistBox'));
+      assert.ok(await clearOn(page)('#assistControl') && await clearOn(page)('#cancelRequest'));
+      for (const selector of ['#overlay [data-b="CROSS"]', '#overlay [data-b="L1"]', '#padMenu']) {
+        const r = await page.locator(selector).boundingBox();
+        assert.ok(Math.min(r.width, r.height) >= 24, [width, height, mode, selector, r.height].join(' '));
+      }
+    }
+  }
+});
+
+test('short portrait keeps the larger controller layout when Click to hold adds rows', async t => {
+  const {page} = await fullPage(t);
+  await page.setViewportSize({width: 400, height: 500});
+  let version = 0;
+  for (const mode of ['floating', 'fixed']) {
+    await page.evaluate(mode => { selectMode(mode); changeLook({place: 'bottom right', size: 100}); }, mode);
+    for (const hold of [false, true, false]) {
+      await page.evaluate(hold => { if ($('holdMode').checked !== hold) $('holdMode').click(); }, hold);
+      for (const phase of ['idle', 'waiting']) {
+        await requestAssist(page, phase, ++version);
+        if (phase === 'waiting') {
+          assert.ok(await apart(page, '#overlay', '#assistBox'));
+          assert.ok(await clearOn(page)('#assistControl') && await clearOn(page)('#cancelRequest'));
+        }
+        const targets = ['#overlay [data-b="CROSS"]', '#overlay [data-b="L1"]', '#padMenu'];
+        if (hold) targets.push('[data-hold="Up"]');
+        for (const selector of targets) {
+          const r = await page.locator(selector).boundingBox();
+          assert.ok(Math.min(r.width, r.height) >= 24, [mode, hold, phase, selector, r.height].join(' '));
+          assert.ok(await page.locator(selector).evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }), selector);
+        }
+      }
+    }
+  }
+});
+
+test('progress, timeout and a replacement keep the old Stop area safe', async t => {
+  const page = await videoPage(t, {viewport: {width: 1280, height: 720}});
+  let version = 0;
+  const show = (phase, message, request_id = 'A') => page.evaluate(view => renderAssist(view),
+    {phase, message, request_id, version: ++version, title: 'Terraria'});
+  for (const [width, height, scroll, side] of [
+    [320, 568, 0, false], [320, 568, 15, false], [412, 500, 0, false], [1280, 720, 0, true],
+  ]) {
+    await page.setViewportSize({width, height});
+    if (side) await page.evaluate(() => { showLayout('right'); $('holdMode').click(); });
+    else await page.evaluate(() => changeLook({place: 'top right'}));
+    await page.evaluate(() => { showTools(false); $('extras').open = false; });
+    await show('active', 'Checking Games. Find Terraria one tile to the right.');
+    await page.evaluate(y => scrollTo(0, y), scroll);
+    const stop = page.locator('#assistControl');
+    const r = await stop.boundingBox();
+    const x = side ? 943 : r.x + r.width * .6, y = side ? 671 : r.y + r.height * .15;
+    const atStop = () => stop.evaluate((el, point) => el.contains(document.elementFromPoint(...point)), [x, y]);
+    assert.ok(await atStop(), 'original Stop target ' + width);
+    await page.mouse.move(x, y);
+    await sent(page);
+    await show('active', 'Moving right once.');
+    assert.ok(await atStop(), 'progress ' + width);
+    if (side) {
+      await page.mouse.down();
+      await page.mouse.up();
+      assert.deepEqual((await sent(page)).map(c => c.type), ['assist_stop']);
+    }
+    await show('ended', 'Assist timed out.');
+    assert.ok(await atStop(), 'Dismiss ' + width);
+    await show('waiting', 'Turn on Live view at Games, then choose Start Assist.', 'B');
+    await page.mouse.down();
+    await page.mouse.up();
+    const commands = await sent(page);
+    for (const c of commands) assert.deepEqual([c.type, c.request_id], ['assist_stop', 'B'], 'replacement ' + width);
+    await show('idle', '');
+  }
+});
+
+test('a replacement timeout and a repeated Dismiss cannot click through to Home', async t => {
+  const page = await videoPage(t, {viewport: {width: 1280, height: 720}});
+  let version = 0;
+  const show = (phase, request_id, message) => page.evaluate(view => renderAssist(view),
+    {phase, request_id, message, version: ++version, title: 'Terraria'});
+  for (const action of ['timeout', 'idle', 'dismiss', 'keyboard dismiss', 'dismiss then replace']) {
+    await show('idle', '', '');
+    await page.evaluate(side => {
+      showTools(false);
+      $('extras').open = false;
+      if (side) { showLayout('right'); if (!$('holdMode').checked) $('holdMode').click(); }
+      scrollTo(0, 0);
+    }, action !== 'timeout');
+    await show('active', 'A', 'Checking Games. Find Terraria one tile to the right.');
+    await show('ended', 'A', 'Assist timed out.');
+    const replacement = () => show('waiting', 'B', 'Turn on Live view at Games, then choose Start Assist.');
+    if (action === 'timeout') await replacement();
+    const r = await page.locator('#assistControl').boundingBox();
+    const x = action === 'timeout' ? r.x + r.width / 2 : 943;
+    const y = action === 'timeout' ? r.y + r.height / 2 : 671;
+    await page.mouse.move(x, y);
+    assert.equal(await page.evaluate(({x,y}) => document.elementFromPoint(x,y).id, {x,y}), 'assistControl');
+    await sent(page);
+    if (action === 'timeout') {
+      const panel = page.locator('#assistBox');
+      const before = await panel.boundingBox();
+      await show('ended', 'B', 'Assist timed out.');
+      assert.deepEqual(await panel.boundingBox(), before);
+    } else if (action === 'idle') {
+      await show('idle', '', '');
+    } else if (action === 'keyboard dismiss') {
+      await page.locator('#assistControl').press('Enter');
+      assert.ok(await page.locator('#assistBox').isHidden());
+    } else {
+      await page.mouse.down();
+      await page.mouse.up();
+      assert.ok(await page.locator('#assistBox').isHidden());
+      if (action === 'dismiss then replace') await replacement();
+    }
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.deepEqual(await sent(page), [], action);
+    if (action === 'dismiss' || action === 'idle') {
+      await page.mouse.move(1, 1);
+      await page.mouse.click(x, y);
+      assert.deepEqual(await sent(page), ['/api/action/home'], 'a deliberate return still works');
+    }
+  }
+});
+
+test('a parked mouse cannot send Home when Dismiss or a reconnect uncovers it', async t => {
+  const page = await videoPage(t, {viewport: {width: 320, height: 568}});
+  await page.evaluate(() => { showTools(false); $('extras').open = false; scrollTo(0, 0); });
+  let version = 0;
+  for (const reason of ['idle', 'dismiss']) {
+    await page.mouse.move(1, 1);
+    await requestAssist(page, 'active', ++version);
+    const r = await page.locator('#assistControl').boundingBox();
+    const x = r.x + r.width * .6, y = r.y + r.height * .15;
+    await page.mouse.move(x, y);
+    await sent(page);
+    if (reason === 'idle') await requestAssist(page, 'idle', ++version);
+    else {
+      await requestAssist(page, 'ended', ++version);
+      await page.mouse.click(x, y);
+    }
+    assert.ok(await page.locator('#assistBox').isHidden());
+    await page.mouse.click(x, y);
+    assert.deepEqual(await sent(page), [], reason);
+  }
+});
+
+test('a repeat on a dismissed request cannot start the next one on a small screen', async t => {
+  const page = await videoPage(t, {hasTouch: true, viewport: {width: 320, height: 480}});
+  await page.evaluate(() => { showTools(false); setFull(true); });
+  let version = 0;
+  for (const type of ['mouse', 'touch']) {
+    await requestAssist(page, 'active', ++version);
+    await requestAssist(page, 'ended', ++version);
+    const r = await page.locator('#assistControl').boundingBox();
+    const x = r.x + r.width / 4, y = r.y + r.height / 2;
+    const tap = () => type === 'mouse' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y);
+    await tap();
+    assert.ok(await page.locator('#assistBox').isHidden());
+    await page.evaluate(version => renderAssist({phase: 'waiting', request_id: 'B', version,
+      title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'}), ++version);
+    await sent(page);
+    await tap();
+    assert.deepEqual(await sent(page), [], type);
+    if (type === 'mouse') await page.mouse.move(1, 1);
+    else await page.touchscreen.tap(1, 1);
+    await tap();
+    const commands = await sent(page);
+    assert.deepEqual(commands.filter(c => c.type !== 'release_all').map(c => [c.type, c.request_id]),
+      [['assist_start', 'B']], type);
+  }
+});
+
+test('reconnect cannot turn a held finger or hovering pen over Stop into Home', async t => {
+  const page = await videoPage(t, {hasTouch: true, viewport: {width: 1280, height: 720}});
+  await page.evaluate(() => {
+    showTools(false); $('extras').open = false; showLayout('right'); $('holdMode').click(); scrollTo(0, 0);
+  });
+  const cdp = await page.context().newCDPSession(page);
+  const x = 943, y = 671;
+  const pen = type => cdp.send('Input.dispatchMouseEvent', {type, x, y, pointerType: 'pen',
+    button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1});
+  for (const type of ['touch', 'pen']) {
+    await page.evaluate(() => renderAssist({phase: 'active', request_id: 'A', version: 1, title: 'Terraria'}));
+    const count = await page.evaluate(() => { sockets.at(-1).close(); return sockets.length; });
+    await page.waitForFunction(n => sockets.length > n, count);
+    assert.equal(await page.evaluate(([x,y]) => document.elementFromPoint(x,y).id, [x,y]), 'assistControl');
+    await sent(page);
+    if (type === 'touch') await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x,y}]});
+    else await pen('mouseMoved');
+    await page.evaluate(() => sockets.at(-1).onmessage({data: JSON.stringify({
+      type: 'assist', view: {phase: 'idle', version: 0, request_id: null, title: '', message: ''}})}));
+    assert.equal(await page.evaluate(([x,y]) => document.elementFromPoint(x,y).dataset.act, [x,y]), 'home');
+    if (type === 'touch') await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    else { await pen('mousePressed'); await pen('mouseReleased'); }
+    assert.deepEqual(await sent(page), [], type);
+  }
+  await cdp.detach();
+});
+
+test('a deliberate Disconnect survives a touch edit on either grip', async t => {
+  for (const selector of ['#movePad', '#resizePad']) {
+    const page = await videoPage(t, {hasTouch: true, viewport: {width: 1366, height: 900}});
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+    await page.evaluate(() => { showTools(false); $('extras').open = false; });
+    await page.locator('#overlay [data-b="R1"]').click({button: 'right'});
+    assert.equal(await page.locator('#held').textContent(), 'Held: R1');
+    await page.evaluate(() => { showTools(true); $('extras').open = true; });
+    const disconnect = page.locator('[data-act="disconnect"]');
+    await disconnect.hover();
+    const r = await page.locator(selector).boundingBox();
+    const pt = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    await sent(page);
+    await page.mouse.down();
+    await touch('touchStart', pt);
+    await touch('touchMove', {...pt, x: pt.x - 60});
+    assert.ok(await page.evaluate(() => editing?.moved), selector);
+    await touch('touchEnd');
+    await page.mouse.up();
+    const commands = await sent(page);
+    assert.equal(commands.filter(c => c === '/api/action/disconnect').length, 1, selector);
+    assert.ok(commands.some(c => c.type === 'release_all'));
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    assert.equal(await page.locator('#live').isChecked(), false);
+    await cdp.detach();
+    await page.close();
+  }
+});
+
+test('a touch release cannot open Settings behind a disappearing Release all', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, viewport: {width: 500, height: 400}});
+  await page.evaluate(() => {
+    showTools(false); setFull(true); changeLook({place: 'top right'});
+    toggleHold('L2'); showHolds();
+    window.strayClicks = [];
+    document.addEventListener('click', e => {
+      if (!$('releaseHolds').contains(e.target)) strayClicks.push(e.target.id);
+    }, true);
+  });
+  const r = await page.locator('#releaseHolds').boundingBox();
+  await sent(page);
+  await page.touchscreen.tap(r.x + r.width * .9, r.y + r.height * .8);
+  assert.deepEqual((await sent(page)).map(c => c.type), ['release_all']);
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  assert.deepEqual(await page.evaluate(() => strayClicks), []);
+  assert.ok(await page.locator('#tools').isHidden());
+  await page.locator('#fullTools').tap();
+  assert.ok(await page.locator('#tools').isVisible());
+});
+
+test('Disconnect works with the right mouse button still down on a held input', async t => {
+  const page = await videoPage(t, {viewport: {width: 1366, height: 900}});
+  await page.locator('#overlay [data-b="R1"]').hover();
+  await page.mouse.down({button: 'right'});
+  assert.equal(await page.locator('#held').textContent(), 'Held: R1');
+  await sent(page);
+  await page.locator('[data-act="disconnect"]').hover();
+  await page.mouse.down({button: 'left'});
+  await page.mouse.up({button: 'left'});
+  await page.mouse.up({button: 'right'});
+  const commands = await sent(page);
+  assert.equal(commands.filter(c => c === '/api/action/disconnect').length, 1);
+  assert.ok(commands.some(c => c.type === 'release_all'));
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  assert.equal(await page.locator('#live').isChecked(), false);
 });

@@ -195,7 +195,35 @@
   /* A waiting request must never insert a row above a pointer target. Keep
      it after all page controls and link to it from the existing title slot. */
   html:not(.full) { overflow-y: scroll; }
-  html:not(.full) #assistBox:not(:has(.stop)) { order: 1; }
+  html:not(.full) #assistBox { order: 1; }
+  /* Keep the Stop target still as progress wraps or ends. A replacement
+     must also cover that spot until the player dismisses or reviews it. */
+  html:not(.full) #assistBox.takeover {
+    --bar-height: 84px;
+    position: sticky; bottom: 0; z-index: 8; background: var(--panel);
+    height: var(--bar-height);
+    margin-top: calc(10px + var(--request-gap, 0px));
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  html:not(.full) #assistBox.takeover[data-review] {
+    grid-template-columns: minmax(0, 1fr) 24% 24%;
+  }
+  html:not(.full) #assistBox.takeover[data-review] button { grid-row: 1 / 3; margin: 0; }
+  html:not(.full) #assistBox.takeover #assistTitle { grid-column: 1; grid-row: 1; }
+  html:not(.full) #assistBox.takeover #assistStatus { grid-column: 1; grid-row: 2; overflow: auto; margin: 2px 0; }
+  html:not(.full) #assistBox.takeover[data-review="done"] #assistStatus span { display: none; }
+  @media (max-width: 760px) {
+    html:not(.full) #assistBox.takeover { --bar-height: 124px; }
+    html:not(.full) #assistBox.takeover[data-review] {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto minmax(0, 1fr) 48px;
+    }
+    html:not(.full) #assistBox.takeover[data-review] :is(#assistTitle, #assistStatus) { grid-column: 1 / -1; }
+    html:not(.full) #assistBox.takeover[data-review] button { grid-row: 3; padding: 2px; }
+  }
+  html:not(.full) #assistBox.takeover:not([data-review]) #assistControl { grid-column: 2; grid-row: 1 / 3; }
+  html:not(.full):has(#assistBox.takeover:not([hidden])) { scroll-padding-bottom: 152px; }
   .np { position: relative; }
   #reviewAssist { position: absolute; inset: 0; padding: 0 6px; min-width: 0;
     color: #a6caff; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -206,13 +234,6 @@
   #assistBox[data-review] button { width: 100%; }
   #assistBox[data-review] button + button { margin-top: 12px; }
   #assistBox[data-review="done"] #assistStatus span { visibility: hidden; }
-  #assistBox:has(.stop) {
-    position: sticky; top: 0; z-index: 8; background: var(--panel);
-    display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
-  }
-  #assistBox:has(.stop) #assistStatus { grid-column: 1; }
-  #assistBox:has(.stop) .stop { grid-column: 2; grid-row: 1 / 3; }
-  html:has(#assistControl.stop) { scroll-padding-top: 152px; }
   #assistControl.stop { background: #ffdc9b; }
   /* Full screen: the picture fills everything, with a see-through controller in a corner, or at the top or bottom center.
      --pad, --fill, --ink, --halo and --size come from the player's choices. */
@@ -347,7 +368,8 @@
   }
   /* In a tall one, Assist gets the next row, and the controller and Settings share the rest. */
   @media (max-aspect-ratio: 4/5) and (min-height: 640px) {
-    html.full[data-place] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 352px); }
+    html.full { --pad-reserve: 340px; }
+    html.full[data-place] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - var(--pad-reserve) - 12px); }
     html.full:root[data-place] #assistBox { display: block; width: min(480px, 100vw - 24px); max-height: 168px; overflow: auto; }
     html.full[data-place] #assistControl:not(.stop) { width: auto; }
     html.full[data-place] #assistBox[data-review] button { width: calc(50% - 6px); vertical-align: top; }
@@ -358,6 +380,28 @@
     html.full[data-place~="top"] #assistBox { top: auto; bottom: 164px; }
     html.full[data-place~="bottom"] #tools { top: 340px; }
     html.full[data-place~="top"] #tools { bottom: 340px; }
+  }
+  /* On short portrait screens, a narrow side column for Assist would halve
+     the game targets. Reserve a row instead. Opening Settings still uses the
+     side column so that three panels never compete for vertical space. */
+  @media (max-aspect-ratio: 4/5) and (min-height: 476px) and (max-height: 639px) and (max-width: 400px) {
+    html.full:root[data-place]:not(.sideAssist):not(:has(#tools.open)) {
+      --pad-reserve: 250px;
+      & :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - var(--pad-reserve) - 12px); }
+      & #held { max-height: 48px; }
+      & #assistBox {
+        width: calc(100vw - 24px); max-height: 104px; overflow: auto;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 3px;
+      }
+      & #assistTitle, & #assistStatus {
+        grid-column: 1 / -1; margin: 0; font-size: 13px; line-height: 14px;
+      }
+      & #assistStatus { max-height: 30px; }
+      & #assistBox button { min-height: 44px; padding: 2px; margin: 0; font-size: 13px; }
+      & #assistBox:has(#cancelRequest[hidden]) #assistControl { grid-column: 1 / -1; }
+      &[data-place~="bottom"] #assistBox { top: 140px; bottom: auto; }
+      &[data-place~="top"] #assistBox { top: auto; bottom: 140px; }
+    }
   }
   #overlay .halves { display: flex; justify-content: center; align-items: end; gap: calc(var(--u) * .5); }
   #overlay .half { display: grid; gap: calc(var(--u) * .5); }
@@ -841,6 +885,14 @@ function renderAssist(view) {
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
   const box = $("assistBox");
+  // A reconnect can clear the panel without a Dismiss click.
+  if (view.phase === "idle") guardDismissal();
+  const starting = view.phase === "active" && assistView?.phase === "waiting" &&
+    !box.classList.contains("takeover") && !isFull();
+  const requestHeight = starting ? box.offsetHeight : 0;
+  if (view.phase === "active") box.classList.add("takeover");
+  else if (view.phase === "idle" || box.hidden) box.classList.remove("takeover");
+  if (!box.classList.contains("takeover")) box.style.removeProperty("--request-gap");
   if (view.phase !== "waiting") delete box.dataset.review;
   else if (!box.hidden && view.request_id !== assistShown) box.dataset.review = "first";
   const reviewFirst = box.dataset.review === "first";
@@ -865,11 +917,14 @@ function renderAssist(view) {
   $("assistControl").textContent = reviewFirst ? "Review request" : view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
+  if (starting) box.style.setProperty("--request-gap", Math.max(0, requestHeight - box.offsetHeight) + "px");
   // A hidden button drops focus to the page, where Enter means Cross.
   if (focused === $("reviewAssist") && $("reviewAssist").hidden) {
     focusView();
   } else if (view.phase === "idle" && box.contains(focused)) {
     focusView();
+    // Return to the controller as well as its keyboard focus when Stop disappears.
+    if (!isFull()) $("top").scrollIntoView({block: "start"});
   } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
              (view.phase !== "waiting" && focused === $("cancelRequest"))) {
     $("assistControl").focus();
@@ -934,7 +989,10 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
   if (e.buttons) guardedMouse.dragEnd = mouseAt;
   else if (!nearReview(mouseAt, guardedMouse)) guardedMouse = null;
 }, true);
-document.documentElement.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") mouseAt = null; });
+document.documentElement.addEventListener("pointerleave", e => {
+  hovering.delete(e.pointerType);
+  if (e.pointerType === "mouse") mouseAt = null;
+});
 
 const scrolled = () => (isFull() ? 0 : scrollY) + $("assistBox").scrollTop;
 // Count only scrolling caused by this gesture. A key, a resize or a held click
@@ -984,13 +1042,15 @@ function beginAssistPress(e) {
   if (!control.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
   const waiting = assistView?.phase === "waiting";
   const start = waiting && control === $("assistControl");
+  // Review can always show the details. Only Start can give consent.
+  const confirming = start && $("assistBox").dataset.review !== "first";
   const overlap = waiting && hasAssistPress();
   if (overlap) forgetConsent();
   // Track even a disabled Start. If it becomes enabled before the lift,
   // it still cannot confirm, and its pen stroke still guards the next tap.
   assistPresses.set(e.pointerId, {
     id: e.pointerId, type: e.pointerType, control, at: screenPoint(e), pen: start && e.pointerType === "pen",
-    blocked: !canSend(control) || (start && overlap)
+    blocked: !canSend(control) || (start && overlap) || (confirming && repeatDismissal(e))
   });
 }
 for (const el of [$("assistControl"), $("cancelRequest"), $("releaseHolds")]) {
@@ -1000,6 +1060,7 @@ for (const el of [$("assistControl"), $("cancelRequest"), $("releaseHolds")]) {
     if (e.button === 0 && (e.buttons & 1)) beginAssistPress(e);
   });
 }
+let releasedTouch;
 function finishAssistPress(e) {
   const press = assistPresses.get(e.pointerId);
   if (!press) return;
@@ -1017,9 +1078,10 @@ function finishAssistPress(e) {
   // Touch capture can target the original button after the finger left it.
   if (!released || press.blocked || !press.control.contains(e.target) ||
       !press.control.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
-  // A touch ending between mouse or pen down and up can suppress click.
-  // Consume a verified safety release once, leaving Start on native click.
-  if (safetyControl(press.control) && e.pointerType !== "touch") {
+  // A second finger can suppress either click. Consume each verified
+  // safety release once, leaving Start on the native click path.
+  if (safetyControl(press.control)) {
+    if (e.pointerType === "touch" && e.isPrimary) releasedTouch = e.pointerId;
     if (press.control === $("releaseHolds")) releaseLocalInputs(true);
     else stopAssist();
   } else assistClick = press;
@@ -1045,6 +1107,7 @@ $("assistControl").addEventListener("click", e => {
   const press = e.detail ? takeAssistPress(e) : null;
   if (!assistView || (e.detail && !press)) return;
   if (assistView?.phase === "ended") {
+    guardDismissal(press && e);
     $("assistBox").hidden = $("reviewAssist").hidden = true;
     focusView();
     return;
@@ -1284,6 +1347,66 @@ document.querySelectorAll("[data-b]").forEach(bindButton);
 const KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "CROSS", Backspace: "CIRCLE",
   t: "TRIANGLE", s: "SQUARE", p: "PS", o: "OPTIONS", c: "SHARE", q: "L1", e: "R1", "1": "L2", "3": "R2" };
 const keyFor = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
+// Dismiss or a reconnect can uncover a game action or a new Start.
+// Track each input separately so a touch never clears a parked mouse.
+const hovering = new Map(), dismissedAt = new Map();
+function guardDismissal(click) {
+  const box = $("assistBox");
+  for (const [type, point] of hovering) {
+    if (box.contains(document.elementFromPoint(point.x, point.y))) dismissedAt.set(type, point.at);
+  }
+  for (const press of assistPresses.values()) {
+    if (box.contains(press.control)) dismissedAt.set(press.type, press.at);
+  }
+  if (click) dismissedAt.set(click.pointerType, screenPoint(click));
+}
+function repeatDismissal(e) {
+  const at = dismissedAt.get(e.pointerType);
+  return at && !awayFrom(at, screenPoint(e));
+}
+const gameTarget = '[data-b], [data-stick], #jump, [data-hold], #typebtn, [data-act]';
+const gamePress = new Map();
+for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type, e => {
+  if (e.pointerType === "mouse" || e.pointerType === "pen") {
+    hovering.set(e.pointerType, {x: e.clientX, y: e.clientY, at: screenPoint(e)});
+  }
+  // With another button held, the primary press arrives as a move.
+  const down = type === "pointerdown" || (e.button === 0 && (e.buttons & 1) && e.buttons !== 1);
+  const repeat = repeatDismissal(e);
+  if (!repeat && (!e.buttons || down)) dismissedAt.delete(e.pointerType);
+  if (!down) return;
+  if (e.pointerType === "touch" && e.isPrimary) releasedTouch = null;
+  if (e.isPrimary) gamePress.delete(e.pointerType);
+  const target = e.target.closest?.(gameTarget);
+  if (!target) return;
+  if (repeat || (editing && target.dataset.act !== "disconnect")) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (e.isPrimary) gamePress.set(e.pointerType, {id: e.pointerId, target});
+}, true);
+// Chrome can retarget the click after a touch release. Accept only a
+// matching press, even if a layout edit ended or Assist disappeared.
+window.addEventListener("click", e => {
+  if (!e.detail || !e.pointerType) return;
+  // Release all can disappear on pointerup and expose Settings to the
+  // browser's follow-up click. That finger has already acted.
+  if (e.pointerType === "touch" && releasedTouch === e.pointerId) {
+    releasedTouch = null;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  const target = e.target.closest?.(gameTarget);
+  const press = gamePress.get(e.pointerType);
+  gamePress.delete(e.pointerType);
+  if (target && (press?.id !== e.pointerId || press.target !== target)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+
 // Chrome activates a focused button on Space *release*. Invalidate that
 // pending activation on takeover without blocking assistive clicks or Stop.
 const controllerSpace = (e) => e.key === " " && e.target.matches(
@@ -1457,6 +1580,11 @@ function padArea() {
 }
 function fitPad() {
   if (!onPicture() || pad.hidden) return;
+  // In short portrait, Hold adds rows. Use the side column if it leaves
+  // a larger button unit than the Assist row, even before a request arrives.
+  const rowUnit = (innerHeight - 250 - 12) / 35.5;
+  const sideUnit = (innerWidth - 144 - 24) / 26;
+  document.documentElement.classList.toggle("sideAssist", $("holdMode").checked && sideUnit > rowUnit);
   const {area, w, h, dx, dy} = padArea();
   const pos = look.position;
   pad.classList.toggle("fromRight", pos ? pos.x > .5 : document.documentElement.dataset.place.includes("right"));
@@ -1471,9 +1599,9 @@ function fitPad() {
     return {left: r.left - area.x, right: r.right - area.x, top: r.top - area.y, bottom: r.bottom - area.y};
   });
   // In portrait the opposite row belongs to Assist, even before a request arrives.
-  const portrait = full && matchMedia("(max-aspect-ratio: 4/5) and (min-height: 640px)").matches;
-  const low = portrait && pos.y >= .5 ? 340 : 12;
-  const high = portrait && pos.y < .5 ? area.height - 340 - h : dy + 12;
+  const reserved = parseFloat(getComputedStyle(pad).getPropertyValue("--pad-reserve")) || 0;
+  const low = reserved && pos.y >= .5 ? reserved : 12;
+  const high = reserved && pos.y < .5 ? area.height - reserved - h : dy + 12;
   y = clamp(y, low, high);
   const clear = (u, v) => blocks.every(r => u >= r.right || u + w <= r.left || v >= r.bottom || v + h <= r.top);
   if (!clear(x, y)) {
@@ -1555,6 +1683,12 @@ for (const handle of [$("movePad"), $("resizePad")]) {
     if (editing || e.button !== 0 || !e.isPrimary || activePointers.size) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
+    // An edit can start and finish between a mouse down and its click.
+    // Preserve Disconnect, which releases held inputs even during an edit.
+    for (const [type, press] of gamePress) {
+      if (press.target.dataset.act !== "disconnect") gamePress.delete(type);
+    }
+    if (!safetyControl(pendingSpace)) pendingSpace = null;
     if (assistView?.phase === "waiting") forgetConsent();
     const {area, w} = padArea(), r = pad.getBoundingClientRect();
     // The visible pad can be smaller than the saved size. Start from the
@@ -1597,6 +1731,12 @@ for (const handle of [$("movePad"), $("resizePad")]) {
   });
 }
 window.addEventListener("blur", () => endEdit(false));
+// Hiding the focused grip otherwise sends the next arrow key to the game.
+$("movePad").addEventListener("blur", e => {
+  if (!e.relatedTarget && onPicture() && !isFull() && matchMedia("(max-width: 760px)").matches) {
+    $("padMenu").focus({preventScroll: true});
+  }
+});
 window.addEventListener("resize", fitPad);
 const padObserver = new ResizeObserver(fitPad);
 for (const id of ["screenbox", "overlay", "holdBar", "tools"]) padObserver.observe($(id));
@@ -1857,6 +1997,7 @@ $("platformer").addEventListener("change", () => {
 
 document.querySelectorAll("[data-act]").forEach((el) =>
   el.addEventListener("click", async () => {
+    if (editing && el.dataset.act !== "disconnect") return;
     if (el.dataset.act === "disconnect") {
       releaseLocalInputs(true);
       stopLive("Disconnected. Live view is off.");
@@ -2096,6 +2237,7 @@ window.addEventListener("pagehide", () => stopLive("Live view is off."));
 tick(); setInterval(tick, 2000);
 
 async function sendText() {
+  if (editing) return;
   const text = $("typetext").value; if (!text) return;
   const r = await (await fetch("/api/text", { method: "POST", headers: { ...manualHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text, submit: true }) })).json();
