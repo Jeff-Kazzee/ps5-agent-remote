@@ -3814,11 +3814,11 @@ test('short portrait Release all stays still as the list of holds grows', async 
       const release = page.locator('#releaseHolds');
       const before = await release.boundingBox();
       await page.evaluate(() => {
-        for (const name of ['Right', 'L1', 'R1', 'L2', 'R2', 'CROSS', 'CIRCLE']) {
+        for (const name of ['Right', 'CROSS', 'CIRCLE', 'TRIANGLE', 'SQUARE', 'L1', 'R2', 'R1', 'L2']) {
           document.querySelector(`[data-hold="${name}"]`).click();
         }
       });
-      assert.equal(await page.locator('#held').textContent(), 'Held: Move Right, L1, R1, L2, R2, CROSS, CIRCLE');
+      assert.equal(await page.locator('#held').textContent(), 'Held: Move Right, CROSS, CIRCLE, TRIANGLE, SQUARE, L1, R2, R1, L2');
       assert.ok(await page.locator('#held').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
       assert.deepEqual(await release.boundingBox(), before);
       assert.ok(await clearOn(page)('#releaseHolds'));

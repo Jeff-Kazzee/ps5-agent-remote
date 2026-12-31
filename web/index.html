@@ -393,9 +393,17 @@
     html.full.sideAssist:root[data-place~="center"] {
       --pad-reserve: 160px;
       & #fullBar, & #holdBar { left: auto; right: 12px; width: calc(50vw - 16px); }
-      & #fullBar button { flex: 1; padding: 2px; font-size: 13px; }
-      & #holdBar { flex-direction: column; gap: 0; padding: 2px 4px; }
-      & #held { height: 42px; font-size: 13px; line-height: 14px; text-align: center; align-content: safe center; }
+      & #fullBar button { flex: 1; min-height: 44px; padding: 2px; font-size: 13px; }
+      &[data-place~="bottom"] #fullBar { top: 8px; }
+      &[data-place~="top"] #fullBar { bottom: 8px; }
+      &[data-place~="bottom"] #holdBar { top: 56px; }
+      &[data-place~="top"] #holdBar { bottom: 56px; }
+      /* Reserve four lines even when the list is empty so Release all never moves. */
+      & #holdBar { flex-direction: column; gap: 0; padding: 1px 4px; }
+      & #held {
+        height: 56px; font-size: 13px; font-weight: 500; line-height: 14px;
+        text-align: center; align-content: safe center;
+      }
       & #releaseHolds { width: 100%; min-height: 44px; padding: 2px; }
       & #assistBox {
         --assist-width: calc(50vw - 16px);
