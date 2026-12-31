@@ -3605,3 +3605,20 @@ test('a touch release cannot open Settings behind a disappearing Release all', a
   await page.locator('#fullTools').tap();
   assert.ok(await page.locator('#tools').isVisible());
 });
+
+test('Disconnect works with the right mouse button still down on a held input', async t => {
+  const page = await videoPage(t, {viewport: {width: 1366, height: 900}});
+  await page.locator('#overlay [data-b="R1"]').hover();
+  await page.mouse.down({button: 'right'});
+  assert.equal(await page.locator('#held').textContent(), 'Held: R1');
+  await sent(page);
+  await page.locator('[data-act="disconnect"]').hover();
+  await page.mouse.down({button: 'left'});
+  await page.mouse.up({button: 'left'});
+  await page.mouse.up({button: 'right'});
+  const commands = await sent(page);
+  assert.equal(commands.filter(c => c === '/api/action/disconnect').length, 1);
+  assert.ok(commands.some(c => c.type === 'release_all'));
+  assert.equal(await page.locator('#held').textContent(), 'Held: none');
+  assert.equal(await page.locator('#live').isChecked(), false);
+});

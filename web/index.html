@@ -1370,9 +1370,11 @@ for (const type of ["pointermove", "pointerdown"]) window.addEventListener(type,
   if (e.pointerType === "mouse" || e.pointerType === "pen") {
     hovering.set(e.pointerType, {x: e.clientX, y: e.clientY, at: screenPoint(e)});
   }
+  // With another button held, the primary press arrives as a move.
+  const down = type === "pointerdown" || (e.button === 0 && (e.buttons & 1) && e.buttons !== 1);
   const repeat = repeatDismissal(e);
-  if (!repeat && (!e.buttons || type === "pointerdown")) dismissedAt.delete(e.pointerType);
-  if (type !== "pointerdown") return;
+  if (!repeat && (!e.buttons || down)) dismissedAt.delete(e.pointerType);
+  if (!down) return;
   if (e.pointerType === "touch" && e.isPrimary) releasedTouch = null;
   if (e.isPrimary) gamePress.delete(e.pointerType);
   const target = e.target.closest?.(gameTarget);
