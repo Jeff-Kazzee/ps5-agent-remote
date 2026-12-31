@@ -60,7 +60,8 @@ A list shows everything that is held. **Release all** or **Esc** lets go of all
 of it. So does leaving the window, and losing the connection or the picture.
 
 New profiles start with **Floating** at the bottom right. Open the sliders
-icon to switch to **Fixed** for the original controller with no drag handles.
+icon to switch to **Fixed**. It keeps the original placement controls and
+hides the drag handles. Both modes use the new background and menu.
 Each mode remembers its own position, size, colors and visible buttons.
 Switching modes releases held inputs. Your one-handed layout, favorites
 and Click to hold setting stay with you.
@@ -80,7 +81,12 @@ This browser remembers the size and relative position. A smaller window
 can temporarily limit the size or move the controller clear of controls.
 On narrow pages the controller sits below the picture. Widen the window
 or enter full screen to move it again. Your saved position returns.
+On a small phone, close Settings or turn the phone sideways for more room.
 If a control is too small, enlarge the window before playing.
+
+If you return to an older version, avoid changing settings there. Saving in
+the older version can discard the other mode's layout and change which mode
+opens when you upgrade again.
 
 ## Full screen
 

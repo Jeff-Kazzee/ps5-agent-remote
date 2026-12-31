@@ -195,7 +195,26 @@
   /* A waiting request must never insert a row above a pointer target. Keep
      it after all page controls and link to it from the existing title slot. */
   html:not(.full) { overflow-y: scroll; }
-  html:not(.full) #assistBox:not(:has(.stop)) { order: 1; }
+  html:not(.full) #assistBox { order: 1; }
+  /* Keep the Stop target still as progress wraps or ends. A replacement
+     must also cover that spot until the player dismisses or reviews it. */
+  html:not(.full) #assistBox.takeover {
+    --bar-height: 84px;
+    position: sticky; bottom: 0; z-index: 8; background: var(--panel);
+    min-height: var(--bar-height);
+  }
+  @media (max-width: 600px) {
+    html:not(.full) #assistBox.takeover { --bar-height: 124px; }
+  }
+  html:not(.full) #assistBox.takeover:not([data-review]) {
+    height: var(--bar-height);
+    margin-top: calc(10px + var(--request-gap, 0px));
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  html:not(.full) #assistBox.takeover #assistStatus { grid-column: 1; overflow: auto; }
+  html:not(.full) #assistBox.takeover:not([data-review]) #assistControl { grid-column: 2; grid-row: 1 / 3; }
+  html:not(.full):has(#assistBox.takeover:not([hidden])) { scroll-padding-bottom: 152px; }
   .np { position: relative; }
   #reviewAssist { position: absolute; inset: 0; padding: 0 6px; min-width: 0;
     color: #a6caff; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -206,13 +225,6 @@
   #assistBox[data-review] button { width: 100%; }
   #assistBox[data-review] button + button { margin-top: 12px; }
   #assistBox[data-review="done"] #assistStatus span { visibility: hidden; }
-  #assistBox:has(.stop) {
-    position: sticky; top: 0; z-index: 8; background: var(--panel);
-    display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,32%); column-gap: 10px;
-  }
-  #assistBox:has(.stop) #assistStatus { grid-column: 1; }
-  #assistBox:has(.stop) .stop { grid-column: 2; grid-row: 1 / 3; }
-  html:has(#assistControl.stop) { scroll-padding-top: 152px; }
   #assistControl.stop { background: #ffdc9b; }
   /* Full screen: the picture fills everything, with a see-through controller in a corner, or at the top or bottom center.
      --pad, --fill, --ink, --halo and --size come from the player's choices. */
@@ -347,7 +359,8 @@
   }
   /* In a tall one, Assist gets the next row, and the controller and Settings share the rest. */
   @media (max-aspect-ratio: 4/5) and (min-height: 640px) {
-    html.full[data-place] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - 352px); }
+    html.full { --pad-reserve: 340px; }
+    html.full[data-place] :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - var(--pad-reserve) - 12px); }
     html.full:root[data-place] #assistBox { display: block; width: min(480px, 100vw - 24px); max-height: 168px; overflow: auto; }
     html.full[data-place] #assistControl:not(.stop) { width: auto; }
     html.full[data-place] #assistBox[data-review] button { width: calc(50% - 6px); vertical-align: top; }
@@ -358,6 +371,28 @@
     html.full[data-place~="top"] #assistBox { top: auto; bottom: 164px; }
     html.full[data-place~="bottom"] #tools { top: 340px; }
     html.full[data-place~="top"] #tools { bottom: 340px; }
+  }
+  /* On short portrait screens, a narrow side column for Assist would halve
+     the game targets. Reserve a row instead. Opening Settings still uses the
+     side column so that three panels never compete for vertical space. */
+  @media (max-aspect-ratio: 4/5) and (min-height: 476px) and (max-height: 639px) and (max-width: 400px) {
+    html.full:root[data-place]:not(:has(#tools.open)) {
+      --pad-reserve: 250px;
+      & :is(#overlay, #assistBox) { --room-x: 100vw; --room-y: (100vh - var(--pad-reserve) - 12px); }
+      & #held { max-height: 48px; }
+      & #assistBox {
+        width: calc(100vw - 24px); max-height: 104px; overflow: auto;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 3px;
+      }
+      & #assistTitle, & #assistStatus {
+        grid-column: 1 / -1; margin: 0; font-size: 13px; line-height: 14px;
+      }
+      & #assistStatus { max-height: 30px; }
+      & #assistBox button { min-height: 44px; padding: 2px; margin: 0; font-size: 13px; }
+      & #assistBox:has(#cancelRequest[hidden]) #assistControl { grid-column: 1 / -1; }
+      &[data-place~="bottom"] #assistBox { top: 140px; bottom: auto; }
+      &[data-place~="top"] #assistBox { top: auto; bottom: 140px; }
+    }
   }
   #overlay .halves { display: flex; justify-content: center; align-items: end; gap: calc(var(--u) * .5); }
   #overlay .half { display: grid; gap: calc(var(--u) * .5); }
@@ -841,6 +876,11 @@ function renderAssist(view) {
   // One button is Dismiss, Stop and Start. If this request replaced one still on the screen, a click or key
   // meant for the old one can land here, however late. So the first one only reviews it.
   const box = $("assistBox");
+  const starting = view.phase === "active" && assistView?.phase === "waiting" && !isFull();
+  const requestHeight = starting ? box.offsetHeight : 0;
+  if (view.phase === "active") box.classList.add("takeover");
+  else if (view.phase === "idle" || box.hidden) box.classList.remove("takeover");
+  if (!box.classList.contains("takeover")) box.style.removeProperty("--request-gap");
   if (view.phase !== "waiting") delete box.dataset.review;
   else if (!box.hidden && view.request_id !== assistShown) box.dataset.review = "first";
   const reviewFirst = box.dataset.review === "first";
@@ -865,11 +905,14 @@ function renderAssist(view) {
   $("assistControl").textContent = reviewFirst ? "Review request" : view.phase === "waiting" ? "Start Assist" :
     view.phase === "active" ? "Stop and take over" : "Dismiss";
   $("assistControl").classList.toggle("stop", view.phase === "active");
+  if (starting) box.style.setProperty("--request-gap", Math.max(0, requestHeight - box.offsetHeight) + "px");
   // A hidden button drops focus to the page, where Enter means Cross.
   if (focused === $("reviewAssist") && $("reviewAssist").hidden) {
     focusView();
   } else if (view.phase === "idle" && box.contains(focused)) {
     focusView();
+    // Return to the controller as well as its keyboard focus when Stop disappears.
+    if (!isFull()) $("top").scrollIntoView({block: "start"});
   } else if ((view.phase === "active" && focused === $("releaseHolds")) ||
              (view.phase !== "waiting" && focused === $("cancelRequest"))) {
     $("assistControl").focus();
@@ -1017,9 +1060,9 @@ function finishAssistPress(e) {
   // Touch capture can target the original button after the finger left it.
   if (!released || press.blocked || !press.control.contains(e.target) ||
       !press.control.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
-  // A touch ending between mouse or pen down and up can suppress click.
-  // Consume a verified safety release once, leaving Start on native click.
-  if (safetyControl(press.control) && e.pointerType !== "touch") {
+  // Secondary fingers get no click. A touch can also suppress a mouse or pen
+  // click. Consume a verified safety release once, leaving Start on native click.
+  if (safetyControl(press.control) && (e.pointerType !== "touch" || !e.isPrimary)) {
     if (press.control === $("releaseHolds")) releaseLocalInputs(true);
     else stopAssist();
   } else assistClick = press;
@@ -1471,9 +1514,9 @@ function fitPad() {
     return {left: r.left - area.x, right: r.right - area.x, top: r.top - area.y, bottom: r.bottom - area.y};
   });
   // In portrait the opposite row belongs to Assist, even before a request arrives.
-  const portrait = full && matchMedia("(max-aspect-ratio: 4/5) and (min-height: 640px)").matches;
-  const low = portrait && pos.y >= .5 ? 340 : 12;
-  const high = portrait && pos.y < .5 ? area.height - 340 - h : dy + 12;
+  const reserved = parseFloat(getComputedStyle(pad).getPropertyValue("--pad-reserve")) || 0;
+  const low = reserved && pos.y >= .5 ? reserved : 12;
+  const high = reserved && pos.y < .5 ? area.height - reserved - h : dy + 12;
   y = clamp(y, low, high);
   const clear = (u, v) => blocks.every(r => u >= r.right || u + w <= r.left || v >= r.bottom || v + h <= r.top);
   if (!clear(x, y)) {
@@ -1597,6 +1640,12 @@ for (const handle of [$("movePad"), $("resizePad")]) {
   });
 }
 window.addEventListener("blur", () => endEdit(false));
+// Hiding the focused grip otherwise sends the next arrow key to the game.
+$("movePad").addEventListener("blur", e => {
+  if (!e.relatedTarget && onPicture() && !isFull() && matchMedia("(max-width: 760px)").matches) {
+    $("padMenu").focus({preventScroll: true});
+  }
+});
 window.addEventListener("resize", fitPad);
 const padObserver = new ResizeObserver(fitPad);
 for (const id of ["screenbox", "overlay", "holdBar", "tools"]) padObserver.observe($(id));
@@ -1857,6 +1906,7 @@ $("platformer").addEventListener("change", () => {
 
 document.querySelectorAll("[data-act]").forEach((el) =>
   el.addEventListener("click", async () => {
+    if (editing && el.dataset.act !== "disconnect") return;
     if (el.dataset.act === "disconnect") {
       releaseLocalInputs(true);
       stopLive("Disconnected. Live view is off.");
@@ -2096,6 +2146,7 @@ window.addEventListener("pagehide", () => stopLive("Live view is off."));
 tick(); setInterval(tick, 2000);
 
 async function sendText() {
+  if (editing) return;
   const text = $("typetext").value; if (!text) return;
   const r = await (await fetch("/api/text", { method: "POST", headers: { ...manualHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ text, submit: true }) })).json();

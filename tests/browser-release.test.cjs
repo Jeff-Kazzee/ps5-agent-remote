@@ -530,7 +530,7 @@ test('after a review, more clicks on the same spot can only cancel, in any windo
   const page = await remote(t);
   await page.evaluate(() => { $('live').checked = true; $('screen').src = 'data:,test'; });
   let version = 1;
-  for (const [width, height] of [[390, 844], [480, 600], [500, 400], [520, 600], [800, 400], [1024, 600], [1280, 800]]) {
+  for (const [width, height] of [[320, 480], [360, 600], [390, 844], [480, 600], [500, 400], [520, 600], [800, 400], [1024, 600], [1280, 800]]) {
     await page.setViewportSize({width, height});
     for (const full of [false, true]) for (const place of full ? places : ['bottom right']) {
       const name = `${width}x${height}, ${full ? place : 'page'}`;
@@ -3205,4 +3205,165 @@ test('feedback opens over full screen, lets go of everything and keeps keys from
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#feedback').evaluate(el => el.open), false);
   assert.deepEqual(await full(), [true, true], 'Esc closes only the form');
+});
+
+// Reuse a screen point, not a locator. A late click goes to whatever replaced the old button.
+test('Assist transitions never put a game action under Start or Stop', async t => {
+  const page = await videoPage(t, {viewport: {width: 1366, height: 768}});
+  await page.evaluate(() => { showTools(false); $('extras').open = false; });
+  let version = 0;
+  const show = (phase, message) => page.evaluate(view => renderAssist(view),
+    {phase, message, title: 'Terraria', request_id: 'test', version: ++version});
+  for (const mode of ['floating', 'fixed']) {
+    await page.evaluate(mode => { selectMode(mode); changeLook({place: 'bottom right'}); }, mode);
+    await show('waiting', 'Turn on Live view at Games, then choose Start Assist.');
+    await page.locator('#reviewAssist').click();
+    const start = await page.locator('#assistControl').boundingBox();
+    const x = Math.round(start.x + start.width * .214), y = Math.round(start.y + 12);
+    await sent(page);
+    await page.mouse.click(x, y);
+    assert.deepEqual((await sent(page)).map(c => c.type), ['assist_start']);
+    await show('active', 'Checking Games. Find Terraria one tile to the right.');
+    await page.mouse.down({clickCount: 2});
+    await page.mouse.up({clickCount: 2});
+    assert.deepEqual(await sent(page), [], mode);
+    await show('idle', '');
+    await page.evaluate(() => changeLook({place: 'top right'}));
+    for (const scroll of [0, 250]) {
+      await show('active', 'Checking Games. Find Terraria one tile to the right.');
+      await page.evaluate(y => scrollTo(0, y), scroll);
+      const stop = await page.locator('#assistControl').boundingBox();
+      const px = stop.x + stop.width * .55, py = stop.y + stop.height / 2;
+      await page.mouse.move(px, py);
+      await sent(page);
+      await show('ended', 'Assist timed out.');
+      await page.mouse.down();
+      await page.mouse.up();
+      assert.deepEqual(await sent(page), [], mode + ' at ' + scroll);
+      await show('idle', '');
+    }
+  }
+});
+
+test('hiding a focused Move grip keeps arrows out of gameplay', async t => {
+  const page = await videoPage(t, {viewport: {width: 761, height: 800}});
+  await page.evaluate(() => showTools(false));
+  await sent(page);
+  await page.locator('#movePad').press('ArrowLeft');
+  await page.setViewportSize({width: 760, height: 800});
+  await page.locator('#movePad').waitFor({state: 'hidden'});
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await sent(page), []);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'padMenu');
+});
+
+test('a mouse cannot send Home or text during a touch layout edit', async t => {
+  const page = await videoPage(t, {hasTouch: true, viewport: {width: 1366, height: 800}});
+  await page.evaluate(() => { showTools(false); $('extras').open = false; });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+  await sent(page);
+  for (const grip of ['#movePad', '#resizePad']) {
+    const r = await page.locator(grip).boundingBox();
+    const point = {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    await touch('touchStart', point);
+    await touch('touchMove', {...point, x: point.x - 60});
+    await page.locator('#standardHome').click();
+    assert.ok(await page.evaluate(() => editing?.moved));
+    await touch('touchEnd');
+    assert.deepEqual(await sent(page), []);
+  }
+  await page.evaluate(() => { showTools(true); $('typetext').value = 'Offline'; });
+  const grip = await page.locator('#movePad').boundingBox();
+  await touch('touchStart', {x: grip.x + grip.width / 2, y: grip.y + grip.height / 2});
+  await page.locator('#typebtn').click();
+  assert.equal(await page.locator('#typetext').inputValue(), 'Offline');
+  await touch('touchEnd');
+  assert.deepEqual(await sent(page), []);
+  await page.evaluate(() => showTools(false));
+  await page.locator('#standardHome').click();
+  assert.deepEqual(await sent(page), ['/api/action/home']);
+  await cdp.detach();
+});
+
+test('a second touch can release, cancel or stop while the first stays on video', async t => {
+  const page = await videoPage(t, {hasTouch: true, isMobile: true, viewport: {width: 1366, height: 768}});
+  await page.evaluate(() => { showTools(false); setFull(true); $('holdMode').click(); });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+  const first = {x: 680, y: 366, id: 1};
+  await page.locator('[data-hold="Up"]').press('Enter');
+  for (const [i, selector] of ['#releaseHolds', '#cancelRequest', '#assistControl'].entries()) {
+    if (i) await requestAssist(page, i === 1 ? 'waiting' : 'active', i);
+    const r = await page.locator(selector).boundingBox();
+    const second = {x: r.x + r.width / 2, y: r.y + r.height / 2, id: 2};
+    await sent(page);
+    await touch('touchStart', first);
+    await touch('touchStart', first, second);
+    await touch('touchEnd', second);
+    assert.deepEqual((await sent(page)).map(c => c.type), [i ? 'assist_stop' : 'release_all']);
+    assert.equal(await page.locator('#held').textContent(), 'Held: none');
+    await touch('touchEnd');
+    assert.deepEqual(await sent(page), []);
+  }
+  await cdp.detach();
+});
+
+test('small portrait keeps a usable controller at normal size in both modes', async t => {
+  const {page} = await fullPage(t);
+  await page.evaluate(() => renderAssist({phase: 'waiting', version: 1, request_id: 'a',
+    title: 'Terraria', message: 'Turn on Live view at Games, then choose Start Assist.'}));
+  for (const [width, height] of [[320, 480], [320, 568], [360, 600], [375, 639]]) {
+    await page.setViewportSize({width, height});
+    for (const mode of ['floating', 'fixed']) {
+      await page.evaluate(mode => { selectMode(mode); changeLook({place: 'bottom right', size: 100}); }, mode);
+      assert.ok(await page.locator('#assistStatus').evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'Assist message');
+      assert.ok(await apart(page, '#overlay', '#assistBox'));
+      assert.ok(await clearOn(page)('#assistControl') && await clearOn(page)('#cancelRequest'));
+      for (const selector of ['#overlay [data-b="CROSS"]', '#overlay [data-b="L1"]', '#padMenu']) {
+        const r = await page.locator(selector).boundingBox();
+        assert.ok(Math.min(r.width, r.height) >= 24, [width, height, mode, selector, r.height].join(' '));
+      }
+    }
+  }
+});
+
+test('progress, timeout and a replacement keep the old Stop area safe', async t => {
+  const page = await videoPage(t, {viewport: {width: 1280, height: 720}});
+  let version = 0;
+  const show = (phase, message, request_id = 'A') => page.evaluate(view => renderAssist(view),
+    {phase, message, request_id, version: ++version, title: 'Terraria'});
+  for (const [width, height, scroll, side] of [
+    [320, 568, 0, false], [320, 568, 15, false], [412, 500, 0, false], [1280, 720, 0, true],
+  ]) {
+    await page.setViewportSize({width, height});
+    if (side) await page.evaluate(() => { showLayout('right'); $('holdMode').click(); });
+    else await page.evaluate(() => changeLook({place: 'top right'}));
+    await page.evaluate(() => { showTools(false); $('extras').open = false; });
+    await show('active', 'Checking Games. Find Terraria one tile to the right.');
+    await page.evaluate(y => scrollTo(0, y), scroll);
+    const stop = page.locator('#assistControl');
+    const r = await stop.boundingBox();
+    const x = side ? 943 : r.x + r.width * .6, y = side ? 671 : r.y + r.height * .15;
+    const atStop = () => stop.evaluate((el, point) => el.contains(document.elementFromPoint(...point)), [x, y]);
+    assert.ok(await atStop(), 'original Stop target ' + width);
+    await page.mouse.move(x, y);
+    await sent(page);
+    if (width !== 320 || scroll) {
+      await show('active', 'Moving right once.');
+      assert.ok(await atStop(), 'progress ' + width);
+    }
+    if (side) {
+      await page.mouse.down();
+      await page.mouse.up();
+      assert.deepEqual((await sent(page)).map(c => c.type), ['assist_stop']);
+    }
+    await show('ended', 'Assist timed out.');
+    assert.ok(await atStop(), 'Dismiss ' + width);
+    await show('waiting', 'Turn on Live view at Games, then choose Start Assist.', 'B');
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.deepEqual((await sent(page)).filter(c => c.type !== 'assist_stop'), [], 'replacement ' + width);
+    await show('idle', '');
+  }
 });
